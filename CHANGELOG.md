@@ -7,6 +7,23 @@ never does.
 
 ## [Unreleased]
 
+### Security
+
+- **`submitOauthResponse` no longer follows a DPoP nonce challenge by default.** A `401`
+  `use_dpop_nonce` reply is now refused as a `protocol` `VerifierAgentSessionError` and no second
+  proof is minted. Following it let the agent choose the nonce the access token is bound to, and
+  so steer a one-shot token to another operation. `followNonceChallenge: true` restores the old
+  behaviour. An agent that already returned the session's nonce at creation never challenges, so
+  callers that pass that nonce see no change.
+- New `registeredOauthAuthorization` (`/app`): a checked one-shot OAuth `OperationAuthorizer`.
+  Before the credential source is asked for a token, or any proof is sent, it checks the agent's
+  reply (DPoP target, audience), the session's draw against the chain (`drawReader`), and the
+  nonce against a local derivation from this operation's request hash. It presents only that
+  nonce, refuses challenges, and reports the request hash through `onRequestId` before signing.
+- `createOauthSession` and `submitOauthResponse` are deprecated for application use: they do not
+  verify the agent's nonce or DPoP target. Use `registeredOauthAuthorization` or
+  `openOauthDecryptSession`.
+
 ### Added
 
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with

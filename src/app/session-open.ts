@@ -16,8 +16,9 @@
 import type {Hex} from 'viem'
 import {TasraError} from '../errors.js'
 import {createRegisteredAgentClient, type ApprovedAgentProfile} from '../chain/registeredAgent.js'
-import {assertAnchoredOauthSession, assertAnchoredWalletRequest, awaitRegisteredVerifierAgentResult, openRegisteredOauthSession, openRegisteredVerifierAgentSession,
-  submitRegisteredOauthResponse, type RegisteredVerifierAgentOauthSession, type RegisteredVerifierAgentSession} from '../chain/registeredOperation.js'
+import {assertAnchoredWalletRequest, awaitRegisteredVerifierAgentResult, openRegisteredVerifierAgentSession,
+  type RegisteredVerifierAgentOauthSession, type RegisteredVerifierAgentSession} from '../chain/registeredOperation.js'
+import {presentRegisteredOauth, type OauthCredential, type OauthCredentialRequest} from './authorization.js'
 import {fetchRequestObject} from '../oid4vp/request-object.js'
 import {b64url} from '../oid4vp/jose.js'
 import {selectVerifierCommittee} from '../committee/token.js'
@@ -32,13 +33,14 @@ import {createDecryptionRecipient, decryptionBinding, kemContentDigest} from '..
 import type {Ciphertext} from '../crypto/kem.js'
 import type {SessionDecryptResult} from '../decryption/session.js'
 import type {TypedDataSigner} from '../oid4vp/verifier-agent.js'
-import type {DpopSigner} from '../auth/dpop.js'
 import type {PresentationDelegation, SessionPhase, SessionStatusResult} from '../verifier-agent/index.js'
 import type {TasraApplication} from './client.js'
 import type {ApplicationStore} from './ready-slot.js'
 import {decryptBatchInSession, decryptInSession, type SessionDecryptContext} from './session-decrypt.js'
 import {acceptSessionGrant, createSessionKey, sessionGrantCreateFragment, SessionEndedError, type GrantedSession, type SessionGrantParams,
   type SessionTransport} from './session-grants.js'
+
+export type {OauthCredential, OauthCredentialRequest}
 
 /** What every session of an application shares, whichever way the holder presents. */
 export interface DecryptSessionCommonConfig {
@@ -90,24 +92,6 @@ export interface DecryptSessionConfig extends DecryptSessionCommonConfig {
    * (Node: `createNodeAgentWalletFetch(session, policy)`). Default: `fetchImpl`, else global fetch.
    */
   walletFetch?(session: RegisteredVerifierAgentSession): typeof fetch
-}
-
-/** What an OAuth session asks the application's identity provider client for, after the session was checked. */
-export interface OauthCredentialRequest {
-  /** The audience the access token must carry (`aud`): `{agent origin}/authz/{chainId}`. */
-  platformAudience: string
-  /** The URL the DPoP proof is signed over (`htu`): this session's OAuth response route. */
-  dpopHtu: string
-  /** The DPoP nonce the proof will carry, derived locally for this session and its session key. */
-  nonce: string
-}
-
-/** A DPoP-bound access token and the signer over the key it is bound to. */
-export interface OauthCredential {
-  /** Access token from the application's identity provider, bound to `signer`'s key (`cnf.jkt`). */
-  accessToken: string
-  /** DPoP signer over the token's key (`createDpopKey().signer`, `auth0DpopSigner`, ...). */
-  signer: DpopSigner
 }
 
 /** {@link openOauthDecryptSession}: the holder presents an OAuth access token (DPoP-bound). */
@@ -265,19 +249,8 @@ export async function openDecryptSession(config: DecryptSessionConfig, request: 
  */
 export async function openOauthDecryptSession(config: OauthDecryptSessionConfig, request: OpenDecryptSessionRequest): Promise<DecryptSession> {
   return openSession(config, request, async ({client, opening, slot, drawAt, signal}) => {
-    const session = await openRegisteredOauthSession(client, opening)
-    signal?.throwIfAborted()
-    const status = await session.poll(signal)
-    const nonce = assertAnchoredOauthSession(session, status, await drawAt(slot, status, signal))
-    signal?.throwIfAborted()
-    const credential = await config.credential({platformAudience: session.platformAudience, dpopHtu: session.dpopHtu, nonce}, signal)
-    signal?.throwIfAborted()
-    if (!credential || typeof credential.accessToken !== 'string' || !credential.accessToken || typeof credential.signer?.proof !== 'function') {
-      throw new TasraError('The credential source returned no access token and DPoP signer')
-    }
-    await submitRegisteredOauthResponse(session, {nonce, accessToken: credential.accessToken, signer: credential.signer,
-      fetchImpl: config.oauthFetch?.(session) ?? config.fetchImpl ?? fetch, ...(signal ? {signal} : {})})
-    return session
+    return presentRegisteredOauth({client, opening, credential: config.credential, drawAt: (status, s) => drawAt(slot, status, s),
+      fetchFor: session => config.oauthFetch?.(session) ?? config.fetchImpl ?? fetch, ...(signal ? {signal} : {})})
   })
 }
 

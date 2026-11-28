@@ -6,7 +6,7 @@
 // and every drawn verifier (which checks both). Only one of the three has a config file we
 // control, so neither string is ever configured anywhere.
 //
-// The agent RETURNS both values from `createOauthSession`, so a client normally never
+// The agent RETURNS both values when an OAuth session is created, so a client normally never
 // calls these. They exist for the step that happens BEFORE any session: telling a tenant
 // which `aud` to register with their IdP.
 

@@ -5,7 +5,7 @@ export type {TasraApplication, TasraApplicationConfig, ApplicationErrorCode, Slo
 export {defineDeployment} from './deployment.js'
 export type {TasraDeployment} from './deployment.js'
 export {toViemAccount} from './viem.js'
-export {registeredWalletAuthorization} from './authorization.js'
+export {registeredWalletAuthorization, registeredOauthAuthorization} from './authorization.js'
 export {prepareSlot, createPreparedSlot, CreationReconciliationRequiredError} from './creation.js'
 export type {SlotCreationJournal} from './creation.js'
 

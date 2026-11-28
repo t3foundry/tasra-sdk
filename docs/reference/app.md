@@ -284,7 +284,7 @@ session refresh) or `local-*` (`local-idle`, `local-absolute`, `local-expired`,
 
 The presentation completed, but no session grant came with it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L168)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L152)
 
 Import: `import {SessionGrantUnavailableError} from 'tasra-sdk/app'`
 
@@ -494,7 +494,7 @@ declare class TasraApplicationError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 48 functions</summary>
+<summary>Browse 49 functions</summary>
 
 - [acceptSessionGrant](#acceptsessiongrant)
 - [admitSlotPolicySequence](#admitslotpolicysequence)
@@ -529,6 +529,7 @@ Operations you can import and call.
 - [prepareSlot](#prepareslot)
 - [presentCredentials](#presentcredentials)
 - [readApprovalPolicy](#readapprovalpolicy)
+- [registeredOauthAuthorization](#registeredoauthauthorization)
 - [registeredWalletAuthorization](#registeredwalletauthorization)
 - [requireCurrentSlotPolicy](#requirecurrentslotpolicy)
 - [requireDualOperationProof](#requiredualoperationproof)
@@ -1364,7 +1365,7 @@ that does not match the chain-anchored draw; a wallet or committee refusal (`Ver
 ([SessionGrantUnavailableError](#sessiongrantunavailableerror)); a grant that does not verify against the request, this
 session key or a slot's anchored draw (`SessionGrantError`).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L219)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L203)
 
 Import: `import {openDecryptSession} from 'tasra-sdk/app'`
 
@@ -1401,7 +1402,7 @@ a fresh token and opens a new session.
 Refusals: as [openDecryptSession](#opendecryptsession), with a session that fails the checks above refused
 before `credential` is called, and the agent's refusal of the delivery a `VerifierAgentSessionError`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L266)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L250)
 
 Import: `import {openOauthDecryptSession} from 'tasra-sdk/app'`
 
@@ -1525,13 +1526,68 @@ declare function readApprovalPolicy(app: Pick<TasraApplication, 'deployment' | '
 
 Returns: ` Promise<InstalledApprovalPolicy> `.
 
+### registeredOauthAuthorization
+
+Request-bound authorization with an OAuth access token from the application's own identity
+provider (DPoP-bound), through an independently approved registered agent: the OAuth
+counterpart of [registeredWalletAuthorization](#registeredwalletauthorization), for one operation.
+
+The agent chooses the session's random and reports its draw, and the verifiers bind the token to
+the nonce derived from the request the agent forwards. So before `credential` is called, and
+before any token or DPoP proof leaves the client, the session is checked: the agent's reply names
+the approved endpoint's DPoP target and audience; the session's binding preimage names exactly
+this operation; its draw is the slot's draw as `drawReader` reads it from the chain, with every
+drawn member authenticated; and the nonce the proof will carry is derived locally from that draw
+and this operation's request hash. The proof carries only that nonce; an agent that challenges
+for another one is refused. An agent therefore cannot steer the token to another operation.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L106)
+
+Import: `import {registeredOauthAuthorization} from 'tasra-sdk/app'`
+
+```ts
+declare function registeredOauthAuthorization(config: {
+    client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'>;
+    signer: TypedDataSigner;
+    delegation?: PresentationDelegation;
+    drawReader: (slot: Hex, epoch: bigint, signal?: AbortSignal) => Promise<SlotDrawTrust>;
+    credential: (request: OauthCredentialRequest, signal?: AbortSignal) => Promise<OauthCredential>;
+    oauthFetch?: (session: RegisteredVerifierAgentOauthSession) => typeof fetch;
+    onRequestId?: (requestHash: Hex) => void | Promise<void>;
+    onPhase?: (phase: SessionPhase) => void;
+    timeoutMs?: number;
+}): OperationAuthorizer;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` config ` | See detailed type below. | Approved agent client, operation signer, the slot draw reader, the credential source and polling controls. |
+
+**` config ` type**
+
+```ts
+{
+    client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'>;
+    signer: TypedDataSigner;
+    delegation?: PresentationDelegation;
+    drawReader: (slot: Hex, epoch: bigint, signal?: AbortSignal) => Promise<SlotDrawTrust>;
+    credential: (request: OauthCredentialRequest, signal?: AbortSignal) => Promise<OauthCredential>;
+    oauthFetch?: (session: RegisteredVerifierAgentOauthSession) => typeof fetch;
+    onRequestId?: (requestHash: Hex) => void | Promise<void>;
+    onPhase?: (phase: SessionPhase) => void;
+    timeoutMs?: number;
+}
+```
+
+Returns: ` OperationAuthorizer `.
+
 ### registeredWalletAuthorization
 
 Request-bound authorization through an independently approved registered agent.
 `present` displays a QR/deep link or runs the application's credential wallet.
 It never changes the selected provider or transfers a presentation to a fallback.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L13)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L39)
 
 Import: `import {registeredWalletAuthorization} from 'tasra-sdk/app'`
 
@@ -2313,7 +2369,7 @@ Fields:
 
 An open decrypt session: decrypt any number of messages of its slots, then revoke it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L183)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L167)
 
 ```ts
 export interface DecryptSession {
@@ -2341,7 +2397,7 @@ Fields:
 
 What every session of an application shares, whichever way the holder presents.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L44)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L46)
 
 ```ts
 export interface DecryptSessionCommonConfig {
@@ -2383,7 +2439,7 @@ Fields:
 
 [openDecryptSession](#opendecryptsession): a credential wallet presents.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L82)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L84)
 
 ```ts
 export interface DecryptSessionConfig extends DecryptSessionCommonConfig {
@@ -2753,7 +2809,7 @@ Fields:
 
 A DPoP-bound access token and the signer over the key it is bound to.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L106)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L25)
 
 ```ts
 export interface OauthCredential {
@@ -2771,7 +2827,7 @@ Fields:
 
 What an OAuth session asks the application's identity provider client for, after the session was checked.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L96)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L15)
 
 ```ts
 export interface OauthCredentialRequest {
@@ -2791,7 +2847,7 @@ Fields:
 
 [openOauthDecryptSession](#openoauthdecryptsession): the holder presents an OAuth access token (DPoP-bound).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L114)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L98)
 
 ```ts
 export interface OauthDecryptSessionConfig extends DecryptSessionCommonConfig {
@@ -2840,7 +2896,7 @@ Fields:
 
 What one opening asks for.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L139)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L123)
 
 ```ts
 export interface OpenDecryptSessionRequest extends Omit<SessionGrantParams, 'slots'> {
@@ -3117,7 +3173,7 @@ Fields:
 
 One KEM ciphertext and the identity (associated data) it was encrypted under.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L131)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L115)
 
 ```ts
 export interface SessionCiphertext {

@@ -85,8 +85,8 @@ for byte: reformatting, re-indenting or re-ordering it is a different rule (an a
 Provision after the slot's key exists; `tasra-create-slot` covers durable creation,
 recovery and retries.
 
-Holders authorize through the Verifier Agent's OAuth session (`createOauthSession`,
-`submitOauthResponse`, `waitForSession` from `@t3foundry/tasra-sdk/verifier-agent`), not with a wallet
+Holders authorize through the Verifier Agent's OAuth session (`registeredOauthAuthorization` or
+`openOauthDecryptSession` from `@t3foundry/tasra-sdk/app`), not with a wallet
 presentation — see `tasra-oid4vp-wallet-and-verifier-agent`.
 
 ## What a refused holder sees

@@ -280,8 +280,8 @@ engine. A refused holder sees only `kk_oauth policy refused`; the policy itself 
 confidential to the network operators.
 
 IdP sign-in is still an application integration. Obtain the IdP token and its bound
-DPoP signer, then use `createOauthSession`, `submitOauthResponse` and
-`waitForSession` from `@t3foundry/tasra-sdk/verifier-agent` inside an `OperationAuthorizer`.
+DPoP signer, then use `registeredOauthAuthorization` from `@t3foundry/tasra-sdk/app` as the
+operation's `OperationAuthorizer` (`openOauthDecryptSession` for many decrypts).
 `credentials.authorize()` handles SD-JWT/OID4VP presentations; it does not acquire
 or present OAuth tokens. Choose the trusted issuer, audience and token age in your
 policy and keep token handling private.

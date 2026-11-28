@@ -7,7 +7,8 @@
 //   1. **Your app obtained the token with a key this helper owns** — a plain OAuth client,
 //      `oidc-client-ts`, or the fleet test client. Use `createDpopKey()` to mint the
 //      non-extractable key, obtain the token with `key.tokenRequestProof(...)` in the
-//      token request's `DPoP` header, then hand `key.signer` to `submitOauthResponse`.
+//      token request's `DPoP` header, then return `key.signer` with the token from the
+//      credential source of `registeredOauthAuthorization` / `openOauthDecryptSession`.
 //      The two differ in exactly what RFC 9449 says they must: a token request has no
 //      access token yet, so its proof carries no `ath`.
 //
@@ -78,7 +79,7 @@ export interface DpopKey {
    * binds the token it issues to this key (`cnf.jkt`).
    */
   tokenRequestProof(args: {htm: string; htu: string; nonce?: string}): Promise<string>
-  /** The proof for PRESENTING the token — pass it to `submitOauthResponse`. */
+  /** The proof for PRESENTING the token — return it from the credential source of `registeredOauthAuthorization` or `openOauthDecryptSession`. */
   signer: DpopSigner
 }
 

@@ -38,8 +38,8 @@ not human approvals. The application slot name identifies a durable creation int
 The SDK rejects a policy whose query family disagrees with the selected type.
 OAuth DCQL is canonicalized for the commitment just like credential DCQL.
 `credentials.authorize` is an OID4VP helper; OAuth operations use
-`createOauthSession`, `submitOauthResponse` and `waitForSession` from
-`@t3foundry/tasra-sdk/verifier-agent` with the IdP token and its bound DPoP signer.
+`registeredOauthAuthorization` from `@t3foundry/tasra-sdk/app` as `authorize`, with the IdP token and
+its bound DPoP signer.
 
 `slots.create` persists that intent before submission, commits/reveals, waits for
 the on-chain key, provisions the exact policy to assigned keepers and sets the

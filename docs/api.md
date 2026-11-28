@@ -72,7 +72,7 @@ workflow and [generated application reference](reference/app.md) for complete si
 | Decryption (threshold) | `decryptCustody`, `decryptWithShardDelivery`, `combineDecryptShares`, `verifyDecryptShare` |
 | Verifier auth + JWT | `redeemCredential`, `redeemRenewalToken`, `createRenewal`, `revokeRenewal`, `issueAdminCredential`, `revokeSlotUser`, `verifyPresentation`, `verifyVpJwt`, `decodeJwtClaims`, `jwtExpMs`, `isJwtExpiringSoon` + `IssuedToken`, `JwtClaims` |
 | DCQL (OID4VP-DCQL) | `validateDcql`, `evaluateDcql`, `selectDcql`, `canonicalizeDcql`, `isOid4vpRule`, `jsonCredential`, `evaluateIdentityScoped`, `scopeCovers`, `DcqlMalformedError`, `DCQL_MAX_RULE_LEN` + `DcqlQuery`, `CredentialView` |
-| Verifier Agent sessions | `createOid4vpSession`, `pollOid4vpSession`, `waitForSession`, `payloadDigest`, `VerifierAgentSessionError`; `oauth` kind: `createOauthSession`, `submitOauthResponse` + `CreateSessionParams`, `CreateOauthSessionResult`, `SessionStatusResult` |
+| Verifier Agent sessions | `createOid4vpSession`, `pollOid4vpSession`, `waitForSession`, `payloadDigest`, `VerifierAgentSessionError`; `oauth` kind (raw, unchecked; applications use `registeredOauthAuthorization` from `/app`): `createOauthSession`, `submitOauthResponse` + `CreateSessionParams`, `CreateOauthSessionResult`, `SessionStatusResult` |
 | DPoP (RFC 9449) | `createDpopKey`, `auth0DpopSigner`, `jwkThumbprint`, `accessTokenHash`, `isHeaderSafeNonce` + `DpopSigner`, `DpopKey` |
 | Committee tokens | not on the main entry — see [`@t3foundry/tasra-sdk/committee`](#t3foundrytasra-sdkcommittee--protocol-internals) |
 | Slot funding | `httpFaucet` (sovereign slot creation lives in `@t3foundry/tasra-sdk/chain`) |
@@ -191,29 +191,36 @@ const created = await writer.createSlot({
 re-checks issuer, audience or age. Test it locally with `evaluateEnvelope` before committing it.
 The audience
 is derived, never chosen — `platformAudience(agentOrigin, chainId)` from
-`@t3foundry/tasra-sdk/committee`, or read it back from any `createOauthSession` reply.
+`@t3foundry/tasra-sdk/committee`; the credential source below is also handed it.
+
+Authorize the operation with `registeredOauthAuthorization` from `@t3foundry/tasra-sdk/app`, an
+`OperationAuthorizer` like `registeredWalletAuthorization`:
 
 ```ts
-import {auth0DpopSigner, createOauthSession, submitOauthResponse, waitForSession} from '@t3foundry/tasra-sdk'
-import {presentationOperationTypedData} from '@t3foundry/tasra-sdk/oid4vp'
+import {registeredOauthAuthorization} from '@t3foundry/tasra-sdk/app'
+import {createRegisteredAgentClient, createSlotDrawReader} from '@t3foundry/tasra-sdk/chain'
+import {createNodeAgentTransport} from '@t3foundry/tasra-sdk/chain/node'
 
-const {typedData, operation, messageHex} = presentationOperationTypedData({
-  chainId, keyRegistry, slotId, action: 'sign', message, description: 'Treasury payout #42',
+const authorize = registeredOauthAuthorization({
+  client: createRegisteredAgentClient(chain, {profiles: [profile], transport: createNodeAgentTransport()}),
+  signer,                                   // any key: the slot's rule decides
+  drawReader: createSlotDrawReader({client: chain.client, deployment, snapshotHosts}),
+  credential: async ({platformAudience}) => ({
+    accessToken: await idp.currentAccessToken({audience: platformAudience}), // your IdP client
+    signer: dpopSigner,                     // MUST sign with the key the token is bound to
+  }),
 })
-const operationSig = await creatorSigner.signTypedData(typedData)
-
-const session = await createOauthSession(verifierAgentUrl, {operation, operationSig, messageHex})
-// → {sessionId, pollSecret, nonce, dpopHtu, platformAudience} — no QR, no Request Object
-
-await submitOauthResponse(verifierAgentUrl, {
-  sessionId: session.sessionId, pollSecret: session.pollSecret,
-  accessToken, nonce: session.nonce, dpopHtu: session.dpopHtu,
-  signer, // MUST sign with the key the token is bound to
-})
-const result = await waitForSession(verifierAgentUrl, session.sessionId, session.pollSecret)
-if (result.status !== 'done') throw new Error(`refused: ${result.error}`)
-// result.compoundToken + result.verifierProofs → the keeper's /v1/committee/sign
+const slot = await app.slots.frost(slotId)
+const signature = await slot.sign(message, {authorize, description: 'Treasury payout #42'})
 ```
+
+Before `credential` is called, and before any token or proof is sent, the authorizer checks the
+session: the agent's reply names the approved endpoint's DPoP target and audience, the session's
+draw is the slot's draw as the chain gives it, and the DPoP nonce is the one the SDK derives
+itself from that draw and this operation's request hash. The verifiers bind the token to that
+nonce, so this is what stops an agent from steering the token to another operation.
+`createOauthSession` and `submitOauthResponse` remain exported as the raw protocol calls; they
+check none of this and are deprecated for application use.
 
 **The signer is decided by where your token's DPoP key lives:**
 
@@ -239,8 +246,9 @@ origin the verifiers approved — not over the URL you called.
 audience…) the agent answers the POST itself with `{status: "failed", error}` — `403` for a
 refusal, `503` when the drawn quorum could not be reached — and `submitOauthResponse` throws
 `VerifierAgentSessionError` with `kind: 'refused'` and the verifiers' reasons in `message`. The
-session is over; open a new one to retry. On success, `waitForSession` returns the token.
-`submitOauthResponse` answers the agent's `use_dpop_nonce` challenge once by itself.
+session is over; open a new one to retry. A `use_dpop_nonce` challenge is refused, not followed:
+the proof carries only the verified nonce (`submitOauthResponse` follows one only with
+`followNonceChallenge: true`, which lets the agent choose the nonce).
 
 What the platform proves this way is PRESENCE, not intent — the user never sees the
 operation; pin dual control on slots that need intent. Configuring a tenant identity

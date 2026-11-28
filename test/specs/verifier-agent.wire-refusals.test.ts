@@ -114,17 +114,27 @@ describe('session creation refuses a reply that is not the session it asked for'
   })
 })
 
-describe('submitOauthResponse answers ONE DPoP nonce challenge', () => {
+describe('submitOauthResponse refuses a DPoP nonce challenge unless asked to follow ONE', () => {
   const args = (proof: ReturnType<typeof vi.fn>) => ({sessionId: 'id', pollSecret: 'secret', accessToken: 'at', nonce: 'n0', dpopHtu: 'https://test/v1/sessions/id/oauth-response',
     signer: {proof} as unknown as Parameters<typeof submitOauthResponse>[1]['signer']})
 
-  it('re-mints the proof with the server nonce and resends once', async () => {
+  it('by default does not follow a challenge: no second proof, a protocol error (the agent cannot choose the nonce)', async () => {
     const proof = vi.fn(async ({nonce}: {nonce: string}) => `proof-${nonce}`)
     const fetch = vi.fn()
       .mockResolvedValueOnce(new Response('', {status: 401, headers: {'DPoP-Nonce': 'n1', 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"'}}))
       .mockResolvedValueOnce(new Response(null, {status: 204}))
     vi.stubGlobal('fetch', fetch)
-    await submitOauthResponse('https://test/', args(proof))
+    await expect(submitOauthResponse('https://test/', args(proof))).rejects.toMatchObject({kind: 'protocol', httpStatus: 401})
+    expect(proof.mock.calls.map(c => c[0].nonce)).toEqual(['n0'])
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('with followNonceChallenge re-mints the proof with the server nonce and resends once', async () => {
+    const proof = vi.fn(async ({nonce}: {nonce: string}) => `proof-${nonce}`)
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('', {status: 401, headers: {'DPoP-Nonce': 'n1', 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"'}}))
+      .mockResolvedValueOnce(new Response(null, {status: 204}))
+    vi.stubGlobal('fetch', fetch)
+    await submitOauthResponse('https://test/', {...args(proof), followNonceChallenge: true})
     expect(proof.mock.calls.map(c => c[0].nonce)).toEqual(['n0', 'n1'])
     expect(fetch).toHaveBeenCalledTimes(2)
     expect((fetch.mock.calls[1]![1] as RequestInit).headers).toMatchObject({DPoP: 'proof-n1', Authorization: 'DPoP at', 'X-Poll-Secret': 'secret'})
@@ -141,7 +151,7 @@ describe('submitOauthResponse answers ONE DPoP nonce challenge', () => {
     const challenge = () => new Response('', {status: 401, headers: {'DPoP-Nonce': 'n1', 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"'}})
     const fetch = vi.fn().mockImplementation(async () => challenge())
     vi.stubGlobal('fetch', fetch)
-    await expect(submitOauthResponse('https://test', args(proof))).rejects.toMatchObject({kind: 'protocol', httpStatus: 401})
+    await expect(submitOauthResponse('https://test', {...args(proof), followNonceChallenge: true})).rejects.toMatchObject({kind: 'protocol', httpStatus: 401})
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

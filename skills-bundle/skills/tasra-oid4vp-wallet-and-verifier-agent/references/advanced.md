@@ -104,30 +104,29 @@ Use it when the slot's rule names the `oauth+access-token+dpop` format
 credential-format rule authorizes nothing.
 
 ```ts
-import {createOauthSession, submitOauthResponse, waitForSession} from '@t3foundry/tasra-sdk/verifier-agent'
+import {registeredOauthAuthorization} from '@t3foundry/tasra-sdk/app'
+import {createSlotDrawReader} from '@t3foundry/tasra-sdk/chain'
 import {createDpopKey} from '@t3foundry/tasra-sdk'
 
-const session = await createOauthSession(verifierAgentUrl, {
-  operation, operationSig, messageHex,      // identical to createOid4vpSession
-})
-// Returns sessionId, pollSecret, nonce, dpopHtu and platformAudience — the `aud` your
-// tenant must have registered with its IdP. A token whose `aud` omits it is refused by
-// every drawn verifier.
-
 const key = await createDpopKey()            // ES256, non-extractable — see below
-// …obtain an access token from your IdP bound to `await key.thumbprint()` (the IdP puts
-//   that value in the token's `cnf.jkt`)…
-
-await submitOauthResponse(verifierAgentUrl, {
-  sessionId: session.sessionId,
-  pollSecret: session.pollSecret,
-  accessToken,
-  nonce: session.nonce,
-  dpopHtu: session.dpopHtu,
-  signer: key.signer,
+const authorize = registeredOauthAuthorization({
+  client,                                    // createRegisteredAgentClient with the approved agent
+  signer,
+  drawReader: createSlotDrawReader({client: chain.client, deployment, snapshotHosts}),
+  // Called only after the session was checked. `platformAudience` is the `aud` your tenant
+  // must have registered with its IdP; a token whose `aud` omits it is refused.
+  credential: async ({platformAudience}) => ({
+    accessToken: await tokenBoundTo(await key.thumbprint(), platformAudience), // your IdP; cnf.jkt = thumbprint
+    signer: key.signer,
+  }),
 })
-const {token} = await waitForSession(verifierAgentUrl, session.sessionId, session.pollSecret)
+// pass `authorize` to the slot operation: `(await tasra.slots.frost(id)).sign(message, {authorize})`, ...
 ```
+
+The raw calls `createOauthSession` / `submitOauthResponse` (`/verifier-agent`) are deprecated for
+application use: they take the nonce and DPoP target from the agent unchecked, and the verifiers
+bind the token to that nonce, so an agent could steer the token to another operation.
+`registeredOauthAuthorization` first checks the session's draw against the chain and derives the nonce itself.
 
 Four things that bite:
 
@@ -136,11 +135,9 @@ Four things that bite:
   point of sender constraining, so the token and the signer travel together.
 - **`createDpopKey()` is non-extractable** — the private half never leaves WebCrypto, so
   it cannot be lifted out of a compromised page alongside the token.
-- **`submitOauthResponse` handles the `use_dpop_nonce` challenge itself.** On a `401`
-  carrying `DPoP-Nonce` it re-mints the proof with the server's nonce and resends **once**.
-  One retry, not a loop: a server that keeps challenging is broken, and retrying forever
-  would hide that. You do not need a challenge round trip — `createOauthSession` already
-  returned the nonce.
+- **A `use_dpop_nonce` challenge is refused, not followed.** The proof carries only the nonce
+  the SDK verified; following a challenge would let the agent choose the nonce. (The raw
+  `submitOauthResponse` follows one only with `followNonceChallenge: true`.)
 - **Auth0 holds its own key**, so you cannot sign with `DpopKey` there. Wrap its generator:
   `auth0DpopSigner((args) => auth0.generateDpopProof(args))`, which is the only way an
   Auth0 app produces a proof whose `jkt` matches its token's `cnf.jkt`.
