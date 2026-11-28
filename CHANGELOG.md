@@ -7,6 +7,17 @@ never does.
 
 ## [Unreleased]
 
+### Fixed
+
+- Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
+  no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
+  The clock stops for that step and the full deadline restarts once the voucher is in, so the
+  forwarded call is watched for the whole budget. Before, a slow approval used up the budget and
+  a call that then mined was reported as `RelayOutcomeUnknownError` ("No verified chain result
+  before the relay deadline"). Authorization is now bounded by the signed forward request
+  instead: its `signal` aborts 60 s before the request's own deadline, which leaves time to
+  forward and verify it, and nothing is forwarded after that.
+
 ## [0.5.0] — 2026-11-24
 
 **Prepaid billing is removed.** Every operation is metered: the slot owner funds the slot
