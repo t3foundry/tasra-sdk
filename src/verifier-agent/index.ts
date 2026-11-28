@@ -465,6 +465,14 @@ export async function submitOauthResponse(
     nonce: string
     dpopHtu: string
     signer: DpopSigner
+    /** HTTP implementation for the POST; defaults to global fetch. */
+    fetchImpl?: typeof fetch
+    /**
+     * Re-mint the proof with the nonce of a `use_dpop_nonce` challenge and resend once (default
+     * true). False when `nonce` was verified locally (`assertAnchoredOauthSession`): a challenge
+     * for another nonce is then refused as `protocol` and no second proof is minted.
+     */
+    followNonceChallenge?: boolean
   },
 ): Promise<void> {
   const base = verifierAgentUrl.replace(/\/$/, '')
@@ -477,7 +485,7 @@ export async function submitOauthResponse(
       nonce,
       accessToken: args.accessToken,
     })
-    return fetch(url, {
+    return (args.fetchImpl ?? fetch)(url, {
       method: 'POST',
       headers: {
         Authorization: `DPoP ${args.accessToken}`,
@@ -492,6 +500,11 @@ export async function submitOauthResponse(
     const challenge = resp.headers.get('dpop-nonce')
     const wantsNonce = (resp.headers.get('www-authenticate') ?? '').includes('use_dpop_nonce')
     if (challenge && wantsNonce) {
+      if (args.followNonceChallenge === false) {
+        await resp.body?.cancel().catch(() => {})
+        throw new VerifierAgentSessionError('protocol', args.sessionId,
+          'submitOauthResponse: the agent challenged for a DPoP nonce other than the one verified for this session', resp.status)
+      }
       resp = await send(challenge)
     }
   }

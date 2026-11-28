@@ -169,13 +169,14 @@ export type {RelayVoucher, RelayVoucherIntent, RelaySponsorshipConfig} from './r
 export {assertRelayVoucher, assertRelayVoucherIntent} from './relayVoucher.js'
 
 export {createRegisteredAgentClient, AgentSessionCreationUnknownError} from './registeredAgent.js'
-export type {AgentTransport, AgentHttpResponse, ApprovedAgentProfile, RegisteredAgentSession, AgentSessionRecovery} from './registeredAgent.js'
+export type {AgentTransport, AgentHttpResponse, ApprovedAgentProfile, RegisteredAgentSession, RegisteredOauthAgentSession, AgentSessionRecovery} from './registeredAgent.js'
 export type {SessionControlHttpResponse, SessionControlTransport, SessionAgentTransport} from './sessionControlTransport.js'
 
 export {parseApplicationServiceProfiles, applicationServiceProfilesDocument} from './serviceProfiles.js'
 export type {ApplicationServiceProfiles, ApprovedServiceProfile} from './serviceProfiles.js'
-export {openRegisteredVerifierAgentSession, awaitRegisteredVerifierAgentResult, assertRegisteredWalletRequest, assertAnchoredWalletRequest} from './registeredOperation.js'
-export type {RegisteredVerifierAgentSession} from './registeredOperation.js'
+export {openRegisteredVerifierAgentSession, awaitRegisteredVerifierAgentResult, assertRegisteredWalletRequest, assertAnchoredWalletRequest,
+  openRegisteredOauthSession, assertAnchoredOauthSession, submitRegisteredOauthResponse} from './registeredOperation.js'
+export type {RegisteredVerifierAgentSession, RegisteredVerifierAgentOauthSession} from './registeredOperation.js'
 
 // Versioned, digest-pinned public deployment records.
 export * from './manifest.js'

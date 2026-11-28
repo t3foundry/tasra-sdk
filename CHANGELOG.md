@@ -7,6 +7,29 @@ never does.
 
 ## [Unreleased]
 
+### Added
+
+- `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
+  an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
+  returning a DPoP-bound access token and its signer, instead of `present`; the request and the
+  returned session are the same. Before a token is asked for or a proof is sent, the session is
+  checked against the slot's verifier draw as read from the chain and against a locally derived
+  nonce for the session key. A session cannot outlive its access token; `presentAgainOnEnd`
+  asks `credential` for a fresh token. New types: `OauthDecryptSessionConfig`,
+  `OauthCredential`, `OauthCredentialRequest`, `DecryptSessionCommonConfig`.
+- `/chain`: `createRegisteredAgentClient(...).createOauthSession`, `openRegisteredOauthSession`,
+  `assertAnchoredOauthSession`, `submitRegisteredOauthResponse` and the
+  `RegisteredOauthAgentSession` / `RegisteredVerifierAgentOauthSession` types: OAuth sessions at
+  an approved registered verifier-agent.
+- `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
+  `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+
+### Changed
+
+- `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
+- `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
+  `poll` (previously a full `RegisteredVerifierAgentSession`).
+
 ## [0.5.0] — 2026-11-24
 
 **Prepaid billing is removed.** Every operation is metered: the slot owner funds the slot

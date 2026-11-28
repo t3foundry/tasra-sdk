@@ -6,8 +6,9 @@ import type {SlotDrawTrust} from './sessionDraw.js'
 import type {VerifiedRequestObject} from '../oid4vp/request-object.js'
 import type {SessionStatusResult} from '../verifier-agent/index.js'
 import {requestHash, vpNonceBound} from '../oid4vp/binding.js'
-import {VerifierAgentSessionError, nextPollDelay, type PresentationDelegation, type PresentationOperation, type WaitOpts} from '../verifier-agent/index.js'
-import {type RegisteredAgentSession, type createRegisteredAgentClient} from './registeredAgent.js'
+import {VerifierAgentSessionError, nextPollDelay, submitOauthResponse, type PresentationDelegation, type PresentationOperation, type WaitOpts} from '../verifier-agent/index.js'
+import {type RegisteredAgentSession, type RegisteredOauthAgentSession, type createRegisteredAgentClient} from './registeredAgent.js'
+import type {DpopSigner} from '../auth/dpop.js'
 import {sessionKeyThumbprint, type SessionGrantRequestWire} from '../committee/session-grant.js'
 
 /**
@@ -68,7 +69,7 @@ export async function openRegisteredVerifierAgentSession(
  * @param opts Polling cadence, deadline, cancellation and phase notifications.
  */
 export async function awaitRegisteredVerifierAgentResult(
-  session: RegisteredVerifierAgentSession,
+  session: Pick<RegisteredVerifierAgentSession, 'sessionId' | 'requestHash' | 'poll'>,
   opts: {intervalMs?: number; timeoutMs?: number} & WaitOpts = {},
 ): Promise<VerifierAgentResult> {
   const interval = opts.intervalMs ?? 2000, timeout = opts.timeoutMs ?? 300_000
@@ -113,6 +114,41 @@ export async function awaitRegisteredVerifierAgentResult(
 }
 
 /**
+ * The nonce a session's binding preimage must carry, derived locally: the preimage names this
+ * session's signed operation, the session key it was opened for (session mode) or none, and the
+ * nonce context the derivation folds in. Throws when the session failed or names anything else.
+ */
+function boundNonce(session: Pick<RegisteredVerifierAgentSession, 'sessionId' | 'operation' | 'requestHash' | 'sessionGrantRequest'>, status: SessionStatusResult,
+  label: string): string {
+  const op = session.operation, binding = status.bindingPreimage
+  if (status.status === 'failed') throw new VerifierAgentSessionError('refused', session.sessionId, status.error ?? 'Session failed')
+  if (!binding) throw new Error(`${label} reports no operation binding`)
+  const signedOperation = binding.operation as Record<string, unknown> | undefined
+  if (!signedOperation || Object.entries(op).some(([k, v]) => signedOperation[k] !== v)) throw new Error(`${label} operation differs from the creator authorization`)
+  const integer = (key: string): number => {
+    const value = binding[key]
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid ${label.toLowerCase()} nonce context`)
+    return value
+  }
+  const hex = (key: string) => {
+    const value = binding[key]
+    if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error(`Invalid ${label.toLowerCase()} nonce hash`)
+    return hexToBytes(value)
+  }
+  // Session mode: the nonce binds THIS client's fresh session key, so a holder never presents for a
+  // nonce that authorizes another key. A plain session's nonce names no key.
+  const thumbprint = session.sessionGrantRequest ? sessionKeyThumbprint(session.sessionGrantRequest.session_key) : undefined
+  const named = binding.session_key_thumbprint
+  if (thumbprint ? typeof named !== 'string' || named.toLowerCase() !== '0x' + [...thumbprint].map(b => b.toString(16).padStart(2, '0')).join('') : named != null) {
+    throw new Error(`${label} request names another session key`)
+  }
+  const expected = vpNonceBound(session.requestHash, hex('random'), {epoch: integer('epoch'), snapshotRoot: hex('snapshot_root'),
+    registrySize: integer('registry_size'), committee: integer('committee_count'), quorum: integer('quorum'), operationExp: op.exp}, thumbprint)
+  if (binding.nonce !== expected) throw new Error(`${label} nonce does not bind the opened operation`)
+  return expected
+}
+
+/**
  * Bind the wallet's signed request to the operation and authenticated session before disclosure.
  * @param session Authenticated session bound to the signed operation.
  * @param ro Verified wallet request object whose claims will be presented.
@@ -123,28 +159,8 @@ export function assertRegisteredWalletRequest(session: RegisteredVerifierAgentSe
   if (status.status === 'failed') throw new VerifierAgentSessionError('refused', session.sessionId, status.error ?? 'Session failed')
   if (!binding || claims.client_id !== session.profile.clientId || claims.response_uri !== session.profile.endpoint + '/v1/response?session=' + session.sessionId ||
       claims.response_mode !== 'direct_post.jwt' || ro.signerDid !== session.profile.clientId.replace(/^decentralized_identifier:/, '')) throw new Error('Wallet request is outside the approved session')
-  const signedOperation = binding.operation as Record<string, unknown> | undefined
-  if (!signedOperation || Object.entries(op).some(([k, v]) => signedOperation[k] !== v)) throw new Error('Wallet operation differs from the creator authorization')
-  const integer = (key: string): number => {
-    const value = binding[key]
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Invalid wallet nonce context')
-    return value
-  }
-  const hex = (key: string) => {
-    const value = binding[key]
-    if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) throw new Error('Invalid wallet nonce hash')
-    return hexToBytes(value)
-  }
-  // Session mode: the nonce binds THIS client's fresh session key, so a holder never presents for a
-  // nonce that authorizes another key. A plain session's nonce names no key.
-  const thumbprint = session.sessionGrantRequest ? sessionKeyThumbprint(session.sessionGrantRequest.session_key) : undefined
-  const named = binding.session_key_thumbprint
-  if (thumbprint ? typeof named !== 'string' || named.toLowerCase() !== '0x' + [...thumbprint].map(b => b.toString(16).padStart(2, '0')).join('') : named != null) {
-    throw new Error('Wallet request names another session key')
-  }
-  const expected = vpNonceBound(session.requestHash, hex('random'), {epoch: integer('epoch'), snapshotRoot: hex('snapshot_root'),
-    registrySize: integer('registry_size'), committee: integer('committee_count'), quorum: integer('quorum'), operationExp: op.exp}, thumbprint)
-  if (claims.nonce !== expected || binding.nonce !== expected) throw new Error('Wallet nonce does not bind the opened operation')
+  const expected = boundNonce(session, status, 'Wallet')
+  if (claims.nonce !== expected) throw new Error('Wallet nonce does not bind the opened operation')
   if (!Number.isSafeInteger(claims.exp) || Number(claims.exp) > op.exp || Number(claims.exp) < Math.floor(Date.now() / 1000)) throw new Error('Wallet request expiry exceeds its authorization')
   // VERIFY WHEN PRESENT - DO not REQUIRE. Requiring it made this wallet the only one that
   //    could complete a presentation: a JAR carrying `transaction_data` is silently dropped by
@@ -195,8 +211,22 @@ export function assertRegisteredWalletRequest(session: RegisteredVerifierAgentSe
  */
 export function assertAnchoredWalletRequest(session: RegisteredVerifierAgentSession, ro: VerifiedRequestObject, status: SessionStatusResult, trust: SlotDrawTrust): void {
   assertRegisteredWalletRequest(session, ro, status)
-  const binding = status.bindingPreimage!, draw = trust.draw, lower = (v: unknown) => typeof v === 'string' ? v.toLowerCase() : undefined
-  if (draw.chain_id !== session.operation.chain_id || draw.slot.toLowerCase() !== session.operation.slot_id.toLowerCase()) throw new Error('Anchored draw is for another chain or slot')
+  const {drawn, seed} = assertAnchoredDraw(session.operation, status.bindingPreimage!, trust)
+  const signer = drawn[seed[0]! % drawn.length]!
+  if (status.bindingPreimage!.jar_signer_index !== signer) throw new Error('Session names another verifier to sign the request')
+  const key = trust.set.pubkeys.get(signer)!
+  try { verifyCompactJws(ro.jwt, {kty: 'OKP', crv: 'Ed25519', x: b64url(key)}) }
+  catch { throw new Error('Wallet request is not signed by the verifier drawn to sign it') }
+}
+
+/**
+ * The session's reported draw context equals the slot's draw as the chain gives it, its committee
+ * is the one recomputed from those values, and every drawn member is authenticated against the
+ * anchored root. Returns the recomputed committee and the seed.
+ */
+function assertAnchoredDraw(operation: PresentationOperation, binding: Record<string, unknown>, trust: SlotDrawTrust): {drawn: number[]; seed: Uint8Array} {
+  const draw = trust.draw, lower = (v: unknown) => typeof v === 'string' ? v.toLowerCase() : undefined
+  if (draw.chain_id !== operation.chain_id || draw.slot.toLowerCase() !== operation.slot_id.toLowerCase()) throw new Error('Anchored draw is for another chain or slot')
   if (binding.epoch !== draw.verification_epoch || lower(binding.seed) !== draw.verification_seed.toLowerCase()
     || lower(binding.snapshot_root) !== draw.verification_root.toLowerCase() || binding.registry_size !== draw.verification_registry_size
     || binding.committee_count !== draw.verification_committee || binding.quorum !== draw.verification_quorum) throw new Error('Session draw differs from the draw anchored on chain')
@@ -205,9 +235,90 @@ export function assertAnchoredWalletRequest(session: RegisteredVerifierAgentSess
   const named = binding.drawn
   if (!Array.isArray(named) || named.length !== drawn.length || named.some((index, i) => index !== drawn[i])) throw new Error('Session committee is not the draw recomputed from the chain')
   if (trust.witnesses.length !== drawn.length || drawn.some(index => !trust.set.pubkeys.has(index))) throw new Error('Drawn verifiers are not all authenticated against the anchored root')
-  const signer = drawn[seed[0]! % drawn.length]!
-  if (binding.jar_signer_index !== signer) throw new Error('Session names another verifier to sign the request')
-  const key = trust.set.pubkeys.get(signer)!
-  try { verifyCompactJws(ro.jwt, {kty: 'OKP', crv: 'Ed25519', x: b64url(key)}) }
-  catch { throw new Error('Wallet request is not signed by the verifier drawn to sign it') }
+  return {drawn, seed}
+}
+
+/**
+ * An `oauth` provider session bound to one signed operation and request hash.
+ */
+export interface RegisteredVerifierAgentOauthSession extends RegisteredOauthAgentSession {
+  /** Signed operation associated with this session. */
+  readonly operation: PresentationOperation
+  /** Defensive copy of the operation request hash. */
+  readonly requestHash: Uint8Array
+  /** Authenticated provider endpoint retained for this session. */
+  readonly verifierAgentUrl: string
+}
+
+/**
+ * As {@link openRegisteredVerifierAgentSession}, for an `oauth` session: the client
+ * presents a DPoP-bound access token from its own identity provider instead of a wallet.
+ * Check the session with {@link assertAnchoredOauthSession} before any token or proof is sent.
+ * @param client Registered agent client with independently approved providers.
+ * @param opts Exact operation, authorizing signer and optional delegation, session grant or cancellation.
+ */
+export async function openRegisteredOauthSession(
+  client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'>,
+  opts: Parameters<typeof openRegisteredVerifierAgentSession>[1],
+): Promise<RegisteredVerifierAgentOauthSession> {
+  opts.signal?.throwIfAborted()
+  const {typedData, operation, messageHex, payloadDigest} = presentationOperationTypedData(opts)
+  const expectedHash = requestHash(operation.chain_id, hexToBytes(operation.slot_id), opts.action, payloadDigest)
+  const operationSig = await opts.signer.signTypedData(typedData)
+  opts.signal?.throwIfAborted()
+  const session = await client.createOauthSession({operation, operationSig, messageHex, delegation: opts.delegation,
+    ...(opts.decryption ? {decryption: structuredClone(opts.decryption)} : {}),
+    ...(opts.sessionGrant ? {sessionGrant: structuredClone(opts.sessionGrant)} : {})}, {profileIndex: opts.profileIndex, signal: opts.signal})
+  return Object.freeze({...session, operation: Object.freeze(operation), verifierAgentUrl: session.profile.endpoint,
+    get requestHash() { return expectedHash.slice() },
+  })
+}
+
+/**
+ * Check an `oauth` session before any access token or DPoP proof is sent for it. An OAuth session
+ * has no signed Request Object, so the checks rest on the chain and on local derivation alone:
+ * - the binding preimage names exactly this session's signed operation and, in session mode, this
+ *   client's session key (and none otherwise);
+ * - its draw context equals the slot's draw as the chain gives it, its committee is the one
+ *   recomputed from it, and every drawn member is authenticated against the anchored root
+ *   (as {@link assertAnchoredWalletRequest});
+ * - the nonce is derived locally from that context, the request hash and the session key's
+ *   thumbprint, and BOTH the nonce the agent answered at creation (the one the DPoP proof will
+ *   carry) and the preimage's nonce must equal it.
+ * Returns the verified nonce.
+ * @param session Authenticated `oauth` session bound to the signed operation.
+ * @param status Session status carrying the operation binding preimage.
+ * @param trust The slot's draw at the session's epoch, read from the chain with authenticated members.
+ */
+export function assertAnchoredOauthSession(session: RegisteredVerifierAgentOauthSession, status: SessionStatusResult, trust: SlotDrawTrust): string {
+  const expected = boundNonce(session, status, 'OAuth session')
+  if (session.nonce !== expected) throw new Error('OAuth session nonce does not bind the opened operation')
+  assertAnchoredDraw(session.operation, status.bindingPreimage!, trust)
+  return expected
+}
+
+/**
+ * Deliver a DPoP-bound access token to a checked `oauth` session, at the session's authenticated
+ * endpoint and with the nonce {@link assertAnchoredOauthSession} verified. An agent that challenges
+ * for any other nonce is refused rather than followed (a challenge nonce is not derived locally).
+ * The request is sent without following redirects or carrying ambient credentials.
+ * @param session Authenticated `oauth` session.
+ * @param args Verified nonce, the access token, its DPoP signer and the HTTP implementation.
+ */
+export async function submitRegisteredOauthResponse(session: RegisteredVerifierAgentOauthSession, args: {
+  /** The nonce returned by {@link assertAnchoredOauthSession}. */
+  nonce: string
+  /** Access token minted by the application's identity provider for `session.platformAudience`. */
+  accessToken: string
+  /** DPoP signer over the key the token is bound to (`cnf.jkt`). */
+  signer: DpopSigner
+  /** HTTP implementation; defaults to global fetch. */
+  fetchImpl?: typeof fetch
+  /** Cancellation. */
+  signal?: AbortSignal
+}): Promise<void> {
+  const base = args.fetchImpl ?? fetch
+  await submitOauthResponse(session.profile.endpoint, {sessionId: session.sessionId, pollSecret: session.pollSecret, accessToken: args.accessToken,
+    nonce: args.nonce, dpopHtu: session.dpopHtu, signer: args.signer, followNonceChallenge: false,
+    fetchImpl: (input, init) => base(input, {...init, redirect: 'error', credentials: 'omit', ...(args.signal ? {signal: args.signal} : {})})})
 }

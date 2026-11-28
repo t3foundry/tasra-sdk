@@ -28,7 +28,7 @@ Clients, adapters and error classes.
 
 Session creation may have reached the provider, so automatic retry is unsafe.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L105)
 
 Import: `import {AgentSessionCreationUnknownError} from 'tasra-sdk/chain'`
 
@@ -363,7 +363,7 @@ readonly detail: {
 Operations you can import and call.
 
 <details>
-<summary>Browse 87 functions</summary>
+<summary>Browse 90 functions</summary>
 
 - [addressBookFromBroadcast](#addressbookfrombroadcast)
 - [addressBookFromEnv](#addressbookfromenv)
@@ -371,6 +371,7 @@ Operations you can import and call.
 - [addressBookFromObject](#addressbookfromobject)
 - [amendSlotRule](#amendslotrule)
 - [applicationServiceProfilesDocument](#applicationserviceprofilesdocument)
+- [assertAnchoredOauthSession](#assertanchoredoauthsession)
 - [assertAnchoredWalletRequest](#assertanchoredwalletrequest)
 - [assertEurcFaucetAllowed](#asserteurcfaucetallowed)
 - [assertExpiredSlotCommitment](#assertexpiredslotcommitment)
@@ -413,6 +414,7 @@ Operations you can import and call.
 - [jsonSafe](#jsonsafe)
 - [networkNameForChain](#networknameforchain)
 - [observeNetworkManifest](#observenetworkmanifest)
+- [openRegisteredOauthSession](#openregisteredoauthsession)
 - [openRegisteredVerifierAgentSession](#openregisteredverifieragentsession)
 - [parseApplicationServiceProfiles](#parseapplicationserviceprofiles)
 - [parseCustodyStatement](#parsecustodystatement)
@@ -442,6 +444,7 @@ Operations you can import and call.
 - [resolveVerifierDirectory](#resolveverifierdirectory)
 - [ruleCommitment](#rulecommitment)
 - [serviceChallengeTypedData](#servicechallengetypeddata)
+- [submitRegisteredOauthResponse](#submitregisteredoauthresponse)
 - [truncateHex](#truncatehex)
 - [unfollowHeads](#unfollowheads)
 - [validateServiceChallenge](#validateservicechallenge)
@@ -581,6 +584,36 @@ declare function applicationServiceProfilesDocument(profiles: ApplicationService
 
 Returns: ` Record<string, unknown> `.
 
+### assertAnchoredOauthSession
+
+Check an `oauth` session before any access token or DPoP proof is sent for it. An OAuth session
+has no signed Request Object, so the checks rest on the chain and on local derivation alone:
+- the binding preimage names exactly this session's signed operation and, in session mode, this
+  client's session key (and none otherwise);
+- its draw context equals the slot's draw as the chain gives it, its committee is the one
+  recomputed from it, and every drawn member is authenticated against the anchored root
+  (as [assertAnchoredWalletRequest](#assertanchoredwalletrequest));
+- the nonce is derived locally from that context, the request hash and the session key's
+  thumbprint, and BOTH the nonce the agent answered at creation (the one the DPoP proof will
+  carry) and the preimage's nonce must equal it.
+Returns the verified nonce.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L293)
+
+Import: `import {assertAnchoredOauthSession} from 'tasra-sdk/chain'`
+
+```ts
+declare function assertAnchoredOauthSession(session: RegisteredVerifierAgentOauthSession, status: SessionStatusResult, trust: SlotDrawTrust): string;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` session ` | ` RegisteredVerifierAgentOauthSession ` | Authenticated `oauth` session bound to the signed operation. |
+| ` status ` | ` SessionStatusResult ` | Session status carrying the operation binding preimage. |
+| ` trust ` | ` SlotDrawTrust ` | The slot's draw at the session's epoch, read from the chain with authenticated members. |
+
+Returns: ` string `.
+
 ### assertAnchoredWalletRequest
 
 As [assertRegisteredWalletRequest](#assertregisteredwalletrequest), and re-anchored on the session's own verifier draw as
@@ -597,7 +630,7 @@ about its draw is taken on trust:
 - the nonce is derived locally from that anchored context (and, in session mode, this client's
   session key).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L196)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L212)
 
 Import: `import {assertAnchoredWalletRequest} from 'tasra-sdk/chain'`
 
@@ -657,7 +690,7 @@ Returns: ` Promise<void> `.
 
 Bind the wallet's signed request to the operation and authenticated session before disclosure.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L121)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L157)
 
 Import: `import {assertRegisteredWalletRequest} from 'tasra-sdk/chain'`
 
@@ -758,12 +791,12 @@ Returns: ` Promise<AuthenticatedService> `.
 
 Poll the original authenticated session only; no URL reconstruction or provider failover.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L70)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L71)
 
 Import: `import {awaitRegisteredVerifierAgentResult} from 'tasra-sdk/chain'`
 
 ```ts
-declare function awaitRegisteredVerifierAgentResult(session: RegisteredVerifierAgentSession, opts?: {
+declare function awaitRegisteredVerifierAgentResult(session: Pick<RegisteredVerifierAgentSession, 'sessionId' | 'requestHash' | 'poll'>, opts?: {
     intervalMs?: number;
     timeoutMs?: number;
 } & WaitOpts): Promise<VerifierAgentResult>;
@@ -771,7 +804,7 @@ declare function awaitRegisteredVerifierAgentResult(session: RegisteredVerifierA
 
 | Parameter | Type | Description |
 |---|---|---|
-| ` session ` | ` RegisteredVerifierAgentSession ` | Previously opened authenticated session. |
+| ` session ` | ` Pick<RegisteredVerifierAgentSession, 'sessionId' \| 'requestHash' \| 'poll'> ` | Previously opened authenticated session. |
 | ` opts? ` | ` { intervalMs?: number; timeoutMs?: number; } & WaitOpts ` | Polling cadence, deadline, cancellation and phase notifications. |
 
 Returns: ` Promise<VerifierAgentResult> `.
@@ -859,7 +892,7 @@ Returns: ` HeadFollower `.
 
 Selection authenticates public metadata first. Once POSTed, never silently switch providers.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L181)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L218)
 
 Import: `import {createRegisteredAgentClient} from 'tasra-sdk/chain'`
 
@@ -871,10 +904,14 @@ declare function createRegisteredAgentClient(chain: TasraChainClient, config: {
     restoreSession(input: AgentSessionRecovery, options?: {
         signal?: AbortSignal;
     }): Promise<RegisteredAgentSession>;
-    createSession(params: CreateSessionParams, options?: {
+    createSession: (params: CreateSessionParams, options?: {
         profileIndex?: number;
         signal?: AbortSignal;
-    }): Promise<RegisteredAgentSession>;
+    }) => Promise<RegisteredAgentSession>;
+    createOauthSession: (params: CreateSessionParams, options?: {
+        profileIndex?: number;
+        signal?: AbortSignal;
+    }) => Promise<RegisteredOauthAgentSession>;
 };
 ```
 
@@ -890,10 +927,14 @@ Returns:
     restoreSession(input: AgentSessionRecovery, options?: {
         signal?: AbortSignal;
     }): Promise<RegisteredAgentSession>;
-    createSession(params: CreateSessionParams, options?: {
+    createSession: (params: CreateSessionParams, options?: {
         profileIndex?: number;
         signal?: AbortSignal;
-    }): Promise<RegisteredAgentSession>;
+    }) => Promise<RegisteredAgentSession>;
+    createOauthSession: (params: CreateSessionParams, options?: {
+        profileIndex?: number;
+        signal?: AbortSignal;
+    }) => Promise<RegisteredOauthAgentSession>;
 }
 ```
 
@@ -1499,11 +1540,32 @@ Promise<{
 }>
 ```
 
+### openRegisteredOauthSession
+
+As [openRegisteredVerifierAgentSession](#openregisteredverifieragentsession), for an `oauth` session: the client
+presents a DPoP-bound access token from its own identity provider instead of a wallet.
+Check the session with [assertAnchoredOauthSession](#assertanchoredoauthsession) before any token or proof is sent.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L260)
+
+Import: `import {openRegisteredOauthSession} from 'tasra-sdk/chain'`
+
+```ts
+declare function openRegisteredOauthSession(client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'>, opts: Parameters<typeof openRegisteredVerifierAgentSession>[1]): Promise<RegisteredVerifierAgentOauthSession>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` client ` | ` Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'> ` | Registered agent client with independently approved providers. |
+| ` opts ` | ` Parameters<typeof openRegisteredVerifierAgentSession>[1] ` | Exact operation, authorizing signer and optional delegation, session grant or cancellation. |
+
+Returns: ` Promise<RegisteredVerifierAgentOauthSession> `.
+
 ### openRegisteredVerifierAgentSession
 
 Sign once, authenticate an explicitly approved provider, and retain its pinned poll closure.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L36)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L37)
 
 Import: `import {openRegisteredVerifierAgentSession} from 'tasra-sdk/chain'`
 
@@ -2262,6 +2324,34 @@ Returns:
 }
 ```
 
+### submitRegisteredOauthResponse
+
+Deliver a DPoP-bound access token to a checked `oauth` session, at the session's authenticated
+endpoint and with the nonce [assertAnchoredOauthSession](#assertanchoredoauthsession) verified. An agent that challenges
+for any other nonce is refused rather than followed (a challenge nonce is not derived locally).
+The request is sent without following redirects or carrying ambient credentials.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L308)
+
+Import: `import {submitRegisteredOauthResponse} from 'tasra-sdk/chain'`
+
+```ts
+declare function submitRegisteredOauthResponse(session: RegisteredVerifierAgentOauthSession, args: {
+    nonce: string;
+    accessToken: string;
+    signer: DpopSigner;
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+}): Promise<void>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` session ` | ` RegisteredVerifierAgentOauthSession ` | Authenticated `oauth` session. |
+| ` args ` | ` { nonce: string; accessToken: string; signer: DpopSigner; fetchImpl?: typeof fetch; signal?: AbortSignal; } ` | Verified nonce, the access token, its DPoP signer and the HTTP implementation. |
+
+Returns: ` Promise<void> `.
+
 ### truncateHex
 
 Abbreviate an address or hash by retaining its leading and trailing digits.
@@ -2466,7 +2556,7 @@ Returns: ` ServiceManifest `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 121 types</summary>
+<summary>Browse 123 types</summary>
 
 - [Address](#address)
 - [AddressBook](#addressbook)
@@ -2523,7 +2613,9 @@ Options, data structures and return types.
 - [ProvisionRuleResult](#provisionruleresult)
 - [ReadCustodyHealthOptions](#readcustodyhealthoptions)
 - [RegisteredAgentSession](#registeredagentsession)
+- [RegisteredOauthAgentSession](#registeredoauthagentsession)
 - [RegisteredRelayConfig](#registeredrelayconfig)
+- [RegisteredVerifierAgentOauthSession](#registeredverifieragentoauthsession)
 - [RegisteredVerifierAgentSession](#registeredverifieragentsession)
 - [RelayAttempt](#relayattempt)
 - [RelayConfig](#relayconfig)
@@ -2618,7 +2710,7 @@ export type AddressBook = Partial<Record<ContractName, Address>> & {
 
 A session-creation reply read with its status; the body stays bounded by the caller.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L22)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L24)
 
 ```ts
 export interface AgentHttpResponse {
@@ -2638,7 +2730,7 @@ Fields:
 
 Private application state for restoring the original session, never a provider approval.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L72)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L89)
 
 ```ts
 export interface AgentSessionRecovery extends Pick<CreateSessionResult, 'sessionId' | 'pollSecret' | 'qrPayload' | 'requestUri'> {
@@ -2673,7 +2765,7 @@ Fields:
 
 Guarded HTTPS transport for service discovery and verifier-agent sessions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L11)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L13)
 
 ```ts
 export interface AgentTransport extends ServiceDiscoveryTransport {
@@ -2815,7 +2907,7 @@ Fields:
 
 Both the application and committee verifiers must independently approve this verifier-agent identity.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L42)
 
 ```ts
 export interface ApprovedAgentProfile {
@@ -3947,7 +4039,7 @@ Fields:
 
 Session pinned to its authenticated provider, with a closure for polling that provider.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L58)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L60)
 
 ```ts
 export interface RegisteredAgentSession extends Readonly<CreateSessionResult> {
@@ -3968,6 +4060,35 @@ Fields:
 - **` pollSecret `**: Bearer token for polling - treat as a secret
 - **` qrPayload `**: OpenID4VP deep link for a wallet or QR code.
 - **` requestUri `**: URL from which the wallet retrieves the signed request.
+- **` sessionGrantParams `**: Session mode: the granted (clamped) session parameters the agent answered at creation.
+
+### RegisteredOauthAgentSession
+
+An `oauth` session pinned to its authenticated provider: no QR and no Request Object;
+the client delivers a DPoP-bound access token to `dpopHtu`. The values are as the agent answered
+them; `dpopHtu` and `platformAudience` were checked against the approved endpoint and chain, the
+nonce is checked against the chain-anchored draw by `assertAnchoredOauthSession`.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L79)
+
+```ts
+export interface RegisteredOauthAgentSession extends Readonly<CreateOauthSessionResult> {
+    readonly sessionGrantRequest?: SessionGrantRequestWire;
+    readonly profile: Readonly<ApprovedAgentProfile>;
+    poll(signal?: AbortSignal): Promise<SessionStatusResult>;
+}
+```
+
+Fields:
+
+- **` sessionGrantRequest `**: Session mode: the canonical session-grant request this session was opened with (its key thumbprint is in the nonce).
+- **` profile `**: Provider identity and endpoint pinned when the session was opened.
+- **` poll `**: Poll only the original endpoint/profile.
+- **` sessionId `**: Opened authorization session identifier.
+- **` pollSecret `**: Session secret used for polling and OAuth submission. Never expose it in logs.
+- **` nonce `**: Initial DPoP challenge nonce for this session.
+- **` dpopHtu `**: Canonical OAuth response URI to bind into the DPoP proof.
+- **` platformAudience `**: Audience the identity provider must include in the access token for this platform.
 - **` sessionGrantParams `**: Session mode: the granted (clamped) session parameters the agent answered at creation.
 
 ### RegisteredRelayConfig
@@ -4008,11 +4129,40 @@ Fields:
 - **` attemptMs `**: Status polling budget per provider in milliseconds; defaults to 10000 and cannot exceed 30000.
 - **` busyRetries `**: Re-sends of the identical signed request to one provider after a busy refusal, 0..5 (default 3). Waits honor `Retry-After`, at most 10 s in total per provider.
 
+### RegisteredVerifierAgentOauthSession
+
+An `oauth` provider session bound to one signed operation and request hash.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L244)
+
+```ts
+export interface RegisteredVerifierAgentOauthSession extends RegisteredOauthAgentSession {
+    readonly operation: PresentationOperation;
+    readonly requestHash: Uint8Array;
+    readonly verifierAgentUrl: string;
+}
+```
+
+Fields:
+
+- **` operation `**: Signed operation associated with this session.
+- **` requestHash `**: Defensive copy of the operation request hash.
+- **` verifierAgentUrl `**: Authenticated provider endpoint retained for this session.
+- **` sessionGrantRequest `**: Session mode: the canonical session-grant request this session was opened with (its key thumbprint is in the nonce).
+- **` profile `**: Provider identity and endpoint pinned when the session was opened.
+- **` poll `**: Poll only the original endpoint/profile.
+- **` sessionId `**: Opened authorization session identifier.
+- **` pollSecret `**: Session secret used for polling and OAuth submission. Never expose it in logs.
+- **` nonce `**: Initial DPoP challenge nonce for this session.
+- **` dpopHtu `**: Canonical OAuth response URI to bind into the DPoP proof.
+- **` platformAudience `**: Audience the identity provider must include in the access token for this platform.
+- **` sessionGrantParams `**: Session mode: the granted (clamped) session parameters the agent answered at creation.
+
 ### RegisteredVerifierAgentSession
 
 Authenticated provider session bound to one signed operation and request hash.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L17)
 
 ```ts
 export interface RegisteredVerifierAgentSession extends RegisteredAgentSession {

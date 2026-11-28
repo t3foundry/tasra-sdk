@@ -284,7 +284,7 @@ session refresh) or `local-*` (`local-idle`, `local-absolute`, `local-expired`,
 
 The presentation completed, but no session grant came with it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L124)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L168)
 
 Import: `import {SessionGrantUnavailableError} from 'tasra-sdk/app'`
 
@@ -494,7 +494,7 @@ declare class TasraApplicationError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 47 functions</summary>
+<summary>Browse 48 functions</summary>
 
 - [acceptSessionGrant](#acceptsessiongrant)
 - [admitSlotPolicySequence](#admitslotpolicysequence)
@@ -524,6 +524,7 @@ Operations you can import and call.
 - [loadGrantedSession](#loadgrantedsession)
 - [lockKeyRotation](#lockkeyrotation)
 - [openDecryptSession](#opendecryptsession)
+- [openOauthDecryptSession](#openoauthdecryptsession)
 - [prepareOperationApproval](#prepareoperationapproval)
 - [prepareSlot](#prepareslot)
 - [presentCredentials](#presentcredentials)
@@ -1363,7 +1364,7 @@ that does not match the chain-anchored draw; a wallet or committee refusal (`Ver
 ([SessionGrantUnavailableError](#sessiongrantunavailableerror)); a grant that does not verify against the request, this
 session key or a slot's anchored draw (`SessionGrantError`).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L175)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L219)
 
 Import: `import {openDecryptSession} from 'tasra-sdk/app'`
 
@@ -1374,6 +1375,43 @@ declare function openDecryptSession(config: DecryptSessionConfig, request: OpenD
 | Parameter | Type | Description |
 |---|---|---|
 | ` config ` | ` DecryptSessionConfig ` | - Application client, approved agent, store, signer and the wallet step. |
+| ` request ` | ` OpenDecryptSessionRequest ` | - Slots, the first message and the requested lifetimes. |
+
+Returns: ` Promise<DecryptSession> `.
+
+### openOauthDecryptSession
+
+Open a decrypt session for `request.slots` with an OAuth access token (DPoP-bound)
+instead of a wallet: for an application whose users sign in with their own identity provider
+(e.g. Keycloak) and need many decrypts under one presentation. Everything else is
+[openDecryptSession](#opendecryptsession): the same request, the same [DecryptSession](#decryptsession).
+
+An OAuth session has no signed Request Object, so before `credential` is asked for anything (and
+before any token or DPoP proof is sent) the session is checked against the chain and local
+derivation alone (`assertAnchoredOauthSession`): the agent's reply names the approved endpoint's
+DPoP target and audience and the requested grant parameters; the session's draw is the slot's
+draw as the chain gives it, with every drawn member authenticated; and the DPoP nonce is derived
+locally from that draw, the request and THIS session key's thumbprint. The proof carries only that
+nonce; an agent that challenges for another one is refused, not followed.
+
+Lifetime: the verifiers cap the grant and every refresh at the access token's `exp`. When the
+token expires the session ends; with `presentAgainOnEnd` the next message asks `credential` for
+a fresh token and opens a new session.
+
+Refusals: as [openDecryptSession](#opendecryptsession), with a session that fails the checks above refused
+before `credential` is called, and the agent's refusal of the delivery a `VerifierAgentSessionError`.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L266)
+
+Import: `import {openOauthDecryptSession} from 'tasra-sdk/app'`
+
+```ts
+declare function openOauthDecryptSession(config: OauthDecryptSessionConfig, request: OpenDecryptSessionRequest): Promise<DecryptSession>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` config ` | ` OauthDecryptSessionConfig ` | - Application client, approved agent, store, signer and the credential source. |
 | ` request ` | ` OpenDecryptSessionRequest ` | - Slots, the first message and the requested lifetimes. |
 
 Returns: ` Promise<DecryptSession> `.
@@ -1845,7 +1883,7 @@ Return details: The normalized request.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 76 types</summary>
+<summary>Browse 80 types</summary>
 
 - [ApplicationDeployment](#applicationdeployment)
 - [ApplicationErrorCode](#applicationerrorcode)
@@ -1863,6 +1901,7 @@ Options, data structures and return types.
 - [CredentialAuthorizationOptions](#credentialauthorizationoptions)
 - [CredentialPolicyOptions](#credentialpolicyoptions)
 - [DecryptSession](#decryptsession)
+- [DecryptSessionCommonConfig](#decryptsessioncommonconfig)
 - [DecryptSessionConfig](#decryptsessionconfig)
 - [DualOperationApprovalRecord](#dualoperationapprovalrecord)
 - [DualOperationApprover](#dualoperationapprover)
@@ -1880,6 +1919,9 @@ Options, data structures and return types.
 - [IssueSlotPolicyInput](#issueslotpolicyinput)
 - [LoadApplicationManifestOptions](#loadapplicationmanifestoptions)
 - [MessageSigningIntent](#messagesigningintent)
+- [OauthCredential](#oauthcredential)
+- [OauthCredentialRequest](#oauthcredentialrequest)
+- [OauthDecryptSessionConfig](#oauthdecryptsessionconfig)
 - [ObservedSlotPolicy](#observedslotpolicy)
 - [OpenDecryptSessionRequest](#opendecryptsessionrequest)
 - [OperationAuthorizer](#operationauthorizer)
@@ -2271,7 +2313,7 @@ Fields:
 
 An open decrypt session: decrypt any number of messages of its slots, then revoke it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L139)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L183)
 
 ```ts
 export interface DecryptSession {
@@ -2295,14 +2337,14 @@ Fields:
 - **` revoke `**: Revoke the session at the verifiers and end it locally (`GrantedSession.revoke`). Afterwards nothing is decrypted and no new presentation is started, whatever `presentAgainOnEnd` says.
 - **` stop `**: Stop the background refresh without revoking (the grant runs out on its own).
 
-### DecryptSessionConfig
+### DecryptSessionCommonConfig
 
-What every session of an application shares.
+What every session of an application shares, whichever way the holder presents.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L44)
 
 ```ts
-export interface DecryptSessionConfig {
+export interface DecryptSessionCommonConfig {
     app: Pick<TasraApplication, 'deployment' | 'chain'>;
     agent: {
         profile: ApprovedAgentProfile;
@@ -2311,7 +2353,6 @@ export interface DecryptSessionConfig {
     store: ApplicationStore;
     signer: TypedDataSigner;
     delegation?: PresentationDelegation;
-    present(session: RegisteredVerifierAgentSession, signal?: AbortSignal): Promise<void>;
     snapshotHosts?: readonly string[];
     defaultVerificationPolicy?: {
         committee: number;
@@ -2320,7 +2361,6 @@ export interface DecryptSessionConfig {
     ruleHash?(slot: Hex): Uint8Array | undefined;
     keeperUrl?(registeredUrl: string): string;
     fetchImpl?: typeof fetch;
-    walletFetch?(session: RegisteredVerifierAgentSession): typeof fetch;
     allowLocalHttp?: boolean;
 }
 ```
@@ -2332,13 +2372,40 @@ Fields:
 - **` store `**: Durable private store for the session journal (`createFileStore`, `createIndexedDbStore`; `createMemoryStore` for tests).
 - **` signer `**: The key that signs the operation request. ANY key may open a session: the slot's creator, a creator-signed delegate (with `delegation`), or an unrelated key. The slot's rule decides whether the presented credential is admitted; the verifiers meter this signer's own quota.
 - **` delegation `**: A creator-signed delegation for `signer`, when it has one.
-- **` present `**: The wallet step: show the session's `qrPayload` (a QR or deep link) or run the application's own credential wallet against it. Resolve once the wallet has been asked; the result is polled.
 - **` snapshotHosts `**: Accountant origins that serve the verifier-set snapshot artifacts, in preference order. Default: the registered accountants (`resolveAccountantUrls`), read once per opening. A host supplies only leaves; each artifact is verified against the root anchored on chain.
 - **` defaultVerificationPolicy `**: The deployment's default verifier policy, for slots that name none on chain.
 - **` ruleHash `**: keccak256 of a slot's raw rule, when the application holds the rule (e.g. from a slot policy statement). A grant naming another rule for that slot is then refused before use. Optional: without it the rule hash is taken as the drawn quorum signed it.
 - **` keeperUrl `**: Caller-approved routing of a registered keeper URL (e.g. local Docker hostnames to published loopback ports).
 - **` fetchImpl `**: HTTP implementation for keeper requests and snapshot reads; defaults to global fetch.
+- **` allowLocalHttp `**: Allow loopback keeper HTTP on a disposable local chain 43112 only. Default false.
+
+### DecryptSessionConfig
+
+[openDecryptSession](#opendecryptsession): a credential wallet presents.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L82)
+
+```ts
+export interface DecryptSessionConfig extends DecryptSessionCommonConfig {
+    present(session: RegisteredVerifierAgentSession, signal?: AbortSignal): Promise<void>;
+    walletFetch?(session: RegisteredVerifierAgentSession): typeof fetch;
+}
+```
+
+Fields:
+
+- **` present `**: The wallet step: show the session's `qrPayload` (a QR or deep link) or run the application's own credential wallet against it. Resolve once the wallet has been asked; the result is polled.
 - **` walletFetch `**: HTTP implementation for reading the session's signed Request Object from the approved agent (Node: `createNodeAgentWalletFetch(session, policy)`). Default: `fetchImpl`, else global fetch.
+- **` app `**: The application client (`createTasra`): its deployment addresses and chain reader.
+- **` agent `**: The independently approved verifier-agent and its guarded transport (`createNodeAgentTransport` / `createBrowserAgentTransport`).
+- **` store `**: Durable private store for the session journal (`createFileStore`, `createIndexedDbStore`; `createMemoryStore` for tests).
+- **` signer `**: The key that signs the operation request. ANY key may open a session: the slot's creator, a creator-signed delegate (with `delegation`), or an unrelated key. The slot's rule decides whether the presented credential is admitted; the verifiers meter this signer's own quota.
+- **` delegation `**: A creator-signed delegation for `signer`, when it has one.
+- **` snapshotHosts `**: Accountant origins that serve the verifier-set snapshot artifacts, in preference order. Default: the registered accountants (`resolveAccountantUrls`), read once per opening. A host supplies only leaves; each artifact is verified against the root anchored on chain.
+- **` defaultVerificationPolicy `**: The deployment's default verifier policy, for slots that name none on chain.
+- **` ruleHash `**: keccak256 of a slot's raw rule, when the application holds the rule (e.g. from a slot policy statement). A grant naming another rule for that slot is then refused before use. Optional: without it the rule hash is taken as the drawn quorum signed it.
+- **` keeperUrl `**: Caller-approved routing of a registered keeper URL (e.g. local Docker hostnames to published loopback ports).
+- **` fetchImpl `**: HTTP implementation for keeper requests and snapshot reads; defaults to global fetch.
 - **` allowLocalHttp `**: Allow loopback keeper HTTP on a disposable local chain 43112 only. Default false.
 
 ### DualOperationApprovalRecord
@@ -2682,6 +2749,73 @@ Fields:
 - **` kind `**: Intent kind.
 - **` message `**: The message text or bytes, at most 64 KiB.
 
+### OauthCredential
+
+A DPoP-bound access token and the signer over the key it is bound to.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L106)
+
+```ts
+export interface OauthCredential {
+    accessToken: string;
+    signer: DpopSigner;
+}
+```
+
+Fields:
+
+- **` accessToken `**: Access token from the application's identity provider, bound to `signer`'s key (`cnf.jkt`).
+- **` signer `**: DPoP signer over the token's key (`createDpopKey().signer`, `auth0DpopSigner`, ...).
+
+### OauthCredentialRequest
+
+What an OAuth session asks the application's identity provider client for, after the session was checked.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L96)
+
+```ts
+export interface OauthCredentialRequest {
+    platformAudience: string;
+    dpopHtu: string;
+    nonce: string;
+}
+```
+
+Fields:
+
+- **` platformAudience `**: The audience the access token must carry (`aud`): `{agent origin}/authz/{chainId}`.
+- **` dpopHtu `**: The URL the DPoP proof is signed over (`htu`): this session's OAuth response route.
+- **` nonce `**: The DPoP nonce the proof will carry, derived locally for this session and its session key.
+
+### OauthDecryptSessionConfig
+
+[openOauthDecryptSession](#openoauthdecryptsession): the holder presents an OAuth access token (DPoP-bound).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L114)
+
+```ts
+export interface OauthDecryptSessionConfig extends DecryptSessionCommonConfig {
+    credential(request: OauthCredentialRequest, signal?: AbortSignal): Promise<OauthCredential>;
+    oauthFetch?(session: RegisteredVerifierAgentOauthSession): typeof fetch;
+}
+```
+
+Fields:
+
+- **` credential `**: The presentation step: return a CURRENT access token for `platformAudience` and its DPoP signer. Called once per opening (and again for each automatic re-opening), only after the session was checked against the chain; never cache a token across calls. The session grant cannot outlive this token's `exp`: the verifiers cap every grant and refresh at it.
+- **` oauthFetch `**: HTTP implementation for the one POST that delivers the token and proof to the approved agent's `/v1/sessions/{id}/oauth-response`. Default: `fetchImpl`, else global fetch. It is called with `redirect: 'error'` and `credentials: 'omit'`.
+- **` app `**: The application client (`createTasra`): its deployment addresses and chain reader.
+- **` agent `**: The independently approved verifier-agent and its guarded transport (`createNodeAgentTransport` / `createBrowserAgentTransport`).
+- **` store `**: Durable private store for the session journal (`createFileStore`, `createIndexedDbStore`; `createMemoryStore` for tests).
+- **` signer `**: The key that signs the operation request. ANY key may open a session: the slot's creator, a creator-signed delegate (with `delegation`), or an unrelated key. The slot's rule decides whether the presented credential is admitted; the verifiers meter this signer's own quota.
+- **` delegation `**: A creator-signed delegation for `signer`, when it has one.
+- **` snapshotHosts `**: Accountant origins that serve the verifier-set snapshot artifacts, in preference order. Default: the registered accountants (`resolveAccountantUrls`), read once per opening. A host supplies only leaves; each artifact is verified against the root anchored on chain.
+- **` defaultVerificationPolicy `**: The deployment's default verifier policy, for slots that name none on chain.
+- **` ruleHash `**: keccak256 of a slot's raw rule, when the application holds the rule (e.g. from a slot policy statement). A grant naming another rule for that slot is then refused before use. Optional: without it the rule hash is taken as the drawn quorum signed it.
+- **` keeperUrl `**: Caller-approved routing of a registered keeper URL (e.g. local Docker hostnames to published loopback ports).
+- **` fetchImpl `**: HTTP implementation for keeper requests and snapshot reads; defaults to global fetch.
+- **` allowLocalHttp `**: Allow loopback keeper HTTP on a disposable local chain 43112 only. Default false.
+
 ### ObservedSlotPolicy
 
 The on-chain slot fields a statement must match at one canonical block.
@@ -2706,7 +2840,7 @@ Fields:
 
 What one opening asks for.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L96)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L139)
 
 ```ts
 export interface OpenDecryptSessionRequest extends Omit<SessionGrantParams, 'slots'> {
@@ -2731,7 +2865,7 @@ Fields:
 - **` signal `**: Cancel the opening (the wallet wait included).
 - **` onPhase `**: Called on every poll with the phase the UI may show.
 - **` timeoutMs `**: How long to wait for the wallet and the committee, ms (default 300000).
-- **` presentAgainOnEnd `**: Present again automatically when the session ends under a message (idle or absolute expiry, a definite refusal, the beacon two epochs past the grant): `present` is called once more and the message continues on the new session. Default false: the end is thrown (`SessionEndedError`) and the application opens a new session when it chooses.
+- **` presentAgainOnEnd `**: Present again automatically when the session ends under a message (idle or absolute expiry, the access token's expiry for OAuth, a definite refusal, the beacon two epochs past the grant): the presentation step (`present`, or `credential` for a fresh token) runs once more and the message continues on the new session. Default false: the end is thrown (`SessionEndedError`) and the application opens a new session when it chooses.
 - **` onEnded `**: Called once when a session ends and a new presentation is needed.
 - **` accessTtlSecs `**: Grant lifetime before a refresh is needed (platform cap 45 s, default 30).
 - **` idleTimeoutSecs `**: Longest idle gap between refreshes (cap 1800 s).
@@ -2983,7 +3117,7 @@ Fields:
 
 One KEM ciphertext and the identity (associated data) it was encrypted under.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L131)
 
 ```ts
 export interface SessionCiphertext {

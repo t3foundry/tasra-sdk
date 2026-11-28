@@ -119,7 +119,9 @@ obtain or present an OAuth token. For OAuth operations, use the existing
 `createOauthSession`, `submitOauthResponse` and `waitForSession` exports from
 `@t3foundry/tasra-sdk/verifier-agent` with a token from your IdP and its bound DPoP signer.
 Connect that operation-bound flow to your application's `OperationAuthorizer`;
-selecting `authType` at creation does not implement IdP sign-in for your app.
+selecting `authType` at creation does not implement IdP sign-in for your app. For many KEM
+decrypts under one OAuth presentation, use `openOauthDecryptSession` from `/app`
+([sessions for users who sign in with OAuth](encryption.md#sessions-for-users-who-sign-in-with-oauth)).
 
 ## Recovery boundaries
 

@@ -86,6 +86,47 @@ moves to a new epoch. Lifetimes are requested with `accessTtlSecs`, `idleTimeout
 | `SessionMessageError` | The keepers refused this message (`code` names the first refusal). | Treat like a refused single decrypt; other messages are unaffected. |
 | `SessionGrantError` | The grant failed verification (wrong chain, key, slot, seed, signatures or quorum). | Do not use the grant; report the agent. |
 
+### Sessions for users who sign in with OAuth
+
+When the application's users sign in with their own identity provider (for example Keycloak) and
+the slot's rule is an OAuth rule (`oauth+access-token+dpop`), open the session with
+`openOauthDecryptSession` instead. It takes the same request and returns the same session; the
+wallet step is replaced by `credential`, which returns a DPoP-bound access token and its signer.
+
+```ts
+import {createTasra, openOauthDecryptSession} from '@t3foundry/tasra-sdk/app'
+
+const session = await openOauthDecryptSession({
+  app,
+  agent: {profile, transport: createNodeAgentTransport()},
+  store: createFileStore('.tasra/sessions'),
+  signer,
+  // Called once per opening, after the SDK has checked the session. Return a current token.
+  credential: async ({platformAudience}) => {
+    const accessToken = await idp.currentAccessToken({audience: platformAudience}) // your IdP client
+    return {accessToken, signer: dpopKey.signer} // dpopKey: the key the token is bound to (createDpopKey)
+  },
+}, {
+  slots: [roomSlot],
+  first: {slot: roomSlot, ciphertext: messages[0].ciphertext, identity: messages[0].identity},
+  presentAgainOnEnd: true, // ask `credential` for a fresh token when the session ends
+})
+```
+
+Before `credential` is called, and before any token or DPoP proof is sent, the SDK checks the
+session: the agent must name this deployment's audience and the session's own response URL, echo
+the requested grant parameters, report the slot's verifier draw exactly as the chain gives it,
+and answer the DPoP nonce the SDK derives itself for this session key. The proof carries only that
+nonce; an agent that asks for a different one is refused.
+
+The verifiers cap the grant and every refresh at the access token's expiry (`exp`). A refresh
+does not carry a new token, so a session cannot outlive the token it was opened with. When the
+token expires the session ends; with `presentAgainOnEnd` the next message asks `credential` for a
+fresh token and opens a new session. Do not cache tokens across calls to `credential`.
+
+`oauthFetch(session)` sets the HTTP implementation for the one request that delivers the token
+(default: `fetchImpl`, else global fetch); it is called with redirects refused and no cookies.
+
 The pieces are also exported for applications that drive the steps themselves:
 `createSessionKey`, `sessionGrantCreateFragment`, `acceptSessionGrant`, `GrantedSession`
 (`start`, `refresh`, `revoke`, `stop`), `decryptInSession` and `decryptBatchInSession` from

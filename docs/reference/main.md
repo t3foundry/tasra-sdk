@@ -2423,7 +2423,7 @@ Returns: ` string `.
 
 Fetch and validate one authorization session status. Transport failures, a request that exceeds its timeout and HTTP 502, 503 or 504 produce an unavailable error; malformed or other failed replies produce a protocol error; an aborted signal produces a cancelled error. The polling secret is sent in the Authorization header.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L554)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L567)
 
 Import: `import {pollOid4vpSession} from '@t3foundry/tasra-sdk'`
 
@@ -2805,13 +2805,30 @@ declare function submitOauthResponse(verifierAgentUrl: string, args: {
     nonce: string;
     dpopHtu: string;
     signer: DpopSigner;
+    fetchImpl?: typeof fetch;
+    followNonceChallenge?: boolean;
 }): Promise<void>;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` verifierAgentUrl ` | ` string ` | - Verifier-agent HTTP base URL. |
-| ` args ` | ` { sessionId: string; pollSecret: string; accessToken: string; nonce: string; dpopHtu: string; signer: DpopSigner; } ` | - Session credentials, DPoP-bound access token, nonce, `dpopHtu` and matching signer. |
+| ` args ` | See detailed type below. | - Session credentials, DPoP-bound access token, nonce, `dpopHtu` and matching signer. |
+
+**` args ` type**
+
+```ts
+{
+    sessionId: string;
+    pollSecret: string;
+    accessToken: string;
+    nonce: string;
+    dpopHtu: string;
+    signer: DpopSigner;
+    fetchImpl?: typeof fetch;
+    followNonceChallenge?: boolean;
+}
+```
 
 Returns: ` Promise<void> `.
 
@@ -3023,7 +3040,7 @@ deadline; a `protocol` answer stops at once; the deadline is a `timeout` error; 
 caller's `signal` is a `cancelled` error. A terminal `failed` is RETURNED (the caller
 decides how to explain it) - see `awaitVerifierAgentResult` for the version that throws `refused`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L707)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L720)
 
 Import: `import {waitForSession} from '@t3foundry/tasra-sdk'`
 
@@ -4299,7 +4316,7 @@ Fields:
 
 Options for one session status request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L537)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L550)
 
 ```ts
 export interface PollSessionOpts {
