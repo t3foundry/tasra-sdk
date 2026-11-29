@@ -64,7 +64,7 @@ export interface RegisteredRelayConfig {
   resumeAttempt?: (intent: RelayIntent) => Promise<RelayAttempt | undefined>
   /** Relay status polling interval in milliseconds; defaults to 1500. */
   pollMs?: number
-  /** Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. */
+  /** Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. Sponsorship authorization does not count: the clock stops while it runs (bounded instead by the signed request's own deadline, less 60 s to forward it) and the full deadline restarts once the voucher is in. */
   timeoutMs?: number
   /** At most three authenticated providers receive the identical signed request. */
   maxAttempts?: number
@@ -184,19 +184,47 @@ function executeData(attempt: RelayAttempt): Hex {
   return encodeFunctionData({abi: relayForwarderAbi, functionName: 'execute', args: [{...r, value: 0n, gas: BigInt(r.gas)}]})
 }
 
+/** Raced against `signal`: a step that ignores cancellation still ends with it. */
+async function bounded<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  let abort = () => {}
+  try {
+    return await Promise.race([work(), new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, {once: true})
+    })])
+  } finally { signal.removeEventListener('abort', abort) }
+}
+
+/**
+ * Time a signed forward request keeps after sponsorship approval, for the forward POST, mining and
+ * verification. Authorization may run until the request's own deadline minus this.
+ */
+const SPONSORSHIP_FORWARD_RESERVE_MS = 60_000
+
 function scope(timeoutMs: number) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new Error('Relay deadline exceeded')), timeoutMs)
-  return {signal: controller.signal, close: () => { clearTimeout(timer); controller.abort() },
-    async run<T>(work: () => Promise<T>): Promise<T> {
+  const expire = () => controller.abort(new Error('Relay deadline exceeded'))
+  let timer = setTimeout(expire, timeoutMs)
+  let outside: AbortController | undefined
+  return {signal: controller.signal, close: () => { clearTimeout(timer); outside?.abort(); controller.abort() },
+    run<T>(work: () => Promise<T>): Promise<T> { return bounded(controller.signal, work) },
+    /**
+     * Run `work` with the relay clock STOPPED, bounded only by `limitMs`, then restart the full
+     * relay budget. For the one step a person drives (sponsorship consent): before, it ran inside
+     * the budget and a minute of reading the prompt left too little to watch the forwarded call,
+     * which was then reported as unknown after it had mined.
+     */
+    async beyond<T>(limitMs: number, reason: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
       controller.signal.throwIfAborted()
-      let abort = () => {}
-      try {
-        return await Promise.race([work(), new Promise<never>((_, reject) => {
-          abort = () => reject(controller.signal.reason)
-          controller.signal.addEventListener('abort', abort, {once: true})
-        })])
-      } finally { controller.signal.removeEventListener('abort', abort) }
+      clearTimeout(timer)
+      const own = outside = new AbortController()
+      const limit = setTimeout(() => own.abort(new Error(reason)), limitMs)
+      try { return await bounded(own.signal, () => work(own.signal)) } finally {
+        clearTimeout(limit)
+        outside = undefined
+        if (!controller.signal.aborted) timer = setTimeout(expire, timeoutMs)
+      }
     },
   }
 }
@@ -372,7 +400,13 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
             if (bytes.length > 65_536) throw new Error('Relay voucher intent too large')
             const intent: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes))
             assertRelayVoucherIntent(intent, attempt, cfg.sponsorship.slotId)
-            const voucher = JSON.parse(JSON.stringify(await budget.run(() => cfg.sponsorship!.authorize({attempt: attempt!, intent, signal: budget.signal})))) as unknown
+            // The relay deadline does not run while the wallet asks the user and completes the voucher
+            // session; the full budget starts after it. Consent is bounded by the signed request
+            // itself, keeping time to forward it before it expires.
+            const consentMs = attempt.request.deadline * 1000 - Date.now() - SPONSORSHIP_FORWARD_RESERVE_MS
+            if (consentMs <= 0) throw new Error('The signed forward request expires before sponsorship could be approved; retry once it has expired')
+            const voucher = JSON.parse(JSON.stringify(await budget.beyond(consentMs, 'Sponsorship was not approved before the signed forward request expires',
+              signal => cfg.sponsorship!.authorize({attempt: attempt!, intent, signal})))) as unknown
             assertRelayVoucher(voucher, attempt, cfg.sponsorship.slotId)
             const freeze = (value: object): void => { for (const child of Object.values(value) as unknown[]) if (child && typeof child === 'object') freeze(child); Object.freeze(value) }
             freeze(voucher)

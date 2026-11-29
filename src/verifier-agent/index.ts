@@ -375,6 +375,14 @@ export async function createOid4vpSession(
  * derived nonce, same poll contract as {@link createOid4vpSession}. No QR, no Request
  * Object, no JWE key: the client presents an access token its own IdP minted.
  *
+ * Unchecked: this does not verify the agent's `nonce` (nor its draw) against the chain or a local
+ * derivation. The verifiers bind the token to that nonce, derived from whatever request the agent
+ * forwards, so a client that presents for an unverified nonce lets the agent steer the token to
+ * another operation. Applications use `registeredOauthAuthorization` (one operation) or
+ * `openOauthDecryptSession` (a decrypt session) from `/app`, which check it first.
+ *
+ * @deprecated For application use: use `registeredOauthAuthorization` or `openOauthDecryptSession`.
+ * Kept for protocol tests and callers that verify the session themselves (`assertAnchoredOauthSession`).
  * @param verifierAgentUrl - Verifier-agent HTTP base URL from the selected network manifest.
  * @param params - Signed operation, optional delegation and raw payload.
  */
@@ -432,13 +440,16 @@ export async function createOauthSession(
 }
 
 /**
- * Submit a DPoP-bound access token and proof to an OAuth session. The signer must use the key bound to that token. Retry once when the server responds with a DPoP nonce challenge.
+ * Submit a DPoP-bound access token and proof to an OAuth session. The signer must use the key bound to that token. A DPoP nonce challenge is refused unless `followNonceChallenge` is set.
  *
  * Speaks the RFC 9449 §9 resource-server contract — token in `Authorization: DPoP`, proof in
- * `DPoP:` — so a conformant client library needs no custom code. It also handles the
- * `use_dpop_nonce` challenge ITSELF: on a `401` carrying `DPoP-Nonce`, it re-mints the proof
- * with the server's nonce and resends ONCE. One retry, not a loop: a server that keeps
- * challenging is broken, and retrying forever would hide that.
+ * `DPoP:`. The proof carries `nonce` and nothing else: a `401` `use_dpop_nonce` challenge is
+ * refused as `protocol` by default. With `followNonceChallenge: true` the proof is re-minted with
+ * the server's nonce and resent ONCE, which lets the agent choose the nonce the token is bound to.
+ *
+ * Unchecked: this does not verify `nonce` or `dpopHtu`; it presents for whatever it is given.
+ * Applications use `registeredOauthAuthorization` or `openOauthDecryptSession` from `/app`,
+ * which verify both against the chain-anchored draw and a local derivation before presenting.
  *
  * `signer` must be the key the token is bound to — see `../auth/dpop.js` for the two shapes.
  *
@@ -452,6 +463,8 @@ export async function createOauthSession(
  * (the committee refused, or could not be reached — `message` says which; not retryable on
  * this session), `unavailable` for other 502/503/504, `protocol` for any other non-2xx.
  *
+ * @deprecated For application use: use `registeredOauthAuthorization` or `openOauthDecryptSession`.
+ * Kept for protocol tests and callers that verify the session themselves (`assertAnchoredOauthSession`).
  * @param verifierAgentUrl - Verifier-agent HTTP base URL.
  * @param args - Session credentials, DPoP-bound access token, nonce, `dpopHtu` and matching signer.
  */
@@ -465,6 +478,14 @@ export async function submitOauthResponse(
     nonce: string
     dpopHtu: string
     signer: DpopSigner
+    /** HTTP implementation for the POST; defaults to global fetch. */
+    fetchImpl?: typeof fetch
+    /**
+     * Re-mint the proof with the nonce of a `use_dpop_nonce` challenge and resend once (default
+     * false: the challenge is refused as `protocol` and no second proof is minted). Following it
+     * lets the agent choose the nonce, and so the operation, the token is bound to.
+     */
+    followNonceChallenge?: boolean
   },
 ): Promise<void> {
   const base = verifierAgentUrl.replace(/\/$/, '')
@@ -477,7 +498,7 @@ export async function submitOauthResponse(
       nonce,
       accessToken: args.accessToken,
     })
-    return fetch(url, {
+    return (args.fetchImpl ?? fetch)(url, {
       method: 'POST',
       headers: {
         Authorization: `DPoP ${args.accessToken}`,
@@ -492,6 +513,11 @@ export async function submitOauthResponse(
     const challenge = resp.headers.get('dpop-nonce')
     const wantsNonce = (resp.headers.get('www-authenticate') ?? '').includes('use_dpop_nonce')
     if (challenge && wantsNonce) {
+      if (args.followNonceChallenge !== true) {
+        await resp.body?.cancel().catch(() => {})
+        throw new VerifierAgentSessionError('protocol', args.sessionId,
+          'submitOauthResponse: the agent challenged for a DPoP nonce other than the one given; not followed', resp.status)
+      }
       resp = await send(challenge)
     }
   }

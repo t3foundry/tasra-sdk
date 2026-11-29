@@ -29,13 +29,13 @@ Only `{renewalToken}` re-mints silently. The others resolve once; on expiry
 **There is no `{oauth}` mode, and adding one would be wrong.** A slot can be authorized
 by an access token from your own identity provider, DPoP-bound — but that is not a
 `SessionAuth`. It runs through the **verifier agent** as an `oauth` *session kind*
-(`createOauthSession` / `submitOauthResponse`), which yields a compound token for the
+(`registeredOauthAuthorization` / `openOauthDecryptSession` from `/app`), which yields a compound token for the
 committee path rather than a JWT for `openSession`. Two different surfaces:
 
 | You hold | Route | Yields |
 |---|---|---|
 | A renewal/redemption token, VCs, or a JWT | `openSession(slotId, auth)` — this skill | a session with `encrypt`/`decrypt`/`sign` |
-| An access token from your own IdP | `createOauthSession` — `tasra-oid4vp-wallet-and-verifier-agent` | a compound token for the committee path |
+| An access token from your own IdP | `registeredOauthAuthorization` — `tasra-oid4vp-wallet-and-verifier-agent` | a compound token for the committee path |
 
 Which one a slot accepts is decided by its rule: a rule naming the
 `oauth+access-token+dpop` format takes the second route and nothing else

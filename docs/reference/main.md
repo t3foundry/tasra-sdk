@@ -9,7 +9,7 @@ Generated from public TypeScript exports.
 Clients, adapters and error classes.
 
 <details>
-<summary>Browse 15 classes</summary>
+<summary>Browse 16 classes</summary>
 
 - [RecipientStore](#recipientstore)
 - [AuthDeniedError](#authdeniederror)
@@ -21,6 +21,7 @@ Clients, adapters and error classes.
 - [RevocationStatusPreflightError](#revocationstatuspreflighterror)
 - [SlotBalanceError](#slotbalanceerror)
 - [SlotRotatedError](#slotrotatederror)
+- [StaleGrantError](#stalegranterror)
 - [StatusRefreshError](#statusrefresherror)
 - [TasraError](#tasraerror)
 - [TasraHttpError](#tasrahttperror)
@@ -404,6 +405,42 @@ declare class SlotRotatedError {
 
 - ` cause?: unknown; `
 
+### StaleGrantError
+
+Every keeper refused the one-shot grant as no longer current (its epoch left the beacon's
+window) and NONE ran the operation: every keeper answered with a refusal that precedes
+execution, at least one of them stale. The grant cannot be renewed by the SDK (a new grant
+is a new wallet presentation): the caller confirms the staleness itself (a keeper's word is
+not proof - read the beacon) and asks for a fresh grant, once. Retryable on a new grant only.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L194)
+
+Import: `import {StaleGrantError} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare class StaleGrantError {
+    constructor(args: {
+        message: string;
+        grantEpoch: number;
+        refusals: readonly SealedRefusal[];
+    });
+}
+```
+
+- ` readonly grantEpoch: number; ` — The beacon epoch the refused grant was drawn on.
+
+- ` readonly refusals: readonly SealedRefusal[]; ` — Every keeper's refusal, in answer order.
+
+- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
+
+- ` name: string; `
+
+- ` message: string; `
+
+- ` stack?: string; `
+
+- ` cause?: unknown; `
+
 ### StatusRefreshError
 
 A status refresh for an already-issued committee grant produced no fresh quorum.
@@ -715,7 +752,7 @@ Operations you can import and call.
 
 Compute the base64url SHA-256 access-token hash for the DPoP ath claim.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L64)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L65)
 
 Import: `import {accessTokenHash} from '@t3foundry/tasra-sdk'`
 
@@ -786,7 +823,7 @@ The SDK holds the key, so this is the ONLY way an Auth0 app can produce a proof 
 const signer = auth0DpopSigner((args) => auth0.generateDpopProof(args))
 ```
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L174)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L175)
 
 Import: `import {auth0DpopSigner} from '@t3foundry/tasra-sdk'`
 
@@ -955,7 +992,7 @@ Collect the first threshold of distinct, locally opened and verified contributio
 The whole fan-out is bounded to 15 seconds. Outstanding reads are cancelled at quorum;
 invalid, duplicate and late contributions are cleared. The caller owns returned values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L77)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L78)
 
 Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk'`
 
@@ -1019,7 +1056,7 @@ Returns: ` Promise<ClientRecipient> `.
 Generate an ES256 DPoP key pair with a non-extractable private key.
 The returned signer can create proofs without exposing the private key bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L89)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L90)
 
 Import: `import {createDpopKey} from '@t3foundry/tasra-sdk'`
 
@@ -1063,7 +1100,13 @@ Open an `oauth` session - same creator authorisation, same committee draw, same
 derived nonce, same poll contract as [createOid4vpSession](#createoid4vpsession). No QR, no Request
 Object, no JWE key: the client presents an access token its own IdP minted.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L381)
+Unchecked: this does not verify the agent's `nonce` (nor its draw) against the chain or a local
+derivation. The verifiers bind the token to that nonce, derived from whatever request the agent
+forwards, so a client that presents for an unverified nonce lets the agent steer the token to
+another operation. Applications use `registeredOauthAuthorization` (one operation) or
+`openOauthDecryptSession` (a decrypt session) from `/app`, which check it first.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L389)
 
 Import: `import {createOauthSession} from '@t3foundry/tasra-sdk'`
 
@@ -1248,7 +1291,7 @@ Returns:
 Collect and combine recipient-sealed KEM contributions locally, then clear all partials.
 Servers receive only the authorized public recipient and never the recovered plaintext.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L169)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L231)
 
 Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk'`
 
@@ -1953,7 +1996,7 @@ Returns: ` e is TasraHttpError `.
 
 Guard for a nonce that can ride in a header (the agent's challenge carries it back).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L194)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L195)
 
 Import: `import {isHeaderSafeNonce} from '@t3foundry/tasra-sdk'`
 
@@ -2204,7 +2247,7 @@ RFC 7638 JWK thumbprint of an EC P-256 public key.
 exactly specified string, so `JSON.stringify` over an object literal in a different order
 yields a different thumbprint and the token's `cnf.jkt` would never match.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L145)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L146)
 
 Import: `import {jwkThumbprint} from '@t3foundry/tasra-sdk'`
 
@@ -2386,7 +2429,7 @@ Returns: ` string `.
 
 Fetch and validate one authorization session status. Transport failures, a request that exceeds its timeout and HTTP 502, 503 or 504 produce an unavailable error; malformed or other failed replies produce a protocol error; an aborted signal produces a cancelled error. The polling secret is sent in the Authorization header.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L554)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L580)
 
 Import: `import {pollOid4vpSession} from '@t3foundry/tasra-sdk'`
 
@@ -2736,13 +2779,16 @@ Returns: ` Promise<FrostSignature> `.
 
 ### submitOauthResponse
 
-Submit a DPoP-bound access token and proof to an OAuth session. The signer must use the key bound to that token. Retry once when the server responds with a DPoP nonce challenge.
+Submit a DPoP-bound access token and proof to an OAuth session. The signer must use the key bound to that token. A DPoP nonce challenge is refused unless `followNonceChallenge` is set.
 
 Speaks the RFC 9449 §9 resource-server contract — token in `Authorization: DPoP`, proof in
-`DPoP:` — so a conformant client library needs no custom code. It also handles the
-`use_dpop_nonce` challenge ITSELF: on a `401` carrying `DPoP-Nonce`, it re-mints the proof
-with the server's nonce and resends ONCE. One retry, not a loop: a server that keeps
-challenging is broken, and retrying forever would hide that.
+`DPoP:`. The proof carries `nonce` and nothing else: a `401` `use_dpop_nonce` challenge is
+refused as `protocol` by default. With `followNonceChallenge: true` the proof is re-minted with
+the server's nonce and resent ONCE, which lets the agent choose the nonce the token is bound to.
+
+Unchecked: this does not verify `nonce` or `dpopHtu`; it presents for whatever it is given.
+Applications use `registeredOauthAuthorization` or `openOauthDecryptSession` from `/app`,
+which verify both against the chain-anchored draw and a local derivation before presenting.
 
 `signer` must be the key the token is bound to — see `../auth/dpop.js` for the two shapes.
 
@@ -2756,7 +2802,7 @@ Throws `VerifierAgentSessionError`: `refused` when the agent reports the session
 (the committee refused, or could not be reached — `message` says which; not retryable on
 this session), `unavailable` for other 502/503/504, `protocol` for any other non-2xx.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L458)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L471)
 
 Import: `import {submitOauthResponse} from '@t3foundry/tasra-sdk'`
 
@@ -2768,13 +2814,30 @@ declare function submitOauthResponse(verifierAgentUrl: string, args: {
     nonce: string;
     dpopHtu: string;
     signer: DpopSigner;
+    fetchImpl?: typeof fetch;
+    followNonceChallenge?: boolean;
 }): Promise<void>;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` verifierAgentUrl ` | ` string ` | - Verifier-agent HTTP base URL. |
-| ` args ` | ` { sessionId: string; pollSecret: string; accessToken: string; nonce: string; dpopHtu: string; signer: DpopSigner; } ` | - Session credentials, DPoP-bound access token, nonce, `dpopHtu` and matching signer. |
+| ` args ` | See detailed type below. | - Session credentials, DPoP-bound access token, nonce, `dpopHtu` and matching signer. |
+
+**` args ` type**
+
+```ts
+{
+    sessionId: string;
+    pollSecret: string;
+    accessToken: string;
+    nonce: string;
+    dpopHtu: string;
+    signer: DpopSigner;
+    fetchImpl?: typeof fetch;
+    followNonceChallenge?: boolean;
+}
+```
 
 Returns: ` Promise<void> `.
 
@@ -2986,7 +3049,7 @@ deadline; a `protocol` answer stops at once; the deadline is a `timeout` error; 
 caller's `signal` is a `cancelled` error. A terminal `failed` is RETURNED (the caller
 decides how to explain it) - see `awaitVerifierAgentResult` for the version that throws `refused`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L707)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L733)
 
 Import: `import {waitForSession} from '@t3foundry/tasra-sdk'`
 
@@ -3010,7 +3073,7 @@ Returns: ` Promise<SessionStatusResult> `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 80 types</summary>
+<summary>Browse 81 types</summary>
 
 - [BlsPeer](#blspeer)
 - [BuildHolderProofOpts](#buildholderproofopts)
@@ -3076,6 +3139,7 @@ Options, data structures and return types.
 - [ScopeNamespace](#scopenamespace)
 - [SealedBlob](#sealedblob)
 - [SealedPartial](#sealedpartial)
+- [SealedRefusal](#sealedrefusal)
 - [SealedRequestOpts](#sealedrequestopts)
 - [SealedShareWire](#sealedsharewire)
 - [Session](#session)
@@ -3498,7 +3562,7 @@ Fields:
 
 An ES256 key pair for DPoP, plus a [DpopSigner](#dpopsigner) over it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L70)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L71)
 
 ```ts
 export interface DpopKey {
@@ -3518,13 +3582,13 @@ Fields:
 - **` publicJwk `**: The public half, as the JWK that rides in every proof header.
 - **` thumbprint `**: RFC 7638 thumbprint - the value the IdP puts in the token's `cnf.jkt`.
 - **` tokenRequestProof `**: The proof for a TOKEN REQUEST to the IdP (RFC 9449 §5): `htm`/`htu` of the token endpoint, the IdP's `DPoP-Nonce` only if it challenged for one, and never `ath`. The IdP binds the token it issues to this key (`cnf.jkt`).
-- **` signer `**: The proof for PRESENTING the token — pass it to `submitOauthResponse`.
+- **` signer `**: The proof for PRESENTING the token — return it from the credential source of `registeredOauthAuthorization` or `openOauthDecryptSession`.
 
 ### DpopSigner
 
 Anything that can produce a DPoP proof for a given request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L30)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/dpop.ts#L31)
 
 ```ts
 export interface DpopSigner {
@@ -4261,7 +4325,7 @@ Fields:
 
 Options for one session status request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L537)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L563)
 
 ```ts
 export interface PollSessionOpts {
@@ -4499,7 +4563,7 @@ Fields:
 
 Locally opened and verified contribution. Clear its value after combining or discarding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L54)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L55)
 
 ```ts
 export interface SealedPartial {
@@ -4521,11 +4585,33 @@ Fields:
 - **` epoch `**: Authorized canonical key epoch.
 - **` nodeUrl `**: Endpoint from which this verified contribution was received.
 
+### SealedRefusal
+
+One keeper's HTTP refusal of a sealed request: its status, stable code and message.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L176)
+
+```ts
+export interface SealedRefusal {
+    nodeUrl: string;
+    status: number;
+    code: string;
+    message?: string;
+}
+```
+
+Fields:
+
+- **` nodeUrl `**: The refusing keeper's request URL.
+- **` status `**: The keeper's HTTP status.
+- **` code `**: The keeper's stable code, or `status N` from a keeper without one.
+- **` message `**: The keeper's public-safe reason, truncated.
+
 ### SealedRequestOpts
 
 Recipient-bound authorization and independently authenticated keeper quorum for local decryption.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L17)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L18)
 
 ```ts
 export interface SealedRequestOpts {

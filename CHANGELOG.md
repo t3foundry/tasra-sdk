@@ -7,6 +7,57 @@ never does.
 
 ## [Unreleased]
 
+### Security
+
+- **`submitOauthResponse` no longer follows a DPoP nonce challenge by default.** A `401`
+  `use_dpop_nonce` reply is now refused as a `protocol` `VerifierAgentSessionError` and no second
+  proof is minted. Following it let the agent choose the nonce the access token is bound to, and
+  so steer a one-shot token to another operation. `followNonceChallenge: true` restores the old
+  behaviour. An agent that already returned the session's nonce at creation never challenges, so
+  callers that pass that nonce see no change.
+- New `registeredOauthAuthorization` (`/app`): a checked one-shot OAuth `OperationAuthorizer`.
+  Before the credential source is asked for a token, or any proof is sent, it checks the agent's
+  reply (DPoP target, audience), the session's draw against the chain (`drawReader`), and the
+  nonce against a local derivation from this operation's request hash. It presents only that
+  nonce, refuses challenges, and reports the request hash through `onRequestId` before signing.
+- `createOauthSession` and `submitOauthResponse` are deprecated for application use: they do not
+  verify the agent's nonce or DPoP target. Use `registeredOauthAuthorization` or
+  `openOauthDecryptSession`.
+
+### Added
+
+- `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
+  an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
+  returning a DPoP-bound access token and its signer, instead of `present`; the request and the
+  returned session are the same. Before a token is asked for or a proof is sent, the session is
+  checked against the slot's verifier draw as read from the chain and against a locally derived
+  nonce for the session key. A session cannot outlive its access token; `presentAgainOnEnd`
+  asks `credential` for a fresh token. New types: `OauthDecryptSessionConfig`,
+  `OauthCredential`, `OauthCredentialRequest`, `DecryptSessionCommonConfig`.
+- `/chain`: `createRegisteredAgentClient(...).createOauthSession`, `openRegisteredOauthSession`,
+  `assertAnchoredOauthSession`, `submitRegisteredOauthResponse` and the
+  `RegisteredOauthAgentSession` / `RegisteredVerifierAgentOauthSession` types: OAuth sessions at
+  an approved registered verifier-agent.
+- `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
+  `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+
+### Changed
+
+- `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
+- `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
+  `poll` (previously a full `RegisteredVerifierAgentSession`).
+
+### Fixed
+
+- Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
+  no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
+  The clock stops for that step and the full deadline restarts once the voucher is in, so the
+  forwarded call is watched for the whole budget. Before, a slow approval used up the budget and
+  a call that then mined was reported as `RelayOutcomeUnknownError` ("No verified chain result
+  before the relay deadline"). Authorization is now bounded by the signed forward request
+  instead: its `signal` aborts 60 s before the request's own deadline, which leaves time to
+  forward and verify it, and nothing is forwarded after that.
+
 ## [0.5.0] — 2026-11-24
 
 **Prepaid billing is removed.** Every operation is metered: the slot owner funds the slot
@@ -165,6 +216,13 @@ lists what changed after 0.4.0; the withdrawn entry below is kept as history.
 
 
 ### Added
+
+- `StaleGrantError` (with `grantEpoch` and each keeper's `SealedRefusal`): `collectSealedPartials`
+  and `decryptWithCommitteePartials` reject with it, instead of a plain "threshold not met", when
+  every keeper refused the one-shot grant as no longer current (its committee epoch left the
+  beacon's window) before running anything: the same rule the session path uses. The grant
+  cannot be renewed by the SDK; confirm the beacon has moved and ask for a new grant, once. The
+  fan-out waits for the remaining keepers only while every refusal so far is that one.
 
 - `/committee`: `TOKEN_CLOCK_SKEW_SECS` (60), the protocol clock-skew tolerance for committee tokens that keepers and accountants share; `verifyCompoundToken`'s `leeway` now defaults to it.
 

@@ -60,8 +60,8 @@ before choosing a managed-session or direct committee route.
   `issueAdminCredential`, `verifyVpJwt`/`verifyPresentation`, `revokeSlotUser`
 - **Authorize with your own identity provider** — no wallet, no credentials: a
   user's DPoP-bound OAuth access token from your Keycloak / Auth0 tenant authorizes the
-  operation through a Verifier Agent `oauth` session. `createOauthSession`,
-  `submitOauthResponse`, `waitForSession`, `auth0DpopSigner`, `createDpopKey` — see
+  operation through a Verifier Agent `oauth` session. `registeredOauthAuthorization` and
+  `openOauthDecryptSession` (`/app`), `auth0DpopSigner`, `createDpopKey` — see
   [the OAuth + DPoP section](api.md).
 - **Evaluate DCQL policy** — validate a rule before paying for a slot, or test a
   subject against a rule client-side; a generic, opaque-scope evaluator mirroring

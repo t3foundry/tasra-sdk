@@ -1,7 +1,9 @@
 import {authenticateApprovedService, validateServiceEndpoint, type ServiceDiscoveryTransport} from './serviceIdentity.js'
 import type {TasraChainClient} from './client.js'
 import type {ServiceApproval, ServiceRecord} from './services.js'
-import {checkSessionGrantParams, parseVerifierAgentSessionStatus, sessionGrantRequest, type CreateSessionParams, type CreateSessionResult, type SessionStatusResult} from '../verifier-agent/index.js'
+import {checkSessionGrantParams, parseVerifierAgentSessionStatus, sessionGrantRequest, type CreateOauthSessionResult, type CreateSessionParams, type CreateSessionResult, type SessionStatusResult} from '../verifier-agent/index.js'
+import {dpopHtu, platformAudience} from '../committee/oauth.js'
+import {isHeaderSafeNonce} from '../auth/dpop.js'
 import type {SessionGrantRequestWire} from '../committee/session-grant.js'
 import {chainIdOf} from './chainId.js'
 
@@ -65,6 +67,21 @@ export interface RegisteredAgentSession extends Readonly<CreateSessionResult> {
   /** Private JSON checkpoint of this session. Save it before wallet delivery to restore the session after a restart. */
   readonly recovery: AgentSessionRecovery
   /** Poll only the original endpoint/profile. A provider change requires a fresh wallet session. */
+  poll(signal?: AbortSignal): Promise<SessionStatusResult>
+}
+
+/**
+ * An `oauth` session pinned to its authenticated provider: no QR and no Request Object;
+ * the client delivers a DPoP-bound access token to `dpopHtu`. The values are as the agent answered
+ * them; `dpopHtu` and `platformAudience` were checked against the approved endpoint and chain, the
+ * nonce is checked against the chain-anchored draw by `assertAnchoredOauthSession`.
+ */
+export interface RegisteredOauthAgentSession extends Readonly<CreateOauthSessionResult> {
+  /** Session mode: the canonical session-grant request this session was opened with (its key thumbprint is in the nonce). */
+  readonly sessionGrantRequest?: SessionGrantRequestWire
+  /** Provider identity and endpoint pinned when the session was opened. */
+  readonly profile: Readonly<ApprovedAgentProfile>
+  /** Poll only the original endpoint/profile. */
   poll(signal?: AbortSignal): Promise<SessionStatusResult>
 }
 
@@ -140,6 +157,44 @@ function metadata(data: Record<string, unknown>, profile: ApprovedAgentProfile, 
   return {sessionId: data.session_id, pollSecret: data.poll_secret, requestUri, qrPayload: data.qr_payload, ...(sessionGrantParams ? {sessionGrantParams} : {})}
 }
 
+/** Poll one session at its original provider, re-checking the live registration before the bearer is sent. */
+function sessionPoll(chain: TasraChainClient, transport: AgentTransport, profile: ApprovedAgentProfile, expected: Readonly<ReturnType<typeof pin>>,
+  pendingOwner: string, sessionId: string, pollSecret: string): (signal?: AbortSignal) => Promise<SessionStatusResult> {
+  return (pollSignal?: AbortSignal) => bounded(pollSignal, async activeSignal => {
+    const a = profile.approval
+    if (chain.addresses.ServiceRegistry?.toLowerCase() !== a.registry.toLowerCase() || await chainIdOf(chain.client) !== a.chainId) throw new Error('Agent session chain/registry changed')
+    activeSignal.throwIfAborted()
+    // The current registration at the latest block, in one call.
+    const current = await chain.readers.serviceRegistry.getService(a.serviceId)
+    activeSignal.throwIfAborted()
+    if (current.status > 1 || current.revision < a.revision || current.serviceType !== 1
+      || current.owner.toLowerCase() !== expected.owner || current.authKey.toLowerCase() !== expected.authKey
+      || current.pendingOwner.toLowerCase() !== pendingOwner || current.manifestHash.toLowerCase() !== a.manifestHash.toLowerCase()
+      || current.endpoint !== profile.endpoint) throw new Error('Agent session profile changed; retain the original session for recovery')
+    const reply = decode(await transport.agentRequest(`${profile.endpoint}/v1/sessions/${sessionId}`, {bearer: pollSecret, maxBytes: 1_048_576, signal: activeSignal}), 1_048_576)
+    const binding = reply.binding_preimage as Record<string, unknown> | null | undefined
+    const token = reply.compound_token as Record<string, unknown> | null | undefined
+    // The network bills metered only: a reply naming a payment is not this session's.
+    if ([reply.payment, reply.payment_hash, binding?.payment, binding?.payment_hash, token?.payment, token?.payment_hash].some(value => value != null)) throw new Error('Agent reply carries an unexpected payment')
+    if (!(reply.status === 'failed' && reply.binding_preimage == null && reply.compound_token == null) && !equalPin((reply.binding_preimage as Record<string, unknown> | null)?.service_profile, expected)) throw new Error('Agent result belongs to another session profile')
+    return parseVerifierAgentSessionStatus(reply, sessionId)
+  })
+}
+
+function oauthMetadata(data: Record<string, unknown>, profile: ApprovedAgentProfile, expected: ReturnType<typeof pin>, grantRequest?: SessionGrantRequestWire): CreateOauthSessionResult {
+  if (!equalPin(data.service_profile, expected) || typeof data.session_id !== 'string' || !/^[0-9a-f]{64}$/.test(data.session_id)
+    || typeof data.poll_secret !== 'string' || !/^[0-9a-f]{64}$/.test(data.poll_secret)) throw new Error('Agent session profile or identifiers mismatch')
+  // A reply with a QR or a Request Object is a wallet session: the agent ignored `kind`.
+  if (data.qr_payload != null || data.request_uri != null) throw new Error('Agent answered a wallet session to an oauth request')
+  if (typeof data.nonce !== 'string' || !isHeaderSafeNonce(data.nonce) || data.nonce.length > 128) throw new Error('Agent oauth nonce is missing or malformed')
+  if (data.dpop_htu !== dpopHtu(profile.endpoint, data.session_id) || data.platform_audience !== platformAudience(profile.endpoint, profile.approval.chainId)) {
+    throw new Error('Agent oauth target or audience is not the approved endpoint\'s')
+  }
+  const sessionGrantParams = checkSessionGrantParams(data.session_grant_params, grantRequest)
+  return {sessionId: data.session_id, pollSecret: data.poll_secret, nonce: data.nonce, dpopHtu: data.dpop_htu, platformAudience: data.platform_audience,
+    ...(sessionGrantParams ? {sessionGrantParams} : {})}
+}
+
 function retainedSession(chain: TasraChainClient, transport: AgentTransport, profile: ApprovedAgentProfile,
   expected: ReturnType<typeof pin>, pendingOwner: string, input: CreateSessionResult, grantRequest?: SessionGrantRequestWire): RegisteredAgentSession {
   const {sessionId, pollSecret, requestUri, qrPayload, sessionGrantParams} = input
@@ -151,25 +206,7 @@ function retainedSession(chain: TasraChainClient, transport: AgentTransport, pro
     ...(sessionGrantParams ? {sessionGrantParams: structuredClone(sessionGrantParams)} : {}),
     ...(grantRequest ? {sessionGrantRequest: structuredClone(grantRequest)} : {}),
     get recovery() { return structuredClone(checkpoint) },
-    poll: (pollSignal?: AbortSignal) => bounded(pollSignal, async activeSignal => {
-      const a = profile.approval
-      if (chain.addresses.ServiceRegistry?.toLowerCase() !== a.registry.toLowerCase() || await chainIdOf(chain.client) !== a.chainId) throw new Error('Agent session chain/registry changed')
-      activeSignal.throwIfAborted()
-      // The current registration at the latest block, in one call.
-      const current = await chain.readers.serviceRegistry.getService(a.serviceId)
-      activeSignal.throwIfAborted()
-      if (current.status > 1 || current.revision < a.revision || current.serviceType !== 1
-        || current.owner.toLowerCase() !== expected.owner || current.authKey.toLowerCase() !== expected.authKey
-        || current.pendingOwner.toLowerCase() !== pendingOwner || current.manifestHash.toLowerCase() !== a.manifestHash.toLowerCase()
-        || current.endpoint !== profile.endpoint) throw new Error('Agent session profile changed; retain the original session for recovery')
-      const reply = decode(await transport.agentRequest(`${profile.endpoint}/v1/sessions/${sessionId}`, {bearer: pollSecret, maxBytes: 1_048_576, signal: activeSignal}), 1_048_576)
-      const binding = reply.binding_preimage as Record<string, unknown> | null | undefined
-      const token = reply.compound_token as Record<string, unknown> | null | undefined
-      // The network bills metered only: a reply naming a payment is not this session's.
-      if ([reply.payment, reply.payment_hash, binding?.payment, binding?.payment_hash, token?.payment, token?.payment_hash].some(value => value != null)) throw new Error('Agent reply carries an unexpected payment')
-      if (!(reply.status === 'failed' && reply.binding_preimage == null && reply.compound_token == null) && !equalPin((reply.binding_preimage as Record<string, unknown> | null)?.service_profile, expected)) throw new Error('Agent result belongs to another session profile')
-      return parseVerifierAgentSessionStatus(reply, sessionId)
-    }),
+    poll: sessionPoll(chain, transport, profile, expected, pendingOwner, sessionId, pollSecret),
   })
 }
 
@@ -214,37 +251,53 @@ export function createRegisteredAgentClient(chain: TasraChainClient, config: {pr
       return session
     },
     /** At most three discovery candidates, starting at `profileIndex`. Once POSTed, the session stays with its provider. */
-    async createSession(params: CreateSessionParams, options: {profileIndex?: number; signal?: AbortSignal} = {}): Promise<RegisteredAgentSession> {
-      params = structuredClone(params)
-      // Session mode: validated and canonicalized before any discovery or POST.
-      const grantRequest = sessionGrantRequest(params)
-      const start = options.profileIndex ?? 0
-      if (!Number.isInteger(start) || start < 0 || start >= profiles.length) throw new Error('Invalid agent profile index')
-      return bounded(options.signal, async signal => {
-        for (const profile of profiles.slice(start, start + 3)) {
-          let record: ServiceRecord
-          try {
-            const result = await authenticateApprovedService(chain, profile.approval, {
-              request: (url, opts) => transport.request(url, {...opts, signal: AbortSignal.any([signal, opts.signal])}),
-            })
-            signal.throwIfAborted()
-            if (result.record.endpoint !== profile.endpoint || !result.manifest.capabilities.includes('oid4vp')) throw new Error('Agent endpoint/capability approval mismatch')
-            record = result.record
-          } catch { signal.throwIfAborted(); continue }
-          if (params.operation.chain_id !== profile.approval.chainId) throw new Error('Agent operation chain mismatch')
-          const body = new TextEncoder().encode(JSON.stringify({operation: params.operation, operation_sig: params.operationSig, delegation: params.delegation, message_hex: params.messageHex,
-            ...(params.decryption ? {decryption: params.decryption} : {}), ...(grantRequest ? {session_grant: grantRequest} : {})}))
-          if (body.length > 65_536) throw new Error('Agent session request too large')
+    createSession: (params: CreateSessionParams, options: {profileIndex?: number; signal?: AbortSignal} = {}): Promise<RegisteredAgentSession> =>
+      create(params, options, 'wallet', (data, profile, expected, record, grantRequest) =>
+        retainedSession(chain, transport, profile, expected, record.pendingOwner, metadata(data, profile, expected, grantRequest), grantRequest)),
+    /**
+     * As `createSession`, for an `oauth` session: no QR and no Request Object. The reply's
+     * DPoP target and audience must be the ones derived from the approved endpoint and chain.
+     */
+    createOauthSession: (params: CreateSessionParams, options: {profileIndex?: number; signal?: AbortSignal} = {}): Promise<RegisteredOauthAgentSession> =>
+      create(params, options, 'oauth', (data, profile, expected, record, grantRequest) => {
+        const info = oauthMetadata(data, profile, expected, grantRequest), pinned = Object.freeze({...expected})
+        return Object.freeze({...info, profile,
+          ...(info.sessionGrantParams ? {sessionGrantParams: structuredClone(info.sessionGrantParams)} : {}),
+          ...(grantRequest ? {sessionGrantRequest: structuredClone(grantRequest)} : {}),
+          poll: sessionPoll(chain, transport, profile, pinned, record.pendingOwner.toLowerCase(), info.sessionId, info.pollSecret)})
+      }),
+  }
+
+  async function create<T>(params: CreateSessionParams, options: {profileIndex?: number; signal?: AbortSignal}, kind: 'wallet' | 'oauth',
+    retain: (data: Record<string, unknown>, profile: ApprovedAgentProfile, expected: ReturnType<typeof pin>, record: ServiceRecord, grantRequest?: SessionGrantRequestWire) => T): Promise<T> {
+    params = structuredClone(params)
+    // Session mode: validated and canonicalized before any discovery or POST.
+    const grantRequest = sessionGrantRequest(params)
+    const start = options.profileIndex ?? 0
+    if (!Number.isInteger(start) || start < 0 || start >= profiles.length) throw new Error('Invalid agent profile index')
+    return bounded(options.signal, async signal => {
+      for (const profile of profiles.slice(start, start + 3)) {
+        let record: ServiceRecord
+        try {
+          const result = await authenticateApprovedService(chain, profile.approval, {
+            request: (url, opts) => transport.request(url, {...opts, signal: AbortSignal.any([signal, opts.signal])}),
+          })
           signal.throwIfAborted()
-          let data: Record<string, unknown>
-          try { data = decode(await createPost(transport, profile.endpoint + '/v1/sessions', body, signal), 32_768) }
-          catch (error) { throw new AgentSessionCreationUnknownError(profile, error) }
-          const expected = pin(profile, record)
-          return retainedSession(chain, transport, profile, expected, record.pendingOwner, metadata(data, profile, expected, grantRequest), grantRequest)
-        }
-        throw new Error('No approved verifier-agent authenticated')
-      })
-    },
+          if (result.record.endpoint !== profile.endpoint || !result.manifest.capabilities.includes('oid4vp')) throw new Error('Agent endpoint/capability approval mismatch')
+          record = result.record
+        } catch { signal.throwIfAborted(); continue }
+        if (params.operation.chain_id !== profile.approval.chainId) throw new Error('Agent operation chain mismatch')
+        const body = new TextEncoder().encode(JSON.stringify({operation: params.operation, operation_sig: params.operationSig, delegation: params.delegation, message_hex: params.messageHex,
+          ...(params.decryption ? {decryption: params.decryption} : {}), ...(kind === 'oauth' ? {kind} : {}), ...(grantRequest ? {session_grant: grantRequest} : {})}))
+        if (body.length > 65_536) throw new Error('Agent session request too large')
+        signal.throwIfAborted()
+        let data: Record<string, unknown>
+        try { data = decode(await createPost(transport, profile.endpoint + '/v1/sessions', body, signal), 32_768) }
+        catch (error) { throw new AgentSessionCreationUnknownError(profile, error) }
+        return retain(data, profile, pin(profile, record), record, grantRequest)
+      }
+      throw new Error('No approved verifier-agent authenticated')
+    })
   }
 }
 

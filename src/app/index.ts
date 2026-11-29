@@ -5,7 +5,7 @@ export type {TasraApplication, TasraApplicationConfig, ApplicationErrorCode, Slo
 export {defineDeployment} from './deployment.js'
 export type {TasraDeployment} from './deployment.js'
 export {toViemAccount} from './viem.js'
-export {registeredWalletAuthorization} from './authorization.js'
+export {registeredWalletAuthorization, registeredOauthAuthorization} from './authorization.js'
 export {prepareSlot, createPreparedSlot, CreationReconciliationRequiredError} from './creation.js'
 export type {SlotCreationJournal} from './creation.js'
 
@@ -36,8 +36,8 @@ export {createSessionKey, sessionGrantCreateFragment, acceptSessionGrant, loadGr
 export {decryptInSession, decryptBatchInSession, SessionMessageError} from './session-decrypt.js'
 export type {SessionDecryptContext, SessionMessageRequest, SessionMessageResult, SessionBatchRequest, SessionBatchResult} from './session-decrypt.js'
 // One call to open a decrypt session (one presentation), then decrypt many messages in it.
-export {openDecryptSession, SessionGrantUnavailableError} from './session-open.js'
-export type {DecryptSession, DecryptSessionConfig, OpenDecryptSessionRequest, SessionCiphertext} from './session-open.js'
+export {openDecryptSession, openOauthDecryptSession, SessionGrantUnavailableError} from './session-open.js'
+export type {DecryptSession, DecryptSessionCommonConfig, DecryptSessionConfig, OauthDecryptSessionConfig, OauthCredential, OauthCredentialRequest, OpenDecryptSessionRequest, SessionCiphertext} from './session-open.js'
 export type {SessionKeyHandle, SessionGrantParams, SessionGrantCreateFragment, SlotTrust, SessionTransport, GrantedSessionOptions} from './session-grants.js'
 export {signingIntentDigest, signingIntentCurve, approveSigningIntent, SIGNING_INTENT_MAX_BYTES} from './signing-intents.js'
 export type {SigningIntent, EthereumSigningIntent, TransactionSigningIntent, TypedDataSigningIntent, MessageSigningIntent, P256SigningIntent} from './signing-intents.js'

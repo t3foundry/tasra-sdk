@@ -38,7 +38,9 @@ For many KEM decryptions under one presentation, use `openDecryptSession` from
 `@t3foundry/tasra-sdk/app`: it opens the session in session mode (`sessionGrant`), verifies the
 returned grant against the slot's anchored verifier draw and returns `decrypt` / `decryptMany` /
 `revoke`. `assertRegisteredWalletRequest` checks that a session-mode Request Object's nonce
-binds this client's session key before a wallet presents.
+binds this client's session key before a wallet presents. For OAuth (DPoP) presenters use
+`openOauthDecryptSession` with a `credential` callback; it checks the agent's nonce against a
+local derivation for the session key before asking for a token (`assertAnchoredOauthSession`).
 
 For OAuth, retain `prepareOAuthPresentation()`'s original access token and proof
 before `submitOAuthPresentation()`. HTTP202/425 require the remaining consent flow;
