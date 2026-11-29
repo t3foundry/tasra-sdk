@@ -73,7 +73,7 @@ describe('user-class sponsored relay writes', () => {
   function sponsored() {
     const h = harness(), persisted: RelayAttempt[] = [], calls: string[] = []
     let latest: RelayAttempt | undefined
-    const authorize = vi.fn(async ({attempt}: {attempt: RelayAttempt}) => voucher(attempt))
+    const authorize = vi.fn(async ({attempt}: {attempt: RelayAttempt; signal?: AbortSignal}) => voucher(attempt))
     const persistAttempt = vi.fn(async (a: RelayAttempt) => { latest = a; persisted.push(structuredClone(a)); calls.push(a.voucher ? 'persist-voucher' : 'persist-request') })
     vi.mocked(h.transport.relayRequest).mockImplementation(async (url, {body}) => {
       calls.push(url.endsWith('voucher-intent') ? 'intent' : body ? 'forward' : 'status')
@@ -95,6 +95,48 @@ describe('user-class sponsored relay writes', () => {
     expect(context.attempt.id).toBe(h.persisted[0]!.id)
     expect(h.persisted[1]!.request).toEqual(h.persisted[0]!.request)
     expect(JSON.parse(new TextDecoder().decode(h.bodies[0])).voucher).toEqual(h.persisted[1]!.voucher)
+  })
+
+  it('does not run the relay deadline during sponsorship approval and gives the forward the full budget after the voucher', async () => {
+    // Fuji, 2026-11-28: a user who took a minute to approve saw the request MINED and the wallet
+    // answer "No verified chain result before the relay deadline" — the consent had spent the budget.
+    const h = sponsored()
+    let approvalSignal: AbortSignal | undefined
+    h.authorize.mockImplementation(async ({attempt, signal}: {attempt: RelayAttempt; signal?: AbortSignal}) => {
+      approvalSignal = signal
+      await new Promise(resolve => setTimeout(resolve, 60_000))
+      return voucher(attempt)
+    })
+    vi.mocked(h.transport.relayRequest).mockImplementation(async (url, {body}) => {
+      h.calls.push(url.endsWith('voucher-intent') ? 'intent' : body ? 'forward' : 'status')
+      if (url.endsWith('voucher-intent')) return encode(sponsorIntent(h.latest()!))
+      // Mined 9 s after the forward: inside a fresh 10 s budget, long after the first one would end.
+      if (body) { h.setRequest(body); setTimeout(() => h.setNonce(1n), 9_000) }
+      throw new Error('lost response')
+    })
+    const relay = h.submitter({...h.config, approvals: [approval('01')], timeoutMs: 10_000, pollMs: 500})
+    const {result, elapsedMs} = await onPausedClock(() => relay.submit(target, '0x12345678'))
+    expect(result.status).toBe('fulfilled')
+    expect(elapsedMs).toBeGreaterThanOrEqual(69_000)
+    expect(approvalSignal?.aborted).toBe(false)
+    expect(h.calls.slice(0, 4)).toEqual(['persist-request', 'intent', 'persist-voucher', 'forward'])
+  })
+
+  it('bounds sponsorship approval by the signed request deadline and forwards nothing after it', async () => {
+    const h = sponsored()
+    let approvalSignal: AbortSignal | undefined
+    // A wallet that ignores cancellation still cannot hold the submission open.
+    h.authorize.mockImplementation(({signal}: {attempt: RelayAttempt; signal?: AbortSignal}) => { approvalSignal = signal; return new Promise<RelayVoucher>(() => {}) })
+    const {result, elapsedMs} = await onPausedClock(() => h.submitter({...h.config, approvals: [approval('01')], timeoutMs: 10_000}).submit(target, '0x12345678'))
+    const error = settledError(result)
+    expect(error).not.toBeInstanceOf(RelayOutcomeUnknownError)
+    expect((error as Error).message).toBe('Sponsorship was not approved before the signed forward request expires')
+    // The request is signed for 300 s; 60 s stay reserved to forward and verify it.
+    expect(elapsedMs).toBeGreaterThanOrEqual(239_000)
+    expect(elapsedMs).toBeLessThanOrEqual(240_000)
+    expect(approvalSignal?.aborted).toBe(true)
+    expect(h.calls).toEqual(['persist-request', 'intent'])
+    expect(h.bodies).toEqual([])
   })
 
   it('requires durable storage and an independently approved slot', () => {
@@ -415,7 +457,7 @@ describe('durable application relay recovery', () => {
 describe('unresolvable relay execution', () => {
   function unresolved(sponsorship: boolean) {
     const h = harness(), persisted: RelayAttempt[] = []
-    const authorize = vi.fn(async ({attempt}: {attempt: RelayAttempt}) => voucher(attempt))
+    const authorize = vi.fn(async ({attempt}: {attempt: RelayAttempt; signal?: AbortSignal}) => voucher(attempt))
     const config = {maxAttempts: 1, persistAttempt: async (attempt: RelayAttempt) => { persisted.push(structuredClone(attempt)) },
       ...(sponsorship ? {sponsorship: {slotId: sponsorSlot, authorize}} : {})}
     vi.mocked(h.transport.relayRequest).mockImplementation(async (url, {body}) => {
