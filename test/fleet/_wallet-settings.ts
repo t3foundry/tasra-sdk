@@ -59,10 +59,11 @@ export async function assertLocalMeteredFleet(cfg: LocalFleet, writer: TasraWrit
   assert(cfg.book.Settlement && cfg.book.TasraToken && cfg.book.KeyRegistry, 'Wallet fleet needs Settlement, TASRA and KeyRegistry')
   const token = await writer.pub.readContract({address: cfg.book.Settlement, abi: settlementViews, functionName: 'token'})
   assert.equal(token.toLowerCase(), cfg.book.TasraToken.toLowerCase(), 'Settlement must hold the configured TASRA token')
-  // Settlement version 7 is the metered-only contract that signs each settle's operation count and
-  // statements root; 6 settles without them and anything older still carries prepaid state.
-  assert.equal(await writer.pub.readContract({address: cfg.book.Settlement, abi: settlementViews, functionName: 'version'}), '7',
-    'Fresh fleet acceptance requires the metered-only Settlement with signed operations (version 7)')
+  // Settlement version 9 settles every window in a cumulative batch - group-key, then committee batches
+  // that name their signers (ADR-0105/0106/0108); 7 settled per slot, 6 without signed operations,
+  // anything older still carries prepaid state.
+  assert.equal(await writer.pub.readContract({address: cfg.book.Settlement, abi: settlementViews, functionName: 'version'}), '9',
+    'Fresh fleet acceptance requires the Settlement v9 with cumulative and committee batches (version 9)')
   return settings
 }
 
