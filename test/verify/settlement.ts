@@ -34,7 +34,7 @@ export interface SlotObservation {
   withdrawn: bigint
   balance: bigint
   lastNonce: bigint
-  /** `SettlementWindow` events of the slot, in log order. */
+  /** The slot's settled windows (`WindowSettled` / `PricedWindowSettled`), in log order. */
   windows: Array<{nonce: bigint; baseNonce: bigint}>
 }
 export interface SettlementObservation {
@@ -111,20 +111,22 @@ async function main() {
   // One reader for every Settlement event: strict decoding, from genesis to the observed block.
   const logs = (signature: string, toBlock: bigint, args?: {slotId: Hex[]}): Promise<EventLog[]> =>
     client.getLogs({address: settlement, event: parseAbiItem(signature), ...(args ? {args} : {}), fromBlock: 0n, toBlock, strict: true} as never) as unknown as Promise<EventLog[]>
-  let recipients: RecipientEvidence = {windows: [], bundles: [], roots: [], consolidated: []}
+  let recipients: RecipientEvidence = {windows: [], batches: []}
   const observation = await awaitMeteredSettlement(originals, async () => {
     const block = await client.getBlock({blockTag: 'latest'})
-    const [funded, withdrawn, windows, bundles, settledLogs, roots, consolidated, split] = await Promise.all([
+    // Settlement v8/v9: every window is logged by the batch that settled it (WindowSettled for a
+    // group-key batch, PricedWindowSettled for a committee batch), the batch in the same transaction.
+    const [funded, withdrawn, groupWindows, committeeWindows, groupBatches, committeeBatches, split] = await Promise.all([
       logs('event Funded(bytes32 indexed slotId, address indexed funder, uint256 amount, uint256 newBalance)', block.number, {slotId: slots}),
       logs('event Withdrawn(bytes32 indexed slotId, address indexed to, uint256 amount, uint256 remainingBalance)', block.number, {slotId: slots}),
-      logs('event SettlementWindow(bytes32 indexed slotId, uint64 indexed nonce, uint64 baseNonce)', block.number, {slotId: slots}),
-      logs('event BundleSettled(bytes32 indexed slotId, uint64 indexed nonce, address[] recipients, uint256[] amounts, uint64 deadline, bytes32 digest)', block.number, {slotId: slots}),
-      logs('event Settled(bytes32 indexed slotId, uint64 nonce, uint256 totalPaid, uint256 recipientCount, uint256 remainingBalance)', block.number, {slotId: slots}),
-      logs('event BundleRootSettled(bytes32 indexed slotId, uint64 indexed nonce, bytes32 root, uint256 total, uint64 deadline, bytes32 digest)', block.number, {slotId: slots}),
-      logs('event ConsolidatedSettled(bytes32 indexed batchId, bytes32 root, uint256 total, uint256 coveredCount, uint64 deadline, bytes32 digest)', block.number),
+      logs('event WindowSettled(bytes32 indexed slotId, uint64 indexed nonce, bytes32 indexed batchId, uint64 baseNonce, uint64 operations, uint64 totalOperations, uint256 amount, bytes32 statementsRoot)', block.number, {slotId: slots}),
+      logs('event PricedWindowSettled(bytes32 indexed slotId, uint64 indexed nonce, bytes32 indexed batchId, uint64 baseNonce, uint64 operations, uint64 totalOperations, uint256 amount, bytes32 statementsRoot, uint64 priceBlock)', block.number, {slotId: slots}),
+      logs('event CumulativeBatchSettled(bytes32 indexed batchId, bytes32 indexed prevBatchId, bytes32 root, uint256 total, uint256 cumulativeDebited, uint256 coveredCount, uint64 deadline, bytes32 digest)', block.number),
+      logs('event CommitteeBatchSettled(bytes32 indexed batchId, bytes32 indexed prevBatchId, uint16 indexed chain, uint64 rotation, uint64 height, bytes32 root, uint256 total, uint256 chainDebited, uint256 coveredCount, uint256 signers, uint64 claimableAt, bytes32 digest)', block.number),
       client.readContract({address: settlement, abi: settlementAbi, functionName: 'revenueSplit', blockNumber: block.number}),
     ])
-    for (const log of [...funded, ...withdrawn, ...windows, ...bundles, ...settledLogs, ...roots, ...consolidated]) assert(!log.removed, 'Settlement evidence was reorganized')
+    const windows = [...groupWindows, ...committeeWindows], batches = [...groupBatches, ...committeeBatches]
+    for (const log of [...funded, ...withdrawn, ...windows, ...batches]) assert(!log.removed, 'Settlement evidence was reorganized')
     const of = (list: typeof funded, slot: Hex) => list.filter(l => (l.args.slotId as Hex).toLowerCase() === slot.toLowerCase())
       .sort((a, b) => a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1)
     const observed: SlotObservation[] = []
@@ -137,29 +139,21 @@ async function main() {
         withdrawn: of(withdrawn, slot).reduce((sum, l) => sum + (l.args.amount as bigint), 0n),
         windows: of(windows, slot).map(l => ({nonce: BigInt(l.args.nonce as bigint), baseNonce: BigInt(l.args.baseNonce as bigint)}))})
     }
-    const totalPaid = (tx: Hex, slot: Hex, nonce: bigint) => {
-      const match = settledLogs.filter(l => l.transactionHash === tx && (l.args.slotId as Hex).toLowerCase() === slot.toLowerCase() && BigInt(l.args.nonce as bigint) === nonce)
-      assert.equal(match.length, 1, 'A pushed bundle needs its one Settled event')
-      return match[0]!.args.totalPaid as bigint
-    }
     recipients = {
-      windows: windows.map(l => ({slot: l.args.slotId as Hex, nonce: BigInt(l.args.nonce as bigint), baseNonce: BigInt(l.args.baseNonce as bigint), transactionHash: l.transactionHash})),
-      bundles: bundles.map(l => ({slot: l.args.slotId as Hex, nonce: BigInt(l.args.nonce as bigint), recipients: l.args.recipients as Hex[], amounts: l.args.amounts as bigint[],
-        totalPaid: totalPaid(l.transactionHash, l.args.slotId as Hex, BigInt(l.args.nonce as bigint)), transactionHash: l.transactionHash})),
-      roots: roots.map(l => ({slot: l.args.slotId as Hex, nonce: BigInt(l.args.nonce as bigint), root: l.args.root as Hex, total: l.args.total as bigint, transactionHash: l.transactionHash})),
-      consolidated: consolidated.map(l => ({batchId: l.args.batchId as Hex, root: l.args.root as Hex, total: l.args.total as bigint, coveredCount: l.args.coveredCount as bigint, transactionHash: l.transactionHash})),
+      windows: windows.map(l => ({slot: l.args.slotId as Hex, nonce: BigInt(l.args.nonce as bigint), baseNonce: BigInt(l.args.baseNonce as bigint),
+        batchId: l.args.batchId as Hex, amount: l.args.amount as bigint, transactionHash: l.transactionHash})),
+      batches: batches.map(l => ({batchId: l.args.batchId as Hex, root: l.args.root as Hex, total: l.args.total as bigint,
+        coveredCount: l.args.coveredCount as bigint, transactionHash: l.transactionHash})),
     }
     assert.equal((await client.getBlock({blockNumber: block.number})).hash, block.hash, 'Settlement observation reorganized')
     return {blockHash: block.hash, revenueSplit: [Number(split[0]), Number(split[1]), Number(split[2])] as const, slots: observed}
   }, required, undefined, timeoutMs)
   assert.deepEqual(await fundingKeys(), keys, 'Funded workload changed during verification')
   const coverage = requireRecipientCoverage(recipients)
-  // Where the chain states what each window charged, the slot's balance drop is exactly their sum.
+  // Every window states what it charged, so each slot's balance drop is exactly their sum.
   for (const slot of observation.slots) {
     const mine = coverage.filter(c => c.slot.toLowerCase() === slot.slot.toLowerCase())
-    if (mine.every(c => c.charged !== undefined)) {
-      assert.equal(slot.funded - slot.balance, mine.reduce((sum, c) => sum + c.charged!, 0n), 'Slot balance drop differs from what its settlement windows charged')
-    }
+    assert.equal(slot.funded - slot.balance, mine.reduce((sum, c) => sum + c.charged, 0n), 'Slot balance drop differs from what its settlement windows charged')
   }
   const output = mkdtempSync(join(settings.directory, 'settlement-proof-'))
   saveCertificationEvidence(join(output, 'PASS.json'), {originals, observation, required, recipients, coverage})

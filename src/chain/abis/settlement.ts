@@ -1,7 +1,7 @@
 // Contract ABI data is refreshed from the contract build artifacts.
 // Source: contracts/out/Settlement.sol/Settlement.json (`abi` field).
 
-/** Settlement contract interface for metered slot balances and operation settlement. */
+/** Settlement contract interface: metered slot balances, cumulative batches (v8) and committee batches with challenges (v9). */
 export const settlementAbi = [
   {
     "type": "constructor",
@@ -36,13 +36,13 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "MAX_RECIPIENTS",
+    "name": "MAX_SURCHARGE_BPS",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -82,19 +82,6 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "aggQuorum",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "balanceOf",
     "inputs": [
       {
@@ -114,6 +101,204 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "batchChallenge",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct BatchChallenge",
+        "components": [
+          {
+            "name": "challenger",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "state",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "vetoEndsAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "batchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "correctedRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "bond",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "signers",
+            "type": "address[]",
+            "internalType": "address[]"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "batchChallengeCount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "batchDigest",
+    "inputs": [
+      {
+        "name": "h",
+        "type": "tuple",
+        "internalType": "struct BatchHeader",
+        "components": [
+          {
+            "name": "batchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "prevBatchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "root",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "deadline",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "w",
+        "type": "tuple",
+        "internalType": "struct CoveredWindows",
+        "components": [
+          {
+            "name": "slots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "baseNonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "nonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "operations",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "statementRoots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "totals",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "batchMeta",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct SettlementBatchMeta",
+        "components": [
+          {
+            "name": "chain",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "committee",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rotation",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "height",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "claimableAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "signers",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "beacon",
     "inputs": [],
     "outputs": [
@@ -127,40 +312,123 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "claim",
+    "name": "chainClaimed",
     "inputs": [
       {
-        "name": "slotId",
+        "name": "chain",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "operator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "chainState",
+    "inputs": [
+      {
+        "name": "chain",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "head",
         "type": "bytes32",
         "internalType": "bytes32"
       },
       {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "recipient",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
+        "name": "debited",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "proof",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
+        "name": "credited",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "height",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "lastBatchAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "frozenFrom",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "voidedRanges",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
-    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "challengeBatch",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "members",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
     "stateMutability": "nonpayable"
   },
   {
     "type": "function",
-    "name": "claimConsolidated",
+    "name": "challengeOfBatch",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "claimCumulative",
     "inputs": [
       {
         "name": "batchId",
@@ -173,7 +441,7 @@ export const settlementAbi = [
         "internalType": "address"
       },
       {
-        "name": "amount",
+        "name": "cumulativeAmount",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -188,20 +456,20 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "claimConsolidatedMany",
+    "name": "claimCumulativeMany",
     "inputs": [
       {
-        "name": "batchIds",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
       },
       {
-        "name": "operator",
-        "type": "address",
-        "internalType": "address"
+        "name": "operators",
+        "type": "address[]",
+        "internalType": "address[]"
       },
       {
-        "name": "amounts",
+        "name": "cumulativeAmounts",
         "type": "uint256[]",
         "internalType": "uint256[]"
       },
@@ -229,177 +497,86 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "claimPool",
+    "name": "committeeBatchDigest",
     "inputs": [
       {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "h",
+        "type": "tuple",
+        "internalType": "struct CommitteeBatchHeader",
+        "components": [
+          {
+            "name": "rotation",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "committee",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "batchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "prevBatchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "root",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "deadline",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
       },
       {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "claimPoolSettledAt",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "claimRoot",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "claimed",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "consolidatedClaimed",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "consolidatedDigest",
-    "inputs": [
-      {
-        "name": "batchId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "root",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "coveredSlots",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "coveredBaseNonces",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredNonces",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredOperations",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredStatementRoots",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "coveredTotals",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
+        "name": "w",
+        "type": "tuple",
+        "internalType": "struct PricedWindows",
+        "components": [
+          {
+            "name": "slots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "baseNonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "nonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "operations",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "statementRoots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "totals",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "priceBlocks",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          }
+        ]
       }
     ],
     "outputs": [
@@ -413,19 +590,86 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "consolidatedPool",
+    "name": "committeeOf",
     "inputs": [
       {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "committee",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "outputs": [
       {
         "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "tuple",
+        "internalType": "struct CommitteeSpec",
+        "components": [
+          {
+            "name": "membersHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "size",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "threshold",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "committeeParams",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct CommitteeParams",
+        "components": [
+          {
+            "name": "claimDelay",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "vetoWindow",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "stallTimeout",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "handoverMargin",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "challengeBond",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "debitFloor",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
@@ -470,16 +714,61 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "consolidatedSweepFloor",
+    "name": "cumulativeClaimed",
+    "inputs": [
+      {
+        "name": "operator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cumulativeCredited",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cumulativeDebited",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "executeBatchChallenge",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -498,6 +787,19 @@ export const settlementAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "heldBonds",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -524,6 +826,13 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "initializeCommittees",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "isTrustedForwarder",
     "inputs": [
       {
@@ -537,6 +846,19 @@ export const settlementAbi = [
         "name": "",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "kSurchargeBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -569,6 +891,32 @@ export const settlementAbi = [
         "name": "",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "latestBatchId",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nSurchargeBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -633,6 +981,42 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "priceEurCents",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pricing",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "proxiableUUID",
     "inputs": [],
     "outputs": [
@@ -646,10 +1030,61 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "registerRotation",
+    "inputs": [
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "committees",
+        "type": "address[][]",
+        "internalType": "address[][]"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "sig",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "renounceOwnership",
     "inputs": [],
     "outputs": [],
     "stateMutability": "pure"
+  },
+  {
+    "type": "function",
+    "name": "resolveBatchChallenge",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "upheld",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "correctedRoot",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -676,16 +1111,91 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "setAggQuorum",
+    "name": "rotationDigest",
     "inputs": [
       {
-        "name": "next",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "seed",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "committees",
+        "type": "address[][]",
+        "internalType": "address[][]"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "rotationOf",
+    "inputs": [
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct SettlementRotation",
+        "components": [
+          {
+            "name": "seed",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "count",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "registeredAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "rotations",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "latest",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "previous",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -708,6 +1218,74 @@ export const settlementAbi = [
         "name": "period",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setCommitteeParams",
+    "inputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct CommitteeParams",
+        "components": [
+          {
+            "name": "claimDelay",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "vetoWindow",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "stallTimeout",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "handoverMargin",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "challengeBond",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "debitFloor",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setPricing",
+    "inputs": [
+      {
+        "name": "eurCents",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "kBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "nBps",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "outputs": [],
@@ -738,6 +1316,19 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "setStatementWindow",
+    "inputs": [
+      {
+        "name": "secs",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setTrustedForwarder",
     "inputs": [
       {
@@ -751,168 +1342,113 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "settleAgg",
+    "name": "settleCommittee",
     "inputs": [
       {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "h",
+        "type": "tuple",
+        "internalType": "struct CommitteeBatchHeader",
+        "components": [
+          {
+            "name": "rotation",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "committee",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "batchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "prevBatchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "root",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "deadline",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
       },
       {
-        "name": "baseNonce",
-        "type": "uint64",
-        "internalType": "uint64"
+        "name": "w",
+        "type": "tuple",
+        "internalType": "struct PricedWindows",
+        "components": [
+          {
+            "name": "slots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "baseNonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "nonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "operations",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "statementRoots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "totals",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "priceBlocks",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          }
+        ]
       },
       {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "operations",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "recipients",
-        "type": "address[]",
-        "internalType": "address[]"
-      },
-      {
-        "name": "amounts",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "signers",
-        "type": "address[]",
-        "internalType": "address[]"
-      },
-      {
-        "name": "pubkeys",
-        "type": "bytes[]",
-        "internalType": "bytes[]"
-      },
-      {
-        "name": "sig",
-        "type": "bytes",
-        "internalType": "bytes"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "settleBls",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "baseNonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "operations",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "recipients",
-        "type": "address[]",
-        "internalType": "address[]"
-      },
-      {
-        "name": "amounts",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "sig",
-        "type": "bytes",
-        "internalType": "bytes"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "settleBlsRoot",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "baseNonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "operations",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "root",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "total",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "sig",
-        "type": "bytes",
-        "internalType": "bytes"
+        "name": "s",
+        "type": "tuple",
+        "internalType": "struct SignerSet",
+        "components": [
+          {
+            "name": "members",
+            "type": "address[]",
+            "internalType": "address[]"
+          },
+          {
+            "name": "bitmap",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "pubkeys",
+            "type": "bytes[]",
+            "internalType": "bytes[]"
+          },
+          {
+            "name": "sig",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
       }
     ],
     "outputs": [],
@@ -923,49 +1459,68 @@ export const settlementAbi = [
     "name": "settleConsolidated",
     "inputs": [
       {
-        "name": "batchId",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "h",
+        "type": "tuple",
+        "internalType": "struct BatchHeader",
+        "components": [
+          {
+            "name": "batchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "prevBatchId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "root",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "deadline",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
       },
       {
-        "name": "root",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "coveredSlots",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "coveredBaseNonces",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredNonces",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredOperations",
-        "type": "uint64[]",
-        "internalType": "uint64[]"
-      },
-      {
-        "name": "coveredStatementRoots",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "coveredTotals",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
+        "name": "w",
+        "type": "tuple",
+        "internalType": "struct CoveredWindows",
+        "components": [
+          {
+            "name": "slots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "baseNonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "nonces",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "operations",
+            "type": "uint64[]",
+            "internalType": "uint64[]"
+          },
+          {
+            "name": "statementRoots",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
+          },
+          {
+            "name": "totals",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          }
+        ]
       },
       {
         "name": "sig",
@@ -978,7 +1533,7 @@ export const settlementAbi = [
   },
   {
     "type": "function",
-    "name": "settleDigest",
+    "name": "slotOwner",
     "inputs": [
       {
         "name": "slotId",
@@ -986,37 +1541,7 @@ export const settlementAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "baseNonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "operations",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "recipients",
-        "type": "address[]",
-        "internalType": "address[]"
-      },
-      {
-        "name": "amounts",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
+        "name": "rotation",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -1024,104 +1549,77 @@ export const settlementAbi = [
     "outputs": [
       {
         "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "settleRootDigest",
+    "name": "statementWindowAt",
     "inputs": [
       {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
+        "name": "t",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
       {
-        "name": "baseNonce",
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "statementWindowState",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "previous",
         "type": "uint64",
         "internalType": "uint64"
       },
       {
-        "name": "nonce",
+        "name": "next",
         "type": "uint64",
         "internalType": "uint64"
       },
       {
-        "name": "operations",
+        "name": "from",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "sweepUnclaimed",
+    "inputs": [
+      {
+        "name": "operator",
+        "type": "address",
+        "internalType": "address"
       },
       {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "root",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "total",
+        "name": "cumulativeAmount",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "deadline",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "startConsolidatedSweepClock",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "sweepClaimPool",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "sweepConsolidatedPool",
-    "inputs": [
-      {
         "name": "batchId",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "proof",
+        "type": "bytes32[]",
+        "internalType": "bytes32[]"
       },
       {
         "name": "to",
@@ -1204,6 +1702,63 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "upholdBatchChallenge",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "correctedRoot",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "sig",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "upholdDigest",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "correctedRoot",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "verifierBps",
     "inputs": [],
     "outputs": [
@@ -1230,6 +1785,19 @@ export const settlementAbi = [
   },
   {
     "type": "function",
+    "name": "vetoBatchChallenge",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "withdraw",
     "inputs": [
       {
@@ -1253,16 +1821,16 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "AggQuorumChanged",
+    "name": "BatchChallengeRejected",
     "inputs": [
       {
-        "name": "previous",
+        "name": "id",
         "type": "uint256",
-        "indexed": false,
+        "indexed": true,
         "internalType": "uint256"
       },
       {
-        "name": "next",
+        "name": "bondToSigners",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -1272,31 +1840,106 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "AggSettled",
+    "name": "BatchChallengeUpheld",
     "inputs": [
       {
-        "name": "slotId",
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "correctedBatchId",
         "type": "bytes32",
         "indexed": true,
         "internalType": "bytes32"
       },
       {
-        "name": "nonce",
+        "name": "correctedRoot",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "slashed",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BatchChallengeUpholdPending",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "correctedRoot",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "vetoEndsAt",
         "type": "uint64",
-        "indexed": true,
+        "indexed": false,
         "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BatchChallengeVetoed",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BatchChallenged",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
       },
       {
-        "name": "signers",
-        "type": "address[]",
-        "indexed": false,
-        "internalType": "address[]"
-      },
-      {
-        "name": "digest",
+        "name": "batchId",
         "type": "bytes32",
-        "indexed": false,
+        "indexed": true,
         "internalType": "bytes32"
+      },
+      {
+        "name": "chain",
+        "type": "uint16",
+        "indexed": true,
+        "internalType": "uint16"
+      },
+      {
+        "name": "challenger",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "bond",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -1322,92 +1965,6 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "BundleRootSettled",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "indexed": true,
-        "internalType": "uint64"
-      },
-      {
-        "name": "root",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "total",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      },
-      {
-        "name": "digest",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BundleSettled",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "indexed": true,
-        "internalType": "uint64"
-      },
-      {
-        "name": "recipients",
-        "type": "address[]",
-        "indexed": false,
-        "internalType": "address[]"
-      },
-      {
-        "name": "amounts",
-        "type": "uint256[]",
-        "indexed": false,
-        "internalType": "uint256[]"
-      },
-      {
-        "name": "deadline",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      },
-      {
-        "name": "digest",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "ClaimGracePeriodChanged",
     "inputs": [
       {
@@ -1427,69 +1984,160 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "ClaimPoolSwept",
+    "name": "CommitteeBatchSettled",
     "inputs": [
       {
-        "name": "slotId",
+        "name": "batchId",
         "type": "bytes32",
         "indexed": true,
         "internalType": "bytes32"
       },
       {
-        "name": "nonce",
+        "name": "prevBatchId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "chain",
+        "type": "uint16",
+        "indexed": true,
+        "internalType": "uint16"
+      },
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "height",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "root",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "total",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "chainDebited",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "coveredCount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "signers",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "claimableAt",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "digest",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CommitteeParamsChanged",
+    "inputs": [
+      {
+        "name": "claimDelay",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "vetoWindow",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "stallTimeout",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "handoverMargin",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "challengeBond",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "debitFloor",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CommitteeRegistered",
+    "inputs": [
+      {
+        "name": "rotation",
         "type": "uint64",
         "indexed": true,
         "internalType": "uint64"
       },
       {
-        "name": "to",
-        "type": "address",
+        "name": "committee",
+        "type": "uint16",
         "indexed": true,
-        "internalType": "address"
+        "internalType": "uint16"
       },
       {
-        "name": "amount",
-        "type": "uint256",
+        "name": "threshold",
+        "type": "uint16",
         "indexed": false,
-        "internalType": "uint256"
+        "internalType": "uint16"
+      },
+      {
+        "name": "members",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
       }
     ],
     "anonymous": false
   },
   {
     "type": "event",
-    "name": "Claimed",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "indexed": true,
-        "internalType": "uint64"
-      },
-      {
-        "name": "recipient",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ConsolidatedClaimed",
+    "name": "CumulativeBatchSettled",
     "inputs": [
       {
         "name": "batchId",
@@ -1498,51 +2146,7 @@ export const settlementAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "operator",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ConsolidatedPoolSwept",
-    "inputs": [
-      {
-        "name": "batchId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ConsolidatedSettled",
-    "inputs": [
-      {
-        "name": "batchId",
+        "name": "prevBatchId",
         "type": "bytes32",
         "indexed": true,
         "internalType": "bytes32"
@@ -1555,6 +2159,12 @@ export const settlementAbi = [
       },
       {
         "name": "total",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "cumulativeDebited",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -1582,13 +2192,31 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "ConsolidatedSweepClockStarted",
+    "name": "CumulativeClaimed",
     "inputs": [
       {
-        "name": "startedAt",
-        "type": "uint64",
+        "name": "operator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "cumulativeAmount",
+        "type": "uint256",
         "indexed": false,
-        "internalType": "uint64"
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -1639,43 +2267,6 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "OperationsSettled",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
-        "type": "uint64",
-        "indexed": true,
-        "internalType": "uint64"
-      },
-      {
-        "name": "operations",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      },
-      {
-        "name": "totalOperations",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      },
-      {
-        "name": "statementsRoot",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "OwnershipTransferStarted",
     "inputs": [
       {
@@ -1714,6 +2305,92 @@ export const settlementAbi = [
   },
   {
     "type": "event",
+    "name": "PricedWindowSettled",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "nonce",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "baseNonce",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "operations",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "totalOperations",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "statementsRoot",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "priceBlock",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PricingChanged",
+    "inputs": [
+      {
+        "name": "eurCents",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "kSurchargeBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "nSurchargeBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "RevenueSplitChanged",
     "inputs": [
       {
@@ -1739,59 +2416,47 @@ export const settlementAbi = [
   },
   {
     "type": "event",
-    "name": "Settled",
+    "name": "RotationRegistered",
     "inputs": [
       {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
+        "name": "rotation",
         "type": "uint64",
-        "indexed": false,
+        "indexed": true,
         "internalType": "uint64"
       },
       {
-        "name": "totalPaid",
-        "type": "uint256",
+        "name": "seed",
+        "type": "bytes32",
         "indexed": false,
-        "internalType": "uint256"
+        "internalType": "bytes32"
       },
       {
-        "name": "recipientCount",
-        "type": "uint256",
+        "name": "committees",
+        "type": "uint16",
         "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "remainingBalance",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
+        "internalType": "uint16"
       }
     ],
     "anonymous": false
   },
   {
     "type": "event",
-    "name": "SettlementWindow",
+    "name": "StatementWindowChanged",
     "inputs": [
       {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "nonce",
+        "name": "previous",
         "type": "uint64",
-        "indexed": true,
+        "indexed": false,
         "internalType": "uint64"
       },
       {
-        "name": "baseNonce",
+        "name": "next",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "from",
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
@@ -1820,6 +2485,37 @@ export const settlementAbi = [
   },
   {
     "type": "event",
+    "name": "UnclaimedSwept",
+    "inputs": [
+      {
+        "name": "operator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Upgraded",
     "inputs": [
       {
@@ -1827,6 +2523,61 @@ export const settlementAbi = [
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "WindowSettled",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "nonce",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "baseNonce",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "operations",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "totalOperations",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "statementsRoot",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -1875,22 +2626,17 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "AlreadyClaimed",
+    "name": "AlreadyChallenged",
     "inputs": [
       {
-        "name": "slotId",
+        "name": "batchId",
         "type": "bytes32",
         "internalType": "bytes32"
       },
       {
-        "name": "nonce",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "recipient",
-        "type": "address",
-        "internalType": "address"
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -1901,12 +2647,34 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "BadProof",
-    "inputs": []
+    "name": "BadChallengeState",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "state",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
   },
   {
     "type": "error",
-    "name": "BadPubkeyLength",
+    "name": "BadCommitteeSpec",
+    "inputs": [
+      {
+        "name": "index",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "BadProof",
     "inputs": []
   },
   {
@@ -1916,34 +2684,18 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "BatchAgeUnknown",
-    "inputs": [
-      {
-        "name": "batchId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "BatchAlreadyClaimed",
-    "inputs": [
-      {
-        "name": "batchId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "operator",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "BatchAlreadySettled",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "BatchFrozen",
     "inputs": [
       {
         "name": "batchId",
@@ -1965,8 +2717,73 @@ export const settlementAbi = [
   },
   {
     "type": "error",
+    "name": "BatchVoided",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "BeaconUnset",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "BitmapOutOfRange",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ChainFrozen",
+    "inputs": [
+      {
+        "name": "chain",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChallengeWindowClosed",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "claimableAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChallengerNotEligible",
+    "inputs": [
+      {
+        "name": "challenger",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChallengerSigned",
+    "inputs": [
+      {
+        "name": "challenger",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -1984,6 +2801,27 @@ export const settlementAbi = [
       },
       {
         "name": "remaining",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "DebitCapExceeded",
+    "inputs": [
+      {
+        "name": "chain",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "windowDebit",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limit",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -2012,11 +2850,6 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "EmptyKeySet",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "Expired",
     "inputs": [
       {
@@ -2034,6 +2867,11 @@ export const settlementAbi = [
   {
     "type": "error",
     "name": "FailedCall",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "GroupBatchesClosed",
     "inputs": []
   },
   {
@@ -2064,12 +2902,22 @@ export const settlementAbi = [
   },
   {
     "type": "error",
+    "name": "InvalidCommitteeParams",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "InvalidGracePeriod",
     "inputs": []
   },
   {
     "type": "error",
     "name": "InvalidInitialization",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidPricing",
     "inputs": []
   },
   {
@@ -2096,6 +2944,17 @@ export const settlementAbi = [
         "name": "sum",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "InvalidStatementWindow",
+    "inputs": [
+      {
+        "name": "secs",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ]
   },
@@ -2136,12 +2995,12 @@ export const settlementAbi = [
     "name": "LengthMismatch",
     "inputs": [
       {
-        "name": "recipients",
+        "name": "expected",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "amounts",
+        "name": "actual",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -2149,8 +3008,24 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "ModExpFailed",
+    "name": "MembersMismatch",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MembersNotSorted",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotCommitteeBatch",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2159,7 +3034,7 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "NothingToSweep",
+    "name": "NotOwner",
     "inputs": [
       {
         "name": "slotId",
@@ -2167,7 +3042,28 @@ export const settlementAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "nonce",
+        "name": "owner",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "committee",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NotYetClaimable",
+    "inputs": [
+      {
+        "name": "batchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "claimableAt",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -2175,12 +3071,22 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "NothingToSweepInBatch",
+    "name": "NothingToClaim",
     "inputs": [
       {
-        "name": "batchId",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "operator",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "cumulativeAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "claimed",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -2210,6 +3116,22 @@ export const settlementAbi = [
     "type": "error",
     "name": "OwnershipRenounceDisabled",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ParentNotLatest",
+    "inputs": [
+      {
+        "name": "prevBatchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "latestBatchId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2266,15 +3188,26 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "RootNotSettled",
+    "name": "RotationNotAdmissible",
     "inputs": [
       {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "RotationNotAscending",
+    "inputs": [
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
-        "name": "nonce",
+        "name": "latest",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -2312,11 +3245,6 @@ export const settlementAbi = [
         "internalType": "address"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "SignersNotSorted",
-    "inputs": []
   },
   {
     "type": "error",
@@ -2363,22 +3291,6 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "TooManyRecipients",
-    "inputs": [
-      {
-        "name": "recipients",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxRecipients",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "TransferFailed",
     "inputs": []
   },
@@ -2400,12 +3312,65 @@ export const settlementAbi = [
   },
   {
     "type": "error",
+    "name": "UnknownCommittee",
+    "inputs": [
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "committee",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "VetoWindowClosed",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "endsAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "VetoWindowOpen",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "endsAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "ZeroAddress",
     "inputs": []
   },
   {
     "type": "error",
     "name": "ZeroAmount",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ZeroBatchId",
     "inputs": []
   },
   {
@@ -2421,12 +3386,18 @@ export const settlementAbi = [
   },
   {
     "type": "error",
-    "name": "ZeroQuorum",
+    "name": "ZeroRoot",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "ZeroRoot",
-    "inputs": []
+    "name": "ZeroSeed",
+    "inputs": [
+      {
+        "name": "rotation",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
   }
 ] as const
