@@ -24,16 +24,24 @@ if (!out || !contracts.length) {
   process.exit(2)
 }
 
+/** Read a file, naming what was missing instead of a bare ENOENT. Read once: no separate exists check. */
+function readOrExplain(file, what) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (e) {
+    if (e?.code === 'ENOENT') throw new Error(`${what} at ${file}`, {cause: e})
+    throw e
+  }
+}
+
 let drift = 0
 for (const name of contracts) {
   const artifact = path.join(out, `${name}.sol`, `${name}.json`)
   const target = path.join(ABI_DIR, `${name[0].toLowerCase()}${name.slice(1)}.ts`)
-  if (!fs.existsSync(artifact)) throw new Error(`${name}: no artifact at ${artifact}`)
-  if (!fs.existsSync(target)) throw new Error(`${name}: no vendored ABI at ${target}`)
-  const abi = JSON.parse(fs.readFileSync(artifact, 'utf8')).abi
+  const abi = JSON.parse(readOrExplain(artifact, `${name}: no artifact`)).abi
   if (!Array.isArray(abi)) throw new Error(`${name}: artifact has no abi array`)
 
-  const current = fs.readFileSync(target, 'utf8')
+  const current = readOrExplain(target, `${name}: no vendored ABI`)
   const start = current.search(/^export const \w+ = \[$/m)
   if (start < 0) throw new Error(`${name}: ${target} has no "export const <name> = [" line`)
   const head = current.slice(0, current.indexOf('[', start))
