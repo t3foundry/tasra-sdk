@@ -40,11 +40,13 @@ credentials. Skills do not configure a network or grant access to anything.
 | [tasra-getting-started](skills/tasra-getting-started/SKILL.md) | npm installation, deployment configuration and choosing a complete app |
 | [tasra-create-slot](skills/tasra-create-slot/SKILL.md) | durable creation, provisioning and uncertain-transaction recovery |
 | [tasra-credentials-and-sessions](skills/tasra-credentials-and-sessions/SKILL.md) | operation authorizers, holder binding and credential lifetime; existing JWT sessions when needed |
+| [tasra-sessions-and-delegation](skills/tasra-sessions-and-delegation/SKILL.md) | who may open a decrypt session, open versus delegated requests, per-signer quotas, the open-session phishing risk |
 | [tasra-dcql-rules](skills/tasra-dcql-rules/SKILL.md) | writing, validating and evaluating a slot's access rule |
 | [tasra-rego-rules](skills/tasra-rego-rules/SKILL.md) | a Rego policy (`kk_oauth` envelope) for an OAuth slot: write, lint, test, commit |
 | [tasra-handle-errors](skills/tasra-handle-errors/SKILL.md) | refusals, cancellation, readiness polling and uncertain-outcome reconciliation |
 | [tasra-sign](skills/tasra-sign/SKILL.md) | public EVM address, viem signing, shared accounts, document signatures, FROST signing |
 | [tasra-encryption](skills/tasra-encryption/SKILL.md) | typed BLS KEM encryption/decryption, encrypted notes, share provenance |
+| [tasra-ibe-extraction](skills/tasra-ibe-extraction/SKILL.md) | encrypting to an identity, identity-scoped extraction, `ibe-extract` approvals, receipts |
 | [tasra-chain](skills/tasra-chain/SKILL.md) | address books, the read client, on-chain discovery, events |
 | [tasra-committee-path](skills/tasra-committee-path/SKILL.md) | native FROST approval quorum, resume and advanced committee operations |
 | [tasra-oid4vp-wallet-and-verifier-agent](skills/tasra-oid4vp-wallet-and-verifier-agent/SKILL.md) | OpenID4VP wallets, the Verifier Agent, credential issuance |
