@@ -363,7 +363,7 @@ readonly detail: {
 Operations you can import and call.
 
 <details>
-<summary>Browse 90 functions</summary>
+<summary>Browse 89 functions</summary>
 
 - [addressBookFromBroadcast](#addressbookfrombroadcast)
 - [addressBookFromEnv](#addressbookfromenv)
@@ -389,7 +389,6 @@ Operations you can import and call.
 - [createRegisteredRelaySubmitter](#createregisteredrelaysubmitter)
 - [createSlotDrawReader](#createslotdrawreader)
 - [createTasraChainClient](#createtasrachainclient)
-- [createTasraSlotClient](#createtasraslotclient)
 - [createTasraWriteClient](#createtasrawriteclient)
 - [custodyStatementHash](#custodystatementhash)
 - [custodyStatementIsCurrent](#custodystatementiscurrent)
@@ -1014,26 +1013,6 @@ declare function createTasraChainClient(cfg: ChainClientConfig): TasraChainClien
 Returns: ` TasraChainClient `.
 
 Return details: Client exposing the viem public client, readers, event queries and address book.
-
-### createTasraSlotClient
-
-Create managed JWT sessions using keeper endpoints and a randomly selected verifier discovered from the chain. The verifier authenticates the holder and issues the session token. Session key operations may reconstruct private key material in the client; use threshold committee operations when that custody model is unsuitable.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotClient.ts#L78)
-
-Import: `import {createTasraSlotClient} from 'tasra-sdk/chain'`
-
-```ts
-declare function createTasraSlotClient(cfg: TasraSlotClientConfig): TasraSlotClient;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` cfg ` | ` TasraSlotClientConfig ` | Chain reader, holder identity and optional endpoint routing or discovery callback. |
-
-Returns: ` TasraSlotClient `.
-
-Return details: Client that opens and tracks managed slot sessions.
 
 ### createTasraWriteClient
 
@@ -1676,7 +1655,7 @@ Returns: ` NetworkManifest `.
 
 Parse finite numeric Prometheus samples into a map keyed by metric name and labels. Ignore comment lines and nonnumeric values; histogram buckets remain separate samples.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L202)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L209)
 
 Import: `import {parsePrometheus} from 'tasra-sdk/chain'`
 
@@ -2556,7 +2535,7 @@ Returns: ` ServiceManifest `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 123 types</summary>
+<summary>Browse 120 types</summary>
 
 - [Address](#address)
 - [AddressBook](#addressbook)
@@ -2628,7 +2607,6 @@ Options, data structures and return types.
 - [RelayVoucher](#relayvoucher)
 - [RelayVoucherIntent](#relayvoucherintent)
 - [ReshareRosterErrorCode](#resharerostererrorcode)
-- [ResolvedEndpoints](#resolvedendpoints)
 - [ResolvedNetworkProfile](#resolvednetworkprofile)
 - [RotationLockErrorCode](#rotationlockerrorcode)
 - [RotationLockResult](#rotationlockresult)
@@ -2668,8 +2646,6 @@ Options, data structures and return types.
 - [SlotTransferProposal](#slottransferproposal)
 - [SlotVerifierDrawOptions](#slotverifierdrawoptions)
 - [TasraChainClient](#tasrachainclient)
-- [TasraSlotClient](#tasraslotclient)
-- [TasraSlotClientConfig](#tasraslotclientconfig)
 - [TasraWriteClient](#tasrawriteclient)
 - [TecdsaReshareRosterInput](#tecdsaresharerosterinput)
 - [TecdsaReshareRosterPlan](#tecdsaresharerosterplan)
@@ -3532,7 +3508,7 @@ export interface FetchOpts {
 Fields:
 
 - **` timeoutMs `**: Per-request timeout in ms (default 4000).
-- **` jwt `**: Bearer JWT, for the few authenticated reads (metering/audit).
+- **` jwt `**: Bearer JWT for the authenticated keeper reads. `nodeApi.keys` and `nodeApi.keySlot` require one (a keeper answers 401 without it); a user token comes from a verifier JWT route that current networks no longer serve, so on those networks these reads need an operator's admin token. `nodeApi.metering` additionally needs the keeper to keep `metering_bearer_route` on: by default it is off, the route is unrouted (404, raised as `RouteRetiredError`), and meter reads use `GET /v1/metering/:id/signed`.
 
 ### FollowedHead
 
@@ -3673,7 +3649,7 @@ Fields:
 
 Slot summaries returned by a keeper key-list endpoint.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L102)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L109)
 
 ```ts
 export interface KeyListReply {
@@ -3712,7 +3688,7 @@ Fields:
 
 Keeper-reported slot threshold, key epoch and optional rule or activity metadata.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L77)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L84)
 
 ```ts
 export interface KeySlotSummary {
@@ -3745,7 +3721,7 @@ Fields:
 
 Keeper-reported operation counts for a slot and optional subject breakdown.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L126)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L133)
 
 ```ts
 export interface MeteringReply {
@@ -3866,7 +3842,7 @@ Fields:
 
 Keeper-reported runtime and connectivity metadata; fields depend on the server response.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L52)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L59)
 
 ```ts
 export interface NodeInfo {
@@ -4447,29 +4423,6 @@ None is retryable: each needs a different roster or threshold.
 export type ReshareRosterErrorCode = 'keeps-too-few' | 'invalid-roster' | 'no-slot';
 ```
 
-### ResolvedEndpoints
-
-How the session's endpoints were resolved from chain - surfaced so callers can see
-which verifier was chosen and which keeper committee the slot is bound to.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotClient.ts#L26)
-
-```ts
-export interface ResolvedEndpoints {
-    slotId: string;
-    nodes: string[];
-    verifier: string;
-    verifierCount: number;
-}
-```
-
-Fields:
-
-- **` slotId `**: Slot identifier used to resolve the assigned service endpoints.
-- **` nodes `**: The slot's on-chain assigned keeper node URLs.
-- **` verifier `**: The verifier chosen (at random) from the on-chain set - it issued the JWT.
-- **` verifierCount `**: Size of the on-chain verifier set the choice was drawn from.
-
 ### ResolvedNetworkProfile
 
 Validated network profile with a concrete EURC contract address.
@@ -4926,7 +4879,7 @@ Fields:
 
 Operator heartbeat carrying an epoch, public key and signature; reading it does not verify it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L111)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L118)
 
 ```ts
 export interface SignedHeartbeat {
@@ -5140,7 +5093,7 @@ Fields:
 
 The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
 `frost` Ed25519 threshold signatures, `bls` BLS12-381 encryption/decryption,
-`tecdsa` secp256k1 threshold ECDSA (an EVM account - what `signEoaDigest` needs),
+`tecdsa` secp256k1 threshold ECDSA (an EVM account - what `committeeSignEoaDigest` and `tasra.slots.ecdsa` need),
 `bls-bn254`, and `tecdsa-p256` (ES256). A deployment need not run keepers for
 every mode; creating a slot the network cannot key leaves it without a group key.
 
@@ -5379,54 +5332,6 @@ Fields:
 - **` read `**: Call a named read function through the configured address and known contract ABI.
 - **` readers `**: Contract-specific read methods bound to the configured deployment.
 
-### TasraSlotClient
-
-Managed slot-session factory that resolves keeper and verifier endpoints from the registry.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotClient.ts#L58)
-
-```ts
-export interface TasraSlotClient {
-    openSession(slotId: string, auth: SessionAuth, opts?: OpenSessionOpts): Promise<Session>;
-    resolveEndpoints(slotId: string): Promise<ResolvedEndpoints>;
-    verifierDirectory(): Promise<CommitteeVerifier[]>;
-    sessions(): readonly Session[];
-    closeAll(): Promise<void>;
-}
-```
-
-Fields:
-
-- **` openSession `**: Discover the slot's nodes + choose a verifier from chain, mint the JWT via that verifier, and return a managed session (encrypt / decrypt / sign).
-- **` resolveEndpoints `**: Resolve the endpoints for a slot WITHOUT opening a session (which verifier would be chosen + the slot's keeper committee). Handy for inspection.
-- **` verifierDirectory `**: The discovered active verifier directory (cached).
-- **` sessions `**: Return currently open managed sessions.
-- **` closeAll `**: Close all managed sessions and clear their reconstructed key material.
-
-### TasraSlotClientConfig
-
-Chain discovery and authorization options for a managed JWT slot session.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotClient.ts#L40)
-
-```ts
-export interface TasraSlotClientConfig {
-    chain: TasraChainClient;
-    identity?: string;
-    rewriteUrl?: (url: string) => string;
-    onResolve?: (r: ResolvedEndpoints) => void;
-    skewMs?: number;
-}
-```
-
-Fields:
-
-- **` chain `**: Read client for the deployment (RPC + address book).
-- **` identity `**: This holder's DID (recipient_did / holder for the JWT).
-- **` rewriteUrl `**: Explicit routing from registered service URLs to reachable URLs. Omission uses registry URLs unchanged.
-- **` onResolve `**: Observe the per-session resolution (chosen verifier + discovered nodes).
-- **` skewMs `**: JWT refresh skew (ms), forwarded to the session.
-
 ### TasraWriteClient
 
 Account-bound operations for slot creation, lifecycle management, settlement funding and token transactions.
@@ -5637,7 +5542,7 @@ Fields:
 
 Verifier-reported runtime settings and token lifetime.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L174)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L181)
 
 ```ts
 export interface VerifierInfo {
@@ -5789,7 +5694,7 @@ Shared values and contract definitions.
 | `MAX_RESHARE_PARTIES` | Largest committee the network deals a key to (`KeyRegistry.MAX_N`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/reshareRoster.ts#L16) |
 | `mockEurcAbi` | MockEurc contract interface for test-token balances, transfers, approvals and minting. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/mockEurc.ts#L5) |
 | `NETWORKS` | Built-in network defaults; use a tasra-releases manifest for deployed contract addresses. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L39) |
-| `nodeApi` | Direct keeper HTTP reads for status, keys, public keys, heartbeats and metering. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L145) |
+| `nodeApi` | Direct keeper HTTP reads for status, keys, public keys, heartbeats and metering. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L152) |
 | `nodeRegistryAbi` | NodeRegistry contract interface for operator registration, role tags, stake and activity. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/nodeRegistry.ts#L5) |
 | `platformExecutorAbi` | PlatformExecutor contract interface for platform-authorized contract execution. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/platformExecutor.ts#L5) |
 | `prevrandaoSaltBeaconAbi` | PrevrandaoSaltBeacon contract interface for chain-randomness-derived committee seeds. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/prevrandaoSaltBeacon.ts#L5) |
@@ -5813,5 +5718,5 @@ Shared values and contract definitions.
 | `treasuryAbi` | Treasury contract interface for treasury balances, authorized withdrawals and refunds. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/treasury.ts#L5) |
 | `VAULT_TRANCHES` | The vesting tranches Deploy.s.sol creates, in the order it creates them. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L67) |
 | `VERIFIER_TAG` | The on-chain role tag verifier operators register under: `keccak256("verifier")`. The same tag the accountants use to build the settlement split, and the CLI to resolve a tagged operator set. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/discovery.ts#L28) |
-| `verifierApi` | Direct verifier HTTP reads for status and Prometheus metrics. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L189) |
+| `verifierApi` | Direct verifier HTTP reads for status and Prometheus metrics. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L196) |
 | `verifierSetRegistryAbi` | VerifierSetRegistry contract interface for verifier-set snapshots and membership roots. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/verifierSetRegistry.ts#L5) |

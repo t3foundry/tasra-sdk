@@ -1,27 +1,16 @@
-// The node key client — the two calls every session makes, and how they fail.
+// The node key client — `fetchMpk`, and how it fails.
 //
-// `fetchMpk` and `fetchAndAssembleKey` are on the critical path of every openSession, so what
-// they do with a FAILURE is most of their value. Two classifications carry real weight:
-//
-//   • A 200 with an EMPTY `group_public_key` is a known-but-unkeyed slot: the DKG has not
-//     finished. That is transient and must be marked retryable, unlike a 404 — a caller that
-//     treated it as a hard failure would give up on a slot that is seconds from being ready.
-//
-//   • When EVERY node rejects the JWT with 401/403 the error must be NON-retryable and say to
-//     re-claim. Retrying the identical token cannot succeed, and a generic "threshold not met"
-//     reads as transient and gets retry-looped — a denied user hammering the fleet forever.
-//     A MIXED failure (one denial, one network error) is retryable, because the non-auth half
-//     might clear.
-//
-// Either way the per-node reasons ride along on the error rather than being discarded, so a
-// caller can tell a DNS failure from a cold DKG.
+// What `fetchMpk` does with a FAILURE is most of its value. A 200 with an EMPTY
+// `group_public_key` is a known-but-unkeyed slot: the DKG has not finished. That is transient
+// and must be marked retryable, unlike a 404 — a caller that treated it as a hard failure would
+// give up on a slot that is seconds from being ready. The error carries what the node said, so a
+// caller can tell a cold DKG from an unknown slot.
 //
 // Run: tsx test/keys.node-client.ts — exits non-zero on any failure.
 
 import {bls12_381} from '@noble/curves/bls12-381'
-import {fetchAndAssembleKey, fetchMpk} from '../src/keys/node-client.ts'
-import {ThresholdNotMetError, TasraError, isRetryable} from '../src/errors.ts'
-import {scalarToLe} from '../src/crypto/kem.ts'
+import {fetchMpk} from '../src/keys/node-client.ts'
+import {TasraError, isRetryable} from '../src/errors.ts'
 
 let passed = 0
 const failures: string[] = []
@@ -62,9 +51,6 @@ interface Seen {
   body: string
 }
 const seen: Seen[] = []
-/** Per-node behaviour for the shard endpoint, keyed by the node's number. */
-type ShardMode = 'serve' | 401 | 403 | 500 | 'network' | 'non-error'
-const shardMode = new Map<number, ShardMode>()
 /** What /public answers with. */
 let publicMode: 'serve' | 'no-key' | 'no-epoch' | 404 = 'serve'
 
@@ -87,18 +73,6 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (publicMode === 'no-key') return json({group_public_key: '', epoch: 0})
     if (publicMode === 'no-epoch') return json({group_public_key: `0x${hex(mpkBytes)}`})
     return json({group_public_key: `0x${hex(mpkBytes)}`, epoch: 7})
-  }
-  if (u.includes('/v1/shards/key')) {
-    const n = Number(/node-(\d+)/.exec(u)?.[1] ?? -1)
-    const mode = shardMode.get(n) ?? 'serve'
-    if (mode === 'network') throw new Error(`connect ECONNREFUSED to node-${n}`)
-    // A rejection that is NOT an Error at all — a patched fetch or a bundler shim can do this.
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-    if (mode === 'non-error') return Promise.reject(`node-${n} hung up`)
-    if (mode !== 'serve') return fail(mode, `node-${n} says no`)
-    // A 1-of-1 slot: Lagrange over the single identifier {1} has λ = 1, so the assembled key
-    // is the shard itself.
-    return json({identifier: 1, shard: Buffer.from(scalarToLe(msk)).toString('base64'), epoch: 7})
   }
   return fail(404, `no route ${u}`)
 }) as typeof globalThis.fetch
@@ -145,89 +119,6 @@ try {
     publicMode = 'serve'
   }
 
-  // ─── fetchAndAssembleKey: the happy path and the wire shape ─────────────────
-  {
-    seen.length = 0
-    shardMode.clear()
-    const assembled = await fetchAndAssembleKey({urls: ['http://node-0'], jwt: 'the.jwt.token'}, SLOT_0X)
-    eq('the assembled key is the slot master secret', hex(assembled), hex(scalarToLe(msk)))
-    const call = seen[0]!
-    eq('the shard request is a POST', call.method, 'POST')
-    eq('…to /v1/shards/key', call.url, 'http://node-0/v1/shards/key')
-    eq('…bearing the JWT', call.headers.Authorization, 'Bearer the.jwt.token')
-    eq('…with the slot id in the body, 0x-prefixed', JSON.parse(call.body), {key_slot_id: SLOT_0X})
-
-    // A bare slot id is normalised here too — the body must carry the same form either way.
-    seen.length = 0
-    await fetchAndAssembleKey({urls: ['http://node-0'], jwt: 'j'}, SLOT_BARE)
-    eq('a bare slot id is normalised in the request body', JSON.parse(seen[0]!.body), {key_slot_id: SLOT_0X})
-    // A trailing slash is normalised.
-    seen.length = 0
-    await fetchAndAssembleKey({urls: ['http://node-0/'], jwt: 'j'}, SLOT_0X)
-    eq('a trailing slash on the node url is normalised', seen[0]!.url, 'http://node-0/v1/shards/key')
-  }
-  {
-    // Assembles from whichever k respond: every URL is asked CONCURRENTLY, and nodes that fail
-    // are simply not counted. With a 1-of-1 slot one responder is enough.
-    seen.length = 0
-    shardMode.set(1, 500)
-    shardMode.set(2, 'network')
-    const assembled = await fetchAndAssembleKey(
-      {urls: ['http://node-0', 'http://node-1', 'http://node-2'], jwt: 'j'},
-      SLOT_0X,
-    )
-    eq('a partial fleet still assembles', hex(assembled), hex(scalarToLe(msk)))
-    eq('every node was asked, not just the first', seen.filter(s => s.url.includes('/shards/key')).length, 3)
-    shardMode.clear()
-  }
-
-  // ─── the failure classification ─────────────────────────────────────────────
-  {
-    // ⚠ EVERY node denying the JWT is NOT retryable: the same token cannot start working, and a
-    // transient-looking error gets retry-looped by a caller — a denied user hammering the fleet.
-    shardMode.set(0, 401)
-    shardMode.set(1, 403)
-    const denied = await thrown(() => fetchAndAssembleKey({urls: ['http://node-0', 'http://node-1'], jwt: 'j'}, SLOT_0X))
-    ok('an all-denied fleet throws ThresholdNotMetError', denied instanceof ThresholdNotMetError)
-    ok('…marked NOT retryable', !isRetryable(denied))
-    ok('…telling the caller to re-claim', /every node denied the JWT \(re-claim; retrying the same token will fail\)/.test(String(denied)))
-    eq('…reporting 0 of 1 needed', [(denied as ThresholdNotMetError).got, (denied as ThresholdNotMetError).need], [0, 1])
-    // The per-node reasons ride along rather than being discarded.
-    eq('…carrying one reason per node', (denied as ThresholdNotMetError).reasons.length, 2)
-    ok('…each naming its status', (denied as ThresholdNotMetError).reasons.some(r => r.includes('401')) && (denied as ThresholdNotMetError).reasons.some(r => r.includes('403')))
-
-    // ⚠ A MIXED failure IS retryable — the non-auth half might clear on its own, so refusing to
-    // retry would strand a caller whose fleet is merely half down.
-    shardMode.set(1, 'network')
-    const mixed = await thrown(() => fetchAndAssembleKey({urls: ['http://node-0', 'http://node-1'], jwt: 'j'}, SLOT_0X))
-    ok('a mixed auth/network failure is retryable', isRetryable(mixed))
-    ok('…and does NOT tell the caller to re-claim', !/re-claim/.test(String(mixed)))
-    ok('…naming the node count', /no shards collected from 2 node\(s\)/.test(String(mixed)))
-
-    // All non-auth is transient too.
-    shardMode.set(0, 500)
-    shardMode.set(1, 'network')
-    const transient = await thrown(() => fetchAndAssembleKey({urls: ['http://node-0', 'http://node-1'], jwt: 'j'}, SLOT_0X))
-    ok('an all-transient failure is retryable', isRetryable(transient))
-    ok('…and carries both reasons', (transient as ThresholdNotMetError).reasons.length === 2)
-    ok('…including the network one', (transient as ThresholdNotMetError).reasons.some(r => r.includes('ECONNREFUSED')))
-
-    // A rejection that is not an Error at all must still produce a readable reason rather than
-    // "undefined" — the reasons are the only diagnosis the caller gets.
-    shardMode.clear()
-    shardMode.set(0, 'non-error')
-    const odd = await thrown(() => fetchAndAssembleKey({urls: ['http://node-0'], jwt: 'j'}, SLOT_0X))
-    ok('a non-Error rejection still yields a readable reason', /node-0 hung up/.test(String(odd)))
-    shardMode.clear()
-
-    // No URLs at all: nothing to ask, so `need` is 0 rather than 1 — claiming one was needed
-    // would misreport a caller's own configuration mistake as a fleet failure.
-    const none = await thrown(() => fetchAndAssembleKey({urls: [], jwt: 'j'}, SLOT_0X))
-    ok('an empty node list throws ThresholdNotMetError', none instanceof ThresholdNotMetError)
-    eq('…with need 0, not 1', (none as ThresholdNotMetError).need, 0)
-    eq('…and no reasons', (none as ThresholdNotMetError).reasons.length, 0)
-    ok('…naming zero nodes', /no shards collected from 0 node\(s\)/.test(String(none)))
-  }
 } finally {
   globalThis.fetch = realFetch
 }

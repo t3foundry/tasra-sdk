@@ -19,8 +19,8 @@ Clients, adapters and error classes.
 - [RegoEnvelopeError](#regoenvelopeerror)
 - [RevocationStatusError](#revocationstatuserror)
 - [RevocationStatusPreflightError](#revocationstatuspreflighterror)
+- [RouteRetiredError](#routeretirederror)
 - [SlotBalanceError](#slotbalanceerror)
-- [SlotRotatedError](#slotrotatederror)
 - [StaleGrantError](#stalegranterror)
 - [StatusRefreshError](#statusrefresherror)
 - [TasraError](#tasraerror)
@@ -176,7 +176,7 @@ declare class DcqlMalformedError {
 The request never got an HTTP answer - DNS failure, connection refused,
 timeout, CORS. Retryable: the service may simply not be up yet.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L307)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L369)
 
 Import: `import {NodeUnreachableError} from '@t3foundry/tasra-sdk'`
 
@@ -242,7 +242,7 @@ outcome. Never resend this grant, and never treat this error alone as proof that
 The remedy is a new presentation and a new grant.
 Not an [AuthDeniedError](#authdeniederror), and [isAuthDenied](#isauthdenied) returns false for it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L126)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L188)
 
 Import: `import {RevocationStatusError} from '@t3foundry/tasra-sdk'`
 
@@ -297,7 +297,7 @@ Unlike [RevocationStatusError](#revocationstatuserror) (a keeper's reply after a
 retryable with this grant: present again for a fresh grant. `allowMissingStatusAttestations` (migration window only) waives `revocation_status_missing`
 and nothing else.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L157)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L219)
 
 Import: `import {RevocationStatusPreflightError} from '@t3foundry/tasra-sdk'`
 
@@ -316,6 +316,58 @@ declare class RevocationStatusPreflightError {
 - ` readonly sent: false; ` — Always false: no keeper received the grant.
 
 - ` readonly presentAgain: true; ` — Always true: a fresh grant needs a new presentation.
+
+- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
+
+- ` name: string; `
+
+- ` message: string; `
+
+- ` stack?: string; `
+
+- ` cause?: unknown; `
+
+### RouteRetiredError
+
+A legacy route answered that it is retired, or is not routed, on this network. Raised today by
+`nodeApi.metering` (`GET /v1/metering/:id`) when the keeper does not keep the operator-only
+`metering_bearer_route` (an empty-bodied 404).
+
+The SDK raises this only from the service's own answer; it never refuses a call in advance,
+because a keeper may still serve the route. Not retryable, and not an
+[AuthDeniedError](#authdeniederror): a new credential cannot bring the route back, so
+[isAuthDenied](#isauthdenied) returns false for it. Move to `replacement`.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L113)
+
+Import: `import {RouteRetiredError} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare class RouteRetiredError {
+    constructor(args: {
+        route: string;
+        replacement: string;
+        status: number;
+        url: string;
+        body?: string;
+        message?: string;
+    });
+}
+```
+
+- ` readonly code: "route-retired"; ` — Stable code of this refusal.
+
+- ` readonly route: string; ` — The retired route, as `METHOD /path` (for example `GET /v1/metering/:id`).
+
+- ` readonly replacement: string; ` — The supported replacement to use instead.
+
+- ` readonly status: number; ` — HTTP status code returned by the service.
+
+- ` readonly url: string; ` — Service URL that failed.
+
+- ` readonly body: string; ` — Response body retained as diagnostic information.
+
+- ` readonly retryAfterMs?: number; ` — Service-requested wait from `Retry-After`, in ms, when one was sent.
 
 - ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
 
@@ -359,41 +411,6 @@ declare class SlotBalanceError {
 - ` readonly body: string; ` — Response body retained as diagnostic information.
 
 - ` readonly retryAfterMs?: number; ` — Service-requested wait from `Retry-After`, in ms, when one was sent.
-
-- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
-
-- ` name: string; `
-
-- ` message: string; `
-
-- ` stack?: string; `
-
-- ` cause?: unknown; `
-
-### SlotRotatedError
-
-The slot was re-keyed (rotated) since the key in hand was assembled, so that
-key cannot read anything encrypted after the rotation. Retryable: re-assemble
-at the new epoch and try again - the managed [Session](#session) does this for you.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L355)
-
-Import: `import {SlotRotatedError} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare class SlotRotatedError {
-    constructor(args: {
-        expected: number;
-        actual: number;
-        slotId?: string;
-        message?: string;
-    });
-}
-```
-
-- ` readonly expected: number; ` — The epoch the caller's key/envelope belongs to.
-
-- ` readonly actual: number; ` — The slot's current on-chain/served epoch.
 
 - ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
 
@@ -450,7 +467,7 @@ retries a refresh automatically, and a new attempt always uses a new, journaled 
 `status_refresh_refused` means a credential status reference is revoked or no longer
 acceptable: present again (a new grant), never refresh this one.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L264)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L326)
 
 Import: `import {StatusRefreshError} from '@t3foundry/tasra-sdk'`
 
@@ -572,7 +589,7 @@ signing set.
 this actionable: previously those were collected and then discarded, so a DNS
 failure and a cold DKG produced the same opaque message.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L326)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L388)
 
 Import: `import {ThresholdNotMetError} from '@t3foundry/tasra-sdk'`
 
@@ -641,7 +658,7 @@ declare class VerifierAgentSessionError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 102 functions</summary>
+<summary>Browse 91 functions</summary>
 
 - [accessTokenHash](#accesstokenhash)
 - [addressFromEoaPubkey](#addressfromeoapubkey)
@@ -661,22 +678,17 @@ Operations you can import and call.
 - [createHolderProof](#createholderproof)
 - [createOauthSession](#createoauthsession)
 - [createOid4vpSession](#createoid4vpsession)
-- [createRenewal](#createrenewal)
-- [createTasraClient](#createtasraclient)
 - [credentialsCommitment](#credentialscommitment)
 - [decodeJwtClaims](#decodejwtclaims)
-- [decryptCustody](#decryptcustody)
 - [decryptionBinding](#decryptionbinding)
 - [decryptWithCommitteePartials](#decryptwithcommitteepartials)
 - [decryptWithMasterKey](#decryptwithmasterkey)
-- [decryptWithShardDelivery](#decryptwithsharddelivery)
 - [ed25519DidKey](#ed25519didkey)
 - [encryptEnvelope](#encryptenvelope)
 - [ethSignatureV](#ethsignaturev)
 - [evaluateDcql](#evaluatedcql)
 - [evaluateEnvelope](#evaluateenvelope)
 - [evaluateIdentityScoped](#evaluateidentityscoped)
-- [fetchAndAssembleKey](#fetchandassemblekey)
 - [fetchHolderNonce](#fetchholdernonce)
 - [fetchMpk](#fetchmpk)
 - [fromBytes](#frombytes)
@@ -705,6 +717,7 @@ Operations you can import and call.
 - [isRetryable](#isretryable)
 - [isRevocationStatusPreflightRefusal](#isrevocationstatuspreflightrefusal)
 - [isRevocationStatusRefusal](#isrevocationstatusrefusal)
+- [isRouteRetired](#isrouteretired)
 - [isSlotBalanceRefusal](#isslotbalancerefusal)
 - [isStatusRefreshError](#isstatusrefresherror)
 - [issueAdminCredential](#issueadmincredential)
@@ -722,18 +735,13 @@ Operations you can import and call.
 - [pollOid4vpSession](#polloid4vpsession)
 - [recipientPayloadDigest](#recipientpayloaddigest)
 - [redeemCredential](#redeemcredential)
-- [redeemRenewalToken](#redeemrenewaltoken)
 - [requestIbeExtractionPartials](#requestibeextractionpartials)
 - [retryDelayMs](#retrydelayms)
 - [retryIdempotent](#retryidempotent)
-- [revokeRenewal](#revokerenewal)
 - [revokeSlotUser](#revokeslotuser)
 - [scopeCovers](#scopecovers)
 - [selectDcql](#selectdcql)
-- [signCustody](#signcustody)
-- [signEoaDigest](#signeoadigest)
 - [signUserRequest](#signuserrequest)
-- [signWithShardDelivery](#signwithsharddelivery)
 - [submitOauthResponse](#submitoauthresponse)
 - [toBytes](#tobytes)
 - [unpackEnvelope](#unpackenvelope)
@@ -742,8 +750,6 @@ Operations you can import and call.
 - [validateRecipientRule](#validaterecipientrule)
 - [verifyDecryptShare](#verifydecryptshare)
 - [verifyFrostSignature](#verifyfrostsignature)
-- [verifyPresentation](#verifypresentation)
-- [verifyVpJwt](#verifyvpjwt)
 - [waitForSession](#waitforsession)
 
 </details>
@@ -774,7 +780,7 @@ compressed) or a 65-byte uncompressed key. Pure `@noble` (no ethers/web3): the
 key is decompressed, keccak-256'd over X||Y, and the low 20 bytes are checksummed.
 This is what an ethers `Signer.getAddress()` returns for a Tasra EOA slot.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L111)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L51)
 
 Import: `import {addressFromEoaPubkey} from '@t3foundry/tasra-sdk'`
 
@@ -1144,59 +1150,6 @@ declare function createOid4vpSession(verifierAgentUrl: string, params: CreateSes
 
 Returns: ` Promise<CreateSessionResult> `.
 
-### createRenewal
-
-Create a long-lived renewal from a presentation. On the prod (signed) path,
-pass `credentials` (compact JWS JWT-VCs) - they're signature-verified and
-replace the presentation's credentials. `slot_ids` (if given) are rotated via
-a webhook when the renewal is revoked.
-POST {verifier}/v1/renewals
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L58)
-
-Import: `import {createRenewal} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function createRenewal(verifierUrl: string, body: {
-    dcql_rule: string;
-    presentation: unknown;
-    credentials?: string[];
-    slot_ids?: string[];
-}, retry?: RetryPolicy | false): Promise<RenewalGrant>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
-| ` body ` | ` { dcql_rule: string; presentation: unknown; credentials?: string[]; slot_ids?: string[]; } ` | - Policy, presentation and optional signed credentials or revocation-bound slots. |
-| ` retry? ` | ` RetryPolicy \| false ` | Waits on an SP-11 capacity refusal (HTTP 429, nothing stored); `false` fails at once. Other failures are never retried. |
-
-Returns: ` Promise<RenewalGrant> `.
-
-### createTasraClient
-
-Create a client for JWT-authorized slot sessions. Configure endpoints from a network manifest downloaded from the tasra-releases repository.
-
-Sessions assemble the master key lazily on first decryption and clear it on close. Only renewal-token authorization renews automatically; other modes require a new session after expiry.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L190)
-
-Import: `import {createTasraClient} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function createTasraClient(config: TasraClientConfig): TasraClient;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` config ` | ` TasraClientConfig ` | - Keeper URLs and the verifier or holder identity required by the selected authorization mode. |
-
-Returns: ` TasraClient `.
-
-Return details: A client that opens and tracks managed slot sessions.
-
-Throws: If no keeper URL is supplied.
-
 ### credentialsCommitment
 
 `base64url(sha256(credentials joined by "\n"))`.
@@ -1224,7 +1177,7 @@ Returns: ` string `.
 
 Decode JWT claims WITHOUT verifying the signature (for expiry/UX only).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L278)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L154)
 
 Import: `import {decodeJwtClaims} from '@t3foundry/tasra-sdk'`
 
@@ -1237,24 +1190,6 @@ declare function decodeJwtClaims(jwt: string): JwtClaims | null;
 | ` jwt ` | ` string ` | - Compact JWT to decode without signature verification. |
 
 Returns: ` JwtClaims | null `.
-
-### decryptCustody
-
-Server-side custody decryption is retired.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L59)
-
-Import: `import {decryptCustody} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function decryptCustody(opts: DecryptCustodyOpts): Promise<Uint8Array>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` opts ` | ` DecryptCustodyOpts ` | - Historical request options, refused before any HTTP request. |
-
-Returns: ` Promise<Uint8Array> `.
 
 ### decryptionBinding
 
@@ -1328,24 +1263,6 @@ declare function decryptWithMasterKey(mskBytes: Uint8Array, ct: Ciphertext, iden
 
 Returns: ` Uint8Array `.
 
-### decryptWithShardDelivery
-
-Unsealed JWT share delivery is retired.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L67)
-
-Import: `import {decryptWithShardDelivery} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function decryptWithShardDelivery(opts: ShardDecryptOpts): Promise<Uint8Array>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` opts ` | ` ShardDecryptOpts ` | - Historical request options, refused before any HTTP request. |
-
-Returns: ` Promise<Uint8Array> `.
-
 ### ed25519DidKey
 
 A did:key identifier for an Ed25519 public key (multicodec 0xed01, base58btc). Useful
@@ -1408,7 +1325,7 @@ const wire = buildTasraText(toBytes(env)) // hand to ANY transport
 Map the raw recovery id (0/1) to an Ethereum `v`: legacy 27/28, or EIP-155
  (`35 + 2*chainId + yParity`) when a chainId is given.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L28)
 
 Import: `import {ethSignatureV} from '@t3foundry/tasra-sdk'`
 
@@ -1500,29 +1417,6 @@ declare function evaluateIdentityScoped(rule: string, credentials: readonly Cred
 
 Returns: ` boolean `.
 
-### fetchAndAssembleKey
-
-Fetch key shards concurrently and interpolate the slot's master secret key in this process. The caller must obtain a sufficient threshold from one epoch and clear the returned key after use.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/keys/node-client.ts#L57)
-
-Import: `import {fetchAndAssembleKey} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function fetchAndAssembleKey(cfg: NodeConfig, slotHex: string): Promise<Uint8Array>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` cfg ` | ` NodeConfig ` | - Keeper URLs and a JWT authorizing shard release. |
-| ` slotHex ` | ` string ` | - 32-byte slot identifier, with or without the 0x prefix. |
-
-Returns: ` Promise<Uint8Array> `.
-
-Return details: The reconstructed master secret key as a 32-byte little-endian scalar.
-
-Throws: If no shards are returned or interpolation fails.
-
 ### fetchHolderNonce
 
 Mint a single-use challenge nonce, optionally bound to a slot id + action (F4).
@@ -1551,7 +1445,7 @@ Returns: ` Promise<HolderNonce> `.
 
 Fetch a slot's group public key and epoch from a keeper. Reject a reply without a ready key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/keys/node-client.ts#L25)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/keys/node-client.ts#L19)
 
 Import: `import {fetchMpk} from '@t3foundry/tasra-sdk'`
 
@@ -1976,9 +1870,10 @@ Returns: ` void `.
 
 True when `e` is an auth rejection - i.e. retrying is pointless, re-claim
 instead. Keyed on the HTTP status rather than the class, so it also catches
-subclasses that carry their own name (e.g. `CommitteeAuthorizeError`).
+subclasses that carry their own name (e.g. `CommitteeAuthorizeError`). False for a
+[RevocationStatusError](#revocationstatuserror) and a [RouteRetiredError](#routeretirederror): re-claiming fixes neither.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L406)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L452)
 
 Import: `import {isAuthDenied} from '@t3foundry/tasra-sdk'`
 
@@ -2014,7 +1909,7 @@ Returns: ` boolean `.
 
 True when the token is expired or within `skewMs` of expiring.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L304)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L180)
 
 Import: `import {isJwtExpiringSoon} from '@t3foundry/tasra-sdk'`
 
@@ -2079,7 +1974,7 @@ Returns: ` boolean `.
 True when a typed failure may be transient. Errors outside the TasraError
 hierarchy return false. This hint does not make a write safe to repeat.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L416)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L463)
 
 Import: `import {isRetryable} from '@t3foundry/tasra-sdk'`
 
@@ -2098,7 +1993,7 @@ Returns: ` boolean `.
 True when a grant was refused locally for missing, stale or invalid revocation-status
 attestations before anything was sent.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L176)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L238)
 
 Import: `import {isRevocationStatusPreflightRefusal} from '@t3foundry/tasra-sdk'`
 
@@ -2117,7 +2012,7 @@ Returns: ` e is RevocationStatusPreflightError `.
 True when a keeper refused a grant only for stale or missing revocation-status attestations:
 present the credential again for a fresh grant and repeat the call.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L199)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L261)
 
 Import: `import {isRevocationStatusRefusal} from '@t3foundry/tasra-sdk'`
 
@@ -2131,12 +2026,30 @@ declare function isRevocationStatusRefusal(e: unknown): e is RevocationStatusErr
 
 Returns: ` e is RevocationStatusError `.
 
+### isRouteRetired
+
+True when a service answered that a legacy route is retired on its network.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L134)
+
+Import: `import {isRouteRetired} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function isRouteRetired(e: unknown): e is RouteRetiredError;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` e ` | ` unknown ` | - Caught value to classify. |
+
+Returns: ` e is RouteRetiredError `.
+
 ### isSlotBalanceRefusal
 
 True when a keeper refused an operation because the slot's balance does not cover its metered
 work (HTTP 402): ask the slot's owner to fund it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L109)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L171)
 
 Import: `import {isSlotBalanceRefusal} from '@t3foundry/tasra-sdk'`
 
@@ -2154,7 +2067,7 @@ Returns: ` e is SlotBalanceError `.
 
 True for a [StatusRefreshError](#statusrefresherror).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L299)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L361)
 
 Import: `import {isStatusRefreshError} from '@t3foundry/tasra-sdk'`
 
@@ -2175,7 +2088,7 @@ Requires the verifier's admin secret. Pair with redeemCredential() to get a
 JWT whose `sub` is the recipient DID you pass there.
 POST {verifier}/v1/admin/credentials/issue  (header: X-Admin-Secret)
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L149)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L73)
 
 Import: `import {issueAdminCredential} from '@t3foundry/tasra-sdk'`
 
@@ -2265,7 +2178,7 @@ Returns: ` Promise<string> `.
 
 Expiry as epoch-ms, or null if absent/unparseable.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L293)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L169)
 
 Import: `import {jwtExpMs} from '@t3foundry/tasra-sdk'`
 
@@ -2471,7 +2384,7 @@ Returns: ` Uint8Array `.
 Redeem an admin-issued, single-use credential/invite token for a JWT.
 POST {verifier}/v1/credentials/redeem  {redemption_token, recipient_did}
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L117)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L41)
 
 Import: `import {redeemCredential} from '@t3foundry/tasra-sdk'`
 
@@ -2484,26 +2397,6 @@ declare function redeemCredential(verifierUrl: string, redemptionToken: string, 
 | ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
 | ` redemptionToken ` | ` string ` | - Single-use credential redemption token. |
 | ` recipientDid ` | ` string ` | - DID of the recipient redeeming the token. |
-
-Returns: ` Promise<IssuedToken> `.
-
-### redeemRenewalToken
-
-Redeem a long-lived renewal token for a fresh JWT.
-POST {verifier}/v1/renewals/redeem  {renewal_token}
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L99)
-
-Import: `import {redeemRenewalToken} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function redeemRenewalToken(verifierUrl: string, renewalToken: string): Promise<IssuedToken>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
-| ` renewalToken ` | ` string ` | - Long-lived renewal token to redeem. |
 
 Returns: ` Promise<IssuedToken> `.
 
@@ -2599,26 +2492,6 @@ declare function retryIdempotent<T>(work: (attempt: number) => Promise<T>, optio
 
 Returns: ` Promise<T> `.
 
-### revokeRenewal
-
-Revoke a renewal token - future redeems are denied, and any bound slots get a
-rotation webhook. POST {verifier}/v1/renewals/revoke  {renewal_token}
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L81)
-
-Import: `import {revokeRenewal} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function revokeRenewal(verifierUrl: string, renewalToken: string): Promise<void>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
-| ` renewalToken ` | ` string ` | - Renewal token to revoke. |
-
-Returns: ` Promise<void> `.
-
 ### revokeSlotUser
 
 Submit an administrative request to revoke a holder DID's slot access.
@@ -2626,7 +2499,7 @@ Rotation is requested by default. A successful HTTP response confirms request
 acceptance only; callers must confirm the new slot key and epoch before relying
 on completed rotation. Resolve application handles to DIDs before calling.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L179)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L103)
 
 Import: `import {revokeSlotUser} from '@t3foundry/tasra-sdk'`
 
@@ -2697,50 +2570,12 @@ declare function selectDcql(rule: string, credentials: readonly CredentialView[]
 
 Returns: ` Selection `.
 
-### signCustody
-
-Sign a message via the custody path: the node runs the whole FROST ceremony
- and returns the final group signature (one HTTP round-trip).
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L97)
-
-Import: `import {signCustody} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function signCustody(opts: SignCustodyOpts): Promise<FrostSignResult>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` opts ` | ` SignCustodyOpts ` | - Keeper endpoint, JWT, message and optional participant or owner-approval settings. |
-
-Returns: ` Promise<FrostSignResult> `.
-
-### signEoaDigest
-
-Threshold-sign a 32-byte digest with a tecdsa slot's key. Returns the raw
-Ethereum signature components; assemble into a transaction with ethSignatureV().
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L50)
-
-Import: `import {signEoaDigest} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function signEoaDigest(opts: EoaSignOpts): Promise<EoaSignature>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` opts ` | ` EoaSignOpts ` | - Keeper endpoint, JWT, slot and 32-byte ECDSA digest. |
-
-Returns: ` Promise<EoaSignature> `.
-
 ### signUserRequest
 
 Sign the user-gated payload with the slot owner's 32-byte Ed25519 secret key.
- The result goes in SignCustodyOpts.userSignature (also pass the same requestId).
+ Pass the result as the operation's `userSignature` together with the same requestId.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L163)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L74)
 
 Import: `import {signUserRequest} from '@t3foundry/tasra-sdk'`
 
@@ -2756,26 +2591,6 @@ declare function signUserRequest(secretKey: Uint8Array, slotId: string, message:
 | ` requestId ` | ` string ` | - Request identifier to bind into the owner approval. |
 
 Returns: ` Uint8Array `.
-
-### signWithShardDelivery
-
-Sign via the shard-delivery path: the CLIENT fans out to k nodes (Round 1
-commit, Round 2 partial) and aggregates the shares locally into the group
-signature. The node URLs must be exactly the k committee members.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L254)
-
-Import: `import {signWithShardDelivery} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function signWithShardDelivery(opts: ShardSignOpts): Promise<FrostSignature>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` opts ` | ` ShardSignOpts ` | - Selected keepers, JWT, message and local signature verification settings. |
-
-Returns: ` Promise<FrostSignature> `.
 
 ### submitOauthResponse
 
@@ -2884,7 +2699,7 @@ The canonical payload the node verifies for a user-gated sign:
  domain || u64_LE(len slot) || slot || u64_LE(32) || SHA256(message) ||
  u64_LE(len requestId) || requestId.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L136)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L47)
 
 Import: `import {userSignaturePayload} from '@t3foundry/tasra-sdk'`
 
@@ -2979,61 +2794,6 @@ declare function verifyFrostSignature(groupPublicKey: Uint8Array, message: Uint8
 
 Returns: ` boolean `.
 
-### verifyPresentation
-
-Present credentials directly for a JWT. The `body` shape is defined by the
-verifier (a DCQL rule + a presentation/credentials); we pass it through
-untouched so this stays agnostic to the credential format.
-POST {verifier}/v1/verify
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L210)
-
-Import: `import {verifyPresentation} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function verifyPresentation(verifierUrl: string, body: {
-    dcql_rule: string;
-    presentation: unknown;
-}): Promise<IssuedToken>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
-| ` body ` | ` { dcql_rule: string; presentation: unknown; } ` | - Policy and credential presentation for verifier evaluation. |
-
-Returns: ` Promise<IssuedToken> `.
-
-### verifyVpJwt
-
-The PRODUCTION credential path: present signed JWT-VCs + holder proof for a
-DCQL-gated JWT. The verifier checks each credential's signature against its
-configured trust anchor (by `iss`), that each `sub` equals `holder`, that
-`holder_proof` proves live control of the holder DID authentication key, then
-evaluates the rule. `credentials` are compact JWS strings (e.g. from
-`tasra-cli vc issue`).
-POST {verifier}/v1/verify-vp-jwt
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L234)
-
-Import: `import {verifyVpJwt} from '@t3foundry/tasra-sdk'`
-
-```ts
-declare function verifyVpJwt(verifierUrl: string, body: {
-    dcql_rule: string;
-    holder: string;
-    credentials: string[];
-    holder_proof: string;
-}): Promise<IssuedToken>;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` verifierUrl ` | ` string ` | - Verifier HTTP base URL. |
-| ` body ` | ` { dcql_rule: string; holder: string; credentials: string[]; holder_proof: string; } ` | - Policy, holder DID, signed credentials and proof of holder-key possession. |
-
-Returns: ` Promise<IssuedToken> `.
-
 ### waitForSession
 
 Poll until the session reaches a terminal state (done or failed) - bounded by
@@ -3073,7 +2833,7 @@ Returns: ` Promise<SessionStatusResult> `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 81 types</summary>
+<summary>Browse 67 types</summary>
 
 - [BlsPeer](#blspeer)
 - [BuildHolderProofOpts](#buildholderproofopts)
@@ -3090,7 +2850,6 @@ Options, data structures and return types.
 - [DcqlMeta](#dcqlmeta)
 - [DcqlQuery](#dcqlquery)
 - [DcqlSelection](#dcqlselection)
-- [DecryptCustodyOpts](#decryptcustodyopts)
 - [DecryptionBindingWire](#decryptionbindingwire)
 - [DecryptShare](#decryptshare)
 - [DpopKey](#dpopkey)
@@ -3099,7 +2858,6 @@ Options, data structures and return types.
 - [EnvelopeLint](#envelopelint)
 - [EnvelopeVerdict](#envelopeverdict)
 - [EoaSignature](#eoasignature)
-- [EoaSignOpts](#eoasignopts)
 - [Faucet](#faucet)
 - [FaucetGrant](#faucetgrant)
 - [FrostCommitment](#frostcommitment)
@@ -3109,7 +2867,6 @@ Options, data structures and return types.
 - [GroupEnvelope](#groupenvelope)
 - [HeldCredential](#heldcredential)
 - [HolderNonce](#holdernonce)
-- [HolderProofAuth](#holderproofauth)
 - [HolderSigner](#holdersigner)
 - [IbeBlobHeader](#ibeblobheader)
 - [IbeCiphertext](#ibeciphertext)
@@ -3125,14 +2882,12 @@ Options, data structures and return types.
 - [OauthPresentation](#oauthpresentation)
 - [OauthTokens](#oauthtokens)
 - [OauthTokenSpec](#oauthtokenspec)
-- [OpenSessionOpts](#opensessionopts)
 - [PollSessionOpts](#pollsessionopts)
 - [PresentationDelegation](#presentationdelegation)
 - [PresentationOperation](#presentationoperation)
 - [RecipientWire](#recipientwire)
 - [RedemptionGrant](#redemptiongrant)
 - [RegoEngine](#regoengine)
-- [RenewalGrant](#renewalgrant)
 - [RetryDecision](#retrydecision)
 - [RetryPolicy](#retrypolicy)
 - [RevocationStatusPreflightCode](#revocationstatuspreflightcode)
@@ -3142,28 +2897,19 @@ Options, data structures and return types.
 - [SealedRefusal](#sealedrefusal)
 - [SealedRequestOpts](#sealedrequestopts)
 - [SealedShareWire](#sealedsharewire)
-- [Session](#session)
-- [SessionAuth](#sessionauth)
 - [SessionStatusResult](#sessionstatusresult)
-- [ShardDecryptOpts](#sharddecryptopts)
-- [ShardSignOpts](#shardsignopts)
-- [SignCustodyOpts](#signcustodyopts)
-- [SignOpts](#signopts)
 - [StatusRefreshCode](#statusrefreshcode)
 - [StatusRefreshFailure](#statusrefreshfailure)
-- [TasraClient](#tasraclient)
-- [TasraClientConfig](#tasraclientconfig)
 - [UnpackedEnvelope](#unpackedenvelope)
 - [VerifierAgentSessionErrorKind](#verifieragentsessionerrorkind)
-- [VpJwtAuth](#vpjwtauth)
 
 </details>
 
 ### BlsPeer
 
-Legacy input retained for explicit runtime refusal.
+A BLS threshold participant: its identifier and the keeper's network peer.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L5)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L2)
 
 ```ts
 export interface BlsPeer {
@@ -3482,42 +3228,6 @@ Fields:
 - **` credentials `**: The minimal set of credentials that satisfy the rule (empty when unsatisfied).
 - **` unsatisfied `**: Credential query ids that no presented credential satisfies.
 
-### DecryptCustodyOpts
-
-Legacy input retained for explicit runtime refusal.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L13)
-
-```ts
-export interface DecryptCustodyOpts {
-    nodeUrl: string;
-    jwt: string;
-    slotId: string;
-    ciphertext: Ciphertext;
-    identity: Uint8Array;
-    decryptingSet: number[];
-    blsPeers: BlsPeer[];
-    userSignature?: Uint8Array;
-    ciphertextEpoch?: number;
-    targetKeykeeper?: string;
-    requestId?: string;
-}
-```
-
-Fields:
-
-- **` nodeUrl `**: Keeper HTTP base URL.
-- **` jwt `**: Compact bearer JWT authorizing the request.
-- **` slotId `**: 32-byte slot identifier.
-- **` ciphertext `**: Ciphertext to decrypt.
-- **` identity `**: AEAD additional-authenticated-data (the identity the envelope was bound to).
-- **` decryptingSet `**: BLS identifiers (k..n, distinct) to run the ceremony with.
-- **` blsPeers `**: The libp2p peers for those identifiers.
-- **` userSignature `**: 64-byte Ed25519 user signature, required iff the slot has an owner pubkey.
-- **` ciphertextEpoch `**: Pin the ciphertext epoch; a rotated slot returns 410.
-- **` targetKeykeeper `**: Optional 20-byte operator address to pin the intended keeper.
-- **` requestId `**: Request identifier used to correlate or resume the operation.
-
 ### DecryptionBindingWire
 
 Public decryption context included in the signed authorization session.
@@ -3676,7 +3386,7 @@ Fields:
 
 Threshold ECDSA signature components, recovery identifier and signing public key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L33)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L10)
 
 ```ts
 export interface EoaSignature {
@@ -3693,30 +3403,6 @@ Fields:
 - **` r `**: 32-byte big-endian r.
 - **` s `**: 32-byte big-endian s (low-s normalized per EIP-2).
 - **` yParity `**: Raw recovery id, 0 or 1. Use ethSignatureV() to get the EVM `v`.
-
-### EoaSignOpts
-
-Keeper endpoint, JWT, slot and 32-byte digest for threshold ECDSA signing.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/ecdsa.ts#L19)
-
-```ts
-export interface EoaSignOpts {
-    nodeUrl: string;
-    jwt: string;
-    slotId: string;
-    digest: Uint8Array;
-    targetKeykeeper?: string;
-}
-```
-
-Fields:
-
-- **` nodeUrl `**: Keeper HTTP base URL.
-- **` jwt `**: Compact bearer JWT authorizing the request.
-- **` slotId `**: 0x-prefixed (or bare) bytes32 slot id (must be a tecdsa-mode slot).
-- **` digest `**: The 32-byte prehash to sign (e.g. the EIP-1559 signing hash).
-- **` targetKeykeeper `**: 20-byte operator address to pin (anti-Sybil).
 
 ### Faucet
 
@@ -3818,7 +3504,7 @@ Fields:
 
 FROST group signature with slot, key epoch, message digest and optional keeper receipt.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L76)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L19)
 
 ```ts
 export interface FrostSignResult {
@@ -3906,32 +3592,6 @@ Fields:
 - **` dcqlRule `**: The slot's DCQL rule (present only for public-disclosure slots).
 - **` dcqlSalt `**: The salt used in the rule's on-chain commitment (present with dcqlRule).
 - **` ruleVersion `**: Rule version counter (present with dcqlRule).
-
-### HolderProofAuth
-
-Holder proof-of-possession options (F1/F4). The SDK fetches a `/v1/nonce` and
-signs a holder proof with `signer` (the holder DID's authentication key), bound
-to `audience` (the verifier's token `iss`) and the presented credentials.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L37)
-
-```ts
-export interface HolderProofAuth {
-    signer: HolderSigner;
-    audience: string;
-    slotId?: string;
-    action?: string;
-    ttlSecs?: number;
-}
-```
-
-Fields:
-
-- **` signer `**: Holder DID authentication key or signing callback.
-- **` audience `**: The verifier's expected audience (its token `iss`).
-- **` slotId `**: Optionally scope the proof to a slot / action (must match the slot being opened).
-- **` action `**: Optional action bound into the nonce and holder proof.
-- **` ttlSecs `**: Holder-proof lifetime in seconds.
 
 ### HolderSigner
 
@@ -4166,7 +3826,7 @@ export type IbeVerifyingShares = ReadonlyMap<number, Uint8Array>;
 
 Verifier-issued bearer JWT with its holder identifier and expiry in Unix seconds.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L13)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L10)
 
 ```ts
 export interface IssuedToken {
@@ -4186,7 +3846,7 @@ Fields:
 
 Decoded JWT claims for local inspection. Their presence does not establish signature validity.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L252)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L128)
 
 ```ts
 export interface JwtClaims {
@@ -4303,24 +3963,6 @@ Fields:
 - **` max_age_secs `**: Maximum token age in seconds (1..=86400).
 - **` ci_claims `**: Top-level claim names also exposed lower-cased under `claims_ci`.
 
-### OpenSessionOpts
-
-Associated data and token refresh skew for a managed slot session.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L104)
-
-```ts
-export interface OpenSessionOpts {
-    identity?: Uint8Array;
-    skewMs?: number;
-}
-```
-
-Fields:
-
-- **` identity `**: AAD for envelopes this session encrypts. Default = the 32-byte slot id.
-- **` skewMs `**: JWT refresh skew (ms) for isJwtExpiringSoon. Default 30_000.
-
 ### PollSessionOpts
 
 Options for one session status request.
@@ -4419,7 +4061,7 @@ Fields:
 
 Single-use credential redemption token and its expiry in Unix seconds.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L132)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L56)
 
 ```ts
 export interface RedemptionGrant {
@@ -4456,28 +4098,6 @@ Fields:
 - **` lint `**: Schema + gate report and admissibility; throws [RegoEnvelopeError](#regoenvelopeerror) when malformed.
 - **` evaluate `**: Evaluate the policy against a presentation (an object, or its JSON text verbatim - the lossless form for claims holding integers beyond 2^53). Never throws for a refusal.
 - **` allowlistV1 `**: The builtin allow-list this build enforces.
-
-### RenewalGrant
-
-Long-lived renewal token, authenticated holder, expiry and authorized scopes.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/verifier.ts#L37)
-
-```ts
-export interface RenewalGrant {
-    renewalToken: string;
-    holder: string;
-    expiresAt: number;
-    scopes: string[];
-}
-```
-
-Fields:
-
-- **` renewalToken `**: Long-lived token to exchange for fresh JWTs via redeemRenewalToken().
-- **` holder `**: Authenticated holder identifier.
-- **` expiresAt `**: Expiry, Unix seconds.
-- **` scopes `**: Scopes authorized by the renewal grant.
 
 ### RetryDecision
 
@@ -4525,7 +4145,7 @@ Fields:
 
 Stable code of a local revocation-status preflight refusal.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L139)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L201)
 
 ```ts
 export type RevocationStatusPreflightCode = 'revocation_status_missing' | 'revocation_status_stale' | 'revocation_status_invalid' | 'revocation_status_refused';
@@ -4669,84 +4289,6 @@ Fields:
 - **` enc `**: RFC 9180 encapsulated X25519 key, encoded as padded base64.
 - **` ciphertext `**: Authenticated encrypted contribution, encoded as padded base64.
 
-### Session
-
-A live, managed access session for one key slot.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/session.ts#L35)
-
-```ts
-export interface Session {
-    readonly slotId: string;
-    readonly holder: string;
-    readonly mpkBytes: Uint8Array;
-    readonly epoch: number;
-    readonly jwt: string;
-    encrypt(plaintext: Uint8Array, opts?: {
-        identity?: Uint8Array;
-        epoch?: bigint | null;
-    }): Uint8Array;
-    decrypt(envelope: Uint8Array | GroupEnvelope): Promise<Uint8Array>;
-    sign(message: Uint8Array, opts?: SignOpts): Promise<FrostSignResult>;
-    signDigest(digest: Uint8Array, opts?: {
-        targetKeykeeper?: string;
-    }): Promise<EoaSignature>;
-    ensureFresh(): Promise<void>;
-    close(): Promise<void>;
-}
-```
-
-Fields:
-
-- **` slotId `**: 0x-prefixed bytes32 slot id.
-- **` holder `**: Subject the JWT was minted for.
-- **` mpkBytes `**: 96-byte compressed G2 group public key of the currently-assembled epoch.
-- **` epoch `**: Epoch of the currently-assembled master key.
-- **` jwt `**: The current JWT. Access after close throws.
-- **` encrypt `**: Encrypt to this slot's group key. Local + synchronous (needs no JWT).
-- **` decrypt `**: Decrypt with the assembled master key. Refreshes the JWT first and, on an epoch mismatch (the slot rotated), re-assembles and retries once.
-- **` sign `**: FROST-Ed25519 custody signature over `message`.
-- **` signDigest `**: Threshold-ECDSA signature over a 32-byte digest (EVM EOA slots).
-- **` ensureFresh `**: Renew the JWT if it is near expiry and re-assemble on rotation.
-- **` close `**: End this session, clear held key material and prevent further operations. Safe to call again.
-
-### SessionAuth
-
-Choose exactly one JWT authorization mode. Renewal tokens support automatic refresh; other modes require a new session after expiry.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L61)
-
-```ts
-export type SessionAuth = {
-    jwt: string;
-    renewalToken?: undefined;
-    redemptionToken?: undefined;
-    vpJwt?: undefined;
-} | {
-    renewalToken: string;
-    jwt?: undefined;
-    redemptionToken?: undefined;
-    vpJwt?: undefined;
-} | {
-    redemptionToken: string;
-    jwt?: undefined;
-    renewalToken?: undefined;
-    vpJwt?: undefined;
-} | {
-    vpJwt: VpJwtAuth;
-    jwt?: undefined;
-    renewalToken?: undefined;
-    redemptionToken?: undefined;
-};
-```
-
-Fields:
-
-- **` jwt `**: Caller-supplied bearer JWT; omit when another authorization mode is selected.
-- **` renewalToken `**: Renewal token for obtaining and refreshing bearer JWTs; omit when another mode is selected.
-- **` redemptionToken `**: Single-use token exchanged for a bearer JWT; omit when another mode is selected.
-- **` vpJwt `**: Credential presentation and holder proof for obtaining a bearer JWT; omit when another mode is selected.
-
 ### SessionStatusResult
 
 Authorization session progress and optional committee result or failure detail.
@@ -4783,112 +4325,6 @@ Fields:
 - **` error `**: Optional failure detail reported by the verifier agent.
 - **` sessionGrant `**: Session mode, once `done`: the quorum-signed grant as the agent returned it (`refresh_seq` 0), or the agent's `session_*` code saying why none came with the token. UNVERIFIED here: hand `grant` to `acceptSessionGrant`, which checks it against the request, the session key and each slot's anchored committee before anything uses it. Absent otherwise.
 
-### ShardDecryptOpts
-
-Legacy input retained for explicit runtime refusal.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/client.ts#L39)
-
-```ts
-export interface ShardDecryptOpts {
-    nodeUrls: string[];
-    jwt: string;
-    slotId: string;
-    ciphertext: Ciphertext;
-    identity: Uint8Array;
-    ciphertextEpoch?: number;
-    verifyShares?: boolean;
-}
-```
-
-Fields:
-
-- **` nodeUrls `**: Base URLs of at least k nodes to fetch partial decryptions from.
-- **` jwt `**: Compact bearer JWT authorizing the request.
-- **` slotId `**: 32-byte slot identifier.
-- **` ciphertext `**: Ciphertext to decrypt.
-- **` identity `**: Original encryption associated data.
-- **` ciphertextEpoch `**: Expected key epoch of the ciphertext; used to detect rotation.
-- **` verifyShares `**: Pairing-verify each share before combining (identifiable abort). Default false.
-
-### ShardSignOpts
-
-JWT-authorized FROST signing coordinated by the caller across selected keepers.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L175)
-
-```ts
-export interface ShardSignOpts {
-    nodeUrls: string[];
-    jwt: string;
-    slotId: string;
-    message: Uint8Array;
-    groupPublicKey?: Uint8Array;
-    verify?: boolean;
-}
-```
-
-Fields:
-
-- **` nodeUrls `**: Base URLs of exactly the k chosen committee nodes.
-- **` jwt `**: Compact bearer JWT authorizing the request.
-- **` slotId `**: 32-byte slot identifier.
-- **` message `**: Raw message bytes to sign.
-- **` groupPublicKey `**: The slot's 32-byte group public key. Fetched from nodeUrls[0] if omitted.
-- **` verify `**: Verify the aggregate locally before returning (default true).
-
-### SignCustodyOpts
-
-JWT-authorized FROST signing coordinated by one keeper, with optional owner approval.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/signing/frost.ts#L54)
-
-```ts
-export interface SignCustodyOpts {
-    nodeUrl: string;
-    jwt: string;
-    slotId: string;
-    message: Uint8Array;
-    signingSet?: number[];
-    userSignature?: Uint8Array;
-    targetKeykeeper?: string;
-    requestId?: string;
-}
-```
-
-Fields:
-
-- **` nodeUrl `**: Keeper HTTP base URL.
-- **` jwt `**: Compact bearer JWT authorizing the request.
-- **` slotId `**: 0x-prefixed (or bare) bytes32 slot id.
-- **` message `**: Raw message bytes to sign.
-- **` signingSet `**: Explicit signer set (u16 ids). Omit to let the keeper select responsive eligible signers. Passing MORE than k ids makes the node use the robust ROAST coordinator.
-- **` userSignature `**: 64-byte Ed25519 user signature - required iff the slot has a registered owner pubkey. Build with signUserRequest().
-- **` targetKeykeeper `**: 20-byte operator address to pin (anti-Sybil).
-- **` requestId `**: Idempotency key. Required when userSignature is set.
-
-### SignOpts
-
-Per-call overrides for a FROST custody signature.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/session.ts#L23)
-
-```ts
-export interface SignOpts {
-    signingSet?: number[];
-    userSignature?: Uint8Array;
-    targetKeykeeper?: string;
-    requestId?: string;
-}
-```
-
-Fields:
-
-- **` signingSet `**: Explicit signer set (u16 ids); omit to node uses 1..k.
-- **` userSignature `**: 64-byte Ed25519 user signature - required iff the slot has an owner key.
-- **` targetKeykeeper `**: 20-byte operator address to pin (anti-Sybil).
-- **` requestId `**: Idempotency key (required when userSignature is set).
-
 ### StatusRefreshCode
 
 Stable code of a status-refresh failure (`keykeeper/committee-status-refresh/v1`).
@@ -4914,7 +4350,7 @@ Client codes:
 - `status_refresh_unreachable`: no HTTP answer (the verifier may still have consumed the `seq`).
 - `status_refresh_http`: any other HTTP status, or a refusal without a recognised code.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L227)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L289)
 
 ```ts
 export type StatusRefreshCode =
@@ -4938,7 +4374,7 @@ export type StatusRefreshCode =
 
 Why one verifier (or the relay) did not contribute a fresh attestation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L243)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/errors.ts#L305)
 
 ```ts
 export interface StatusRefreshFailure {
@@ -4957,53 +4393,6 @@ Fields:
 - **` httpStatus `**: HTTP status, when an answer arrived.
 - **` retryAfterMs `**: Service-requested wait (`Retry-After`), in ms.
 - **` message `**: Safe-to-log detail (no secrets, at most 200 characters of a service message).
-
-### TasraClient
-
-A configured client. Holds no key material itself - each [Session](#session) it
-opens owns its own JWT and (lazily) assembled master key.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L115)
-
-```ts
-export interface TasraClient {
-    readonly config: Readonly<TasraClientConfig>;
-    openSession(slotId: string, auth: SessionAuth, opts?: OpenSessionOpts): Promise<Session>;
-    sessions(): readonly Session[];
-    closeAll(): Promise<void>;
-}
-```
-
-Fields:
-
-- **` config `**: Read-only snapshot of connection settings supplied when the client was created.
-- **` openSession `**: Obtain a JWT (per `auth`), assemble the slot key, and return a managed Session.
-- **` sessions `**: Currently-open sessions (live references).
-- **` closeAll `**: Zeroize + close every open session.
-
-### TasraClientConfig
-
-Connection parameters for [createTasraClient](#createtasraclient). Set once and reused by
-every session the client opens.
-
-`verifier` and `identity` are optional in the type because `{jwt}` auth needs
-neither, but each is enforced at `openSession` time for the modes that do.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L23)
-
-```ts
-export interface TasraClientConfig {
-    nodes: readonly string[];
-    verifier?: string;
-    identity?: string;
-}
-```
-
-Fields:
-
-- **` nodes `**: k-of-n keykeeper-node base URLs.
-- **` verifier `**: Verifier base URL - required for renewalToken / redemptionToken / vpJwt auth.
-- **` identity `**: This holder's DID - recipient_did / holder for credential & vp-jwt auth.
 
 ### UnpackedEnvelope
 
@@ -5035,26 +4424,6 @@ correlation reference (the session id; the poll secret is never part of an error
 ```ts
 export type VerifierAgentSessionErrorKind = 'timeout' | 'refused' | 'unavailable' | 'protocol' | 'cancelled';
 ```
-
-### VpJwtAuth
-
-The `vpJwt` auth mode's payload: signed VCs + a holder-key proof to JWT.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/client/client.ts#L51)
-
-```ts
-export interface VpJwtAuth {
-    dcqlRule: string;
-    credentials: string[];
-    holderProof: HolderProofAuth;
-}
-```
-
-Fields:
-
-- **` dcqlRule `**: DCQL policy JSON to evaluate.
-- **` credentials `**: Compact signed credentials presented to the verifier.
-- **` holderProof `**: Holder-key possession proof settings.
 
 ## Constants and ABI values
 

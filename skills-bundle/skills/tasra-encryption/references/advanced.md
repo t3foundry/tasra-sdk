@@ -194,6 +194,6 @@ self-describing and carries its slot/epoch binding.
 
 - `node_modules/@t3foundry/tasra-sdk/docs/api.md`, "Group encryption under BLS KEM".
 - `node_modules/@t3foundry/tasra-sdk/dist/crypto/kem.d.ts`, `node_modules/@t3foundry/tasra-sdk/dist/crypto/envelope.d.ts`,
-  `node_modules/@t3foundry/tasra-sdk/dist/decryption/client.d.ts` (`DecrptCustodyOpts`, `ShardDecryptOpts`).
+  `node_modules/@t3foundry/tasra-sdk/dist/decryption/sealed.d.ts` (`decryptWithCommitteePartials`).
 - Skills `tasra-chain` (chain client, address book, discovery) and
   `tasra-committee-path` (verifier set, holder proofs).

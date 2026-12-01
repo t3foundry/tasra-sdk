@@ -102,7 +102,7 @@ Derive the audience rather than typing it: `platformAudience(origin, chainId)` f
 `@t3foundry/tasra-sdk/committee`, which also has the DPoP `htu` derivation. `isOauthFormat(format)`
 tells you whether a format is in this family.
 
-**Authorizing against such a slot is a different surface**, not `openSession`: it runs
+**Authorizing against such a slot is a different surface** from a credential presentation: it runs
 through the verifier agent as an `oauth` session kind — see
 `tasra-oid4vp-wallet-and-verifier-agent`.
 

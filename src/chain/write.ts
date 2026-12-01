@@ -109,7 +109,7 @@ import {pollTransactionReceipt, WRITE_POLL_INTERVAL_MS} from './receipt.js'
 /**
  * The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
  * `frost` Ed25519 threshold signatures, `bls` BLS12-381 encryption/decryption,
- * `tecdsa` secp256k1 threshold ECDSA (an EVM account - what `signEoaDigest` needs),
+ * `tecdsa` secp256k1 threshold ECDSA (an EVM account - what `committeeSignEoaDigest` and `tasra.slots.ecdsa` need),
  * `bls-bn254`, and `tecdsa-p256` (ES256). A deployment need not run keepers for
  * every mode; creating a slot the network cannot key leaves it without a group key.
  */

@@ -11,8 +11,8 @@ metadata:
 
 Use the `@t3foundry/tasra-sdk/app` interface for new applications. The installed
 `docs/application-api.md` describes configuration and authorizers; complete sources
-are under `examples/`. Do not lead an operation-bound application through bearer-JWT
-session signing. Existing JWT/ethers and custody APIs are advanced compatibility paths.
+are under `examples/`. Every signing operation is authorized per operation; the SDK has
+no bearer-JWT signing route. Lower-level committee helpers are in the advanced reference.
 
 ## Ethereum wallet and durable transfers
 

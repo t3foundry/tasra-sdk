@@ -38,8 +38,53 @@ never does.
   `assertAnchoredOauthSession`, `submitRegisteredOauthResponse` and the
   `RegisteredOauthAgentSession` / `RegisteredVerifierAgentOauthSession` types: OAuth sessions at
   an approved registered verifier-agent.
+- `RouteRetiredError` (`TasraHttpError` subclass, `code: 'route-retired'`, `route`,
+  `replacement`) and `isRouteRetired`, from the root entry point. Raised by `nodeApi.metering`
+  (`GET /v1/metering/:id`) when the keeper answers an unrouted (empty-bodied) 404 because it does
+  not keep the operator-only `metering_bearer_route`; `replacement` names
+  `GET /v1/metering/:id/signed`. Previously a plain `TasraHttpError`. `isAuthDenied` is false for
+  it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+
+### Removed
+
+**Breaking.** Current networks do not serve the bearer-JWT routes these exports used, and both
+network services refuse to start outside production posture, so they could only fail. Keepers
+refuse `POST /v1/shards/key` (and `/v1/decrypt`, `/v1/shards/decrypt`) with a named 403, and
+refuse `POST /v1/sign`, `/v1/shards/sign/{commit,partial}` and `/v1/sign/eoa-digest` under the
+mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp-jwt`,
+`/v1/verify` or `/v1/renewals{,/redeem,/revoke}`.
+
+- Managed JWT client (root): `createTasraClient`, `TasraClient`, `TasraClientConfig`, `Session`,
+  `SessionAuth`, `VpJwtAuth`, `HolderProofAuth`, `OpenSessionOpts`, `SignOpts`. Use
+  `openDecryptSession` + `decryptInSession`, `tasra.slots` and `tasra.credentials.authorize`
+  (`/app`). `TasraClient` from `/app` is unaffected.
+- Slot-driven JWT client (`/chain`): `createTasraSlotClient`, `TasraSlotClient`,
+  `TasraSlotClientConfig`, `ResolvedEndpoints`. Use `createCommitteeSlotClient` (`/chain`) or
+  the `/app` client.
+- `fetchAndAssembleKey`: use `openDecryptSession` + `decryptInSession` (`/app`) or
+  `decryptWithCommitteePartials`.
+- `signCustody`, `signWithShardDelivery`, `SignCustodyOpts`, `ShardSignOpts`: use
+  `tasra.slots.frost(slotId).sign` (`/app`) or `committeeSign` (`/committee`).
+- The JWT-bearer `signEoaDigest` and `EoaSignOpts` (root): use `tasra.slots.ecdsa(slotId)` /
+  `tasra.wallets.fromSlot` (`/app`) or `committeeSignEoaDigest` (`/committee`).
+  `EoaSignature`, `ethSignatureV` and `addressFromEoaPubkey` remain.
+- `verifyVpJwt`, `verifyPresentation`, `createRenewal`, `redeemRenewalToken`, `revokeRenewal`,
+  `RenewalGrant`: use the verifier-agent flow (`tasra.credentials.authorize`,
+  `registeredWalletAuthorization`, `openDecryptSession`). `redeemCredential`,
+  `issueAdminCredential`, `revokeSlotUser` and the JWT inspection helpers remain.
+- `decryptCustody`, `decryptWithShardDelivery`, `DecryptCustodyOpts`, `ShardDecryptOpts` (they
+  already refused locally): use `openDecryptSession` + `decryptInSession` (`/app`) or
+  `decryptWithCommitteePartials`. `BlsPeer` remains.
+- `SlotRotatedError`: only the removed `Session.decrypt` raised it. A decrypt pinned to a
+  rotated slot's old epoch answers HTTP 410 as a `TasraHttpError`.
+- `examples/ethers-signer.ts`, `examples/viem-account.ts` (and `npm run example:ethers` /
+  `example:viem`): use `toViemAccount` (`/app`) for viem. There is no replacement ethers
+  `Signer` adapter; an ethers project can wrap `committeeSignEoaDigest`. `docs/signing.md`
+  documents the viem adapter instead of the JWT adapters.
+- `examples/personal-vault.ts` and the exportable personal-vault guide sections: the SDK has no
+  call that assembles a slot key.
 
 ### Changed
 

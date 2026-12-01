@@ -11,7 +11,7 @@ bounded retry. The recovery functions below are application callbacks:
 
 ```ts
 import {
-  isAuthDenied, isRetryable, ThresholdNotMetError, SlotRotatedError,
+  isAuthDenied, isRetryable, ThresholdNotMetError,
 } from '@t3foundry/tasra-sdk'
 
 try {
@@ -22,7 +22,6 @@ try {
     // One reason per participant that failed.
     console.warn(`only ${e.got}/${e.need} answered:`, e.reasons)
   }
-  if (e instanceof SlotRotatedError) throw e // Review the changed slot.
   if (isRetryable(e)) return scheduleBoundedReadRetry()
   throw e
 }
@@ -34,9 +33,9 @@ try {
 | `TasraHttpError` | `status`, `url`, `body` (200 chars), `retryAfterMs?` | 5xx / 429 / 425; 409/410/422 with `Retry-After` |
 | `AuthDeniedError` | as above; 401/403 | **never** |
 | `SlotBalanceError` | as above; 402, `code: 'slot-balance'`: the slot's balance does not cover its unsettled metered work. Nothing ran; the slot's owner funds the slot (`fundSlot`) | **never** |
+| `RouteRetiredError` | as `TasraHttpError`; `code: 'route-retired'`, `route`, `replacement`: a legacy route is not served on this network: today `nodeApi.metering` (`GET /v1/metering/:id`) answering an unrouted 404 because the keeper does not keep `metering_bearer_route`. Use `replacement` (`GET /v1/metering/:id/signed`); a new credential does not help. `isRouteRetired(e)` | **never** |
 | `NodeUnreachableError` | `url` — no HTTP answer at all | yes |
-| `ThresholdNotMetError` | `got`, `need`, `reasons[]` | yes, unless every node denied |
-| `SlotRotatedError` | `expected`, `actual` epoch | yes |
+| `ThresholdNotMetError` | `got`, `need`, `reasons[]` | yes, unless the thrower sets `retryable: false` |
 | `CommitteeAuthorizeError` | as `TasraHttpError` — a verifier refused to co-sign | 5xx / 429 |
 | `DcqlMalformedError` | the rule is not well-formed OID4VP-DCQL | **never** |
 | `VerifierAgentSessionError` | `kind`, `correlation`, `httpStatus?` — a Verifier Agent session failed | `timeout` / `unavailable` only |
@@ -54,7 +53,8 @@ one, and rethrows the last failure once a wait would exceed `maxDelayMs` or
 transaction, signing request or approval with it.
 
 `isAuthDenied(e)` is keyed on HTTP status rather than class, so it also catches a
-403 from `CommitteeAuthorizeError`.
+403 from `CommitteeAuthorizeError`. It is false for `RevocationStatusError` and
+`RouteRetiredError`, which a re-claimed credential cannot fix.
 
 Argument validation (a malformed slot id, a client configured with no nodes) still
 throws plain `Error` — those are programming mistakes, not runtime conditions to

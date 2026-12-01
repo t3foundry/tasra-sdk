@@ -1,33 +1,15 @@
 // @t3foundry/tasra-sdk - a TypeScript access gate that exposes the full functionality
 // of a Tasra Network (keykeeper-node + verifier + contracts) to developers.
 //
-// Two layers, both product-agnostic:
-// - A high-level managed client - `createTasraClient(...).openSession(slot, auth)`
-// returns a Session that holds the JWT + assembled key, auto-renews on
-// expiry, re-assembles on rotation, and exposes encrypt/decrypt/sign/close.
-// - The underlying composable primitives - fetch BLS shards from k-of-n
-// keykeeper-nodes and Lagrange-assemble the master secret key in-process
-// (the nodes never reveal it), redeem/refresh DCQL-gated JWTs, assemble
-// compound committee authorization tokens, encrypt/decrypt message envelopes
-// (ChaCha20-Poly1305 over BLS-G2 ElGamal), create slots (sovereign or
-// relayer), and read/write on-chain state (see the `@t3foundry/tasra-sdk/chain`
-// subpath export).
+// This root entry point holds the composable, product-agnostic primitives:
+// encrypt/decrypt message envelopes (ChaCha20-Poly1305 over BLS-G2 ElGamal),
+// combine recipient-bound committee decryption partials, assemble compound
+// committee authorization tokens, evaluate DCQL and OAuth policies, and type
+// the SDK's errors. The application client lives at `@t3foundry/tasra-sdk/app`;
+// on-chain reads and writes at `@t3foundry/tasra-sdk/chain`.
 //
 // What this SDK is NOT: a product. It has no knowledge of any specific
 // transport, messaging shape, or application - a developer composes these on top.
-
-// Managed Client + Session (the few-lines integration surface)
-export {createTasraClient} from './client/index.js'
-export type {
-  TasraClient,
-  TasraClientConfig,
-  Session,
-  SessionAuth,
-  VpJwtAuth,
-  HolderProofAuth,
-  OpenSessionOpts,
-  SignOpts,
-} from './client/index.js'
 
 // Crypto primitives
 export {encryptEnvelope, toBytes, fromBytes} from './crypto/index.js'
@@ -37,31 +19,29 @@ export {decryptWithMasterKey} from './crypto/index.js'
 export {buildTasraText, parseTasraPost, isTasraPost, MAX_PLAINTEXT_LEN} from './crypto/index.js'
 
 // Node client
-export {fetchAndAssembleKey, fetchMpk} from './keys/index.js'
+export {fetchMpk} from './keys/index.js'
 
 // Signing
-// FROST-Ed25519 (custody one-shot + client-coordinated shard-delivery, with
-// local aggregation/verification) and threshold ECDSA for EVM EOAs.
+// FROST-Ed25519 result types, the slot owner's user-gated approval, local
+// aggregation/verification, and threshold ECDSA helpers for EVM EOAs. Committee
+// signing itself is `committeeSign` / `committeeSignEoaDigest` (`/committee`).
 export {
-  signCustody,
-  signWithShardDelivery,
   signUserRequest,
   userSignaturePayload,
 } from './signing/index.js'
-export type {SignCustodyOpts, FrostSignResult, ShardSignOpts} from './signing/index.js'
+export type {FrostSignResult} from './signing/index.js'
 export {
   aggregate as aggregateFrostSignature,
   verify as verifyFrostSignature,
 } from './crypto/index.js'
 export type {FrostSignature, FrostCommitment, FrostShare} from './crypto/index.js'
-export {signEoaDigest, ethSignatureV, addressFromEoaPubkey} from './signing/index.js'
-export type {EoaSignOpts, EoaSignature} from './signing/index.js'
+export {ethSignatureV, addressFromEoaPubkey} from './signing/index.js'
+export type {EoaSignature} from './signing/index.js'
 
 // Decryption (BLS threshold)
-// Custody (node-coordinated) and shard-delivery (client combines partial G2
-// decryption shares without ever assembling the master key).
-export {decryptCustody, decryptWithShardDelivery} from './decryption/index.js'
-export type {DecryptCustodyOpts, ShardDecryptOpts, BlsPeer} from './decryption/index.js'
+// The client combines partial G2 decryption shares without ever assembling the
+// master key (see also `decryptWithCommitteePartials` below).
+export type {BlsPeer} from './decryption/index.js'
 export {combineDecryptShares, verifyDecryptShare} from './crypto/index.js'
 export type {DecryptShare, Ciphertext} from './crypto/index.js'
 
@@ -87,9 +67,10 @@ export {
   isSlotBalanceRefusal,
   NodeUnreachableError,
   ThresholdNotMetError,
-  SlotRotatedError,
   RevocationStatusError,
   RevocationStatusPreflightError,
+  RouteRetiredError,
+  isRouteRetired,
   isAuthDenied,
   isRetryable,
   isRevocationStatusRefusal,
@@ -186,23 +167,17 @@ export {
   type HeldCredential,
 } from './recipient/store.js'
 
-// Verifier auth + JWT helpers (agnostic)
-// Obtain/refresh a DCQL-gated JWT and inspect it client-side. Pure HTTP/JSON;
-// no product or transport assumptions.
+// Verifier admin credentials + JWT helpers (agnostic)
+// Issue and redeem admin credentials, revoke a holder, and inspect a JWT
+// client-side. Pure HTTP/JSON; no product or transport assumptions.
 export {
-  redeemRenewalToken,
-  createRenewal,
-  revokeRenewal,
   redeemCredential,
   issueAdminCredential,
   revokeSlotUser,
-  verifyPresentation,
-  verifyVpJwt,
   decodeJwtClaims,
   jwtExpMs,
   isJwtExpiringSoon,
 } from './auth/index.js'
-export type {RenewalGrant} from './auth/index.js'
 export type {IssuedToken, JwtClaims, RedemptionGrant} from './auth/index.js'
 // F1/F4 holder proof-of-possession (for verifiers with require_holder_binding).
 export {

@@ -8,102 +8,42 @@ JWT/admin authorization. Retry advice here applies only when the operation is kn
 safe to repeat; it never authorizes blindly repeating transaction submissions,
 native approval POSTs or signing requests with an uncertain outcome.
 
-# Credentials and sessions
+# Admin credentials, JWT inspection and holder proofs
 
-A keeper node releases shards or signs only for a short-lived JWT minted by a
-verifier after checking credentials against the slot's DCQL rule. The managed
-`Session` handles the JWT; this skill is about how you obtain it.
+The SDK no longer obtains bearer JWTs for slot operations: current networks do not
+serve the JWT shard, sign, mint and renewal routes, and the SDK's managed JWT session
+client and JWT mint/renewal helpers were removed (the CHANGELOG lists them). Authorize
+each operation through the
+verifier agent instead (`tasra.credentials.authorize`, `registeredWalletAuthorization`,
+`registeredOauthAuthorization` or `openDecryptSession` from `/app`), which yields a
+holder-bound committee grant, not a bearer JWT.
 
-## The four auth modes for `openSession(slotId, auth)`
+**Which route a slot accepts is decided by its rule:** a rule naming the
+`oauth+access-token+dpop` format takes the OAuth session kind
+(`registeredOauthAuthorization` / `openOauthDecryptSession`; see
+`tasra-oid4vp-wallet-and-verifier-agent` and `tasra-dcql-rules`); a credential rule takes
+the wallet presentation.
 
-| Mode | You pass | Renews itself? | Use when |
-|---|---|---|---|
-| `{renewalToken}` | a long-lived renewal grant | **yes** | services and apps that stay open |
-| `{redemptionToken}` | a single-use grant | no | onboarding, invites, scripts |
-| `{vpJwt: {dcqlRule, credentials, holderProof}}` | signed VCs + proof-of-possession | no | wallet-held credentials |
-| `{jwt}` | a JWT you obtained yourself | no | you drive the verifier directly |
-
-Only `{renewalToken}` re-mints silently. The others resolve once; on expiry
-`encrypt`/`decrypt`/`sign` fail loud and you open a new session.
-
-**There is no `{oauth}` mode, and adding one would be wrong.** A slot can be authorized
-by an access token from your own identity provider, DPoP-bound — but that is not a
-`SessionAuth`. It runs through the **verifier agent** as an `oauth` *session kind*
-(`registeredOauthAuthorization` / `openOauthDecryptSession` from `/app`), which yields a compound token for the
-committee path rather than a JWT for `openSession`. Two different surfaces:
-
-| You hold | Route | Yields |
-|---|---|---|
-| A renewal/redemption token, VCs, or a JWT | `openSession(slotId, auth)` — this skill | a session with `encrypt`/`decrypt`/`sign` |
-| An access token from your own IdP | `registeredOauthAuthorization` — `tasra-oid4vp-wallet-and-verifier-agent` | a compound token for the committee path |
-
-Which one a slot accepts is decided by its rule: a rule naming the
-`oauth+access-token+dpop` format takes the second route and nothing else
-(`tasra-dcql-rules`). Reaching for `openSession` on such a slot fails at
-authorization, not at compile time.
-
-```ts
-import {createTasraClient} from '@t3foundry/tasra-sdk'
-
-const kk = createTasraClient({        // construction contacts nothing; config is validated in openSession
-  nodes: ['https://node-1', 'https://node-2', 'https://node-3'],
-  verifier: 'https://verifier',           // required for every mode except {jwt}
-  identity: 'did:example:alice',          // the holder DID; REQUIRED for {redemptionToken} and {vpJwt}, harmless otherwise
-})
-const s = await kk.openSession(slotId, {renewalToken})
-s.jwt                                     // the current JWT (auto-renewed under {renewalToken})
-await s.ensureFresh()                     // renew now if near expiry; zero I/O otherwise
-```
-
-Renewal is lazy — `ensureFresh` runs before each `encrypt`/`decrypt`/`sign` and
-re-mints only when the JWT is near expiry; no timers are held, so a CLI exits
-on its own. `await s.close()` zeroizes the key and `await kk.closeAll()` closes
-every session — both return `Promise<void>`.
-
-## Getting the tokens
+## Admin credentials and JWT inspection
 
 ```ts
 import {
-  redeemCredential, redeemRenewalToken, createRenewal, revokeRenewal,
-  issueAdminCredential, revokeSlotUser, decodeJwtClaims, jwtExpMs, isJwtExpiringSoon,
-  type RedemptionGrant, type IssuedToken, type RenewalGrant, type JwtClaims,
+  redeemCredential, issueAdminCredential, revokeSlotUser,
+  decodeJwtClaims, jwtExpMs, isJwtExpiringSoon,
+  type RedemptionGrant, type IssuedToken, type JwtClaims,
 } from '@t3foundry/tasra-sdk'
 
 // `verifierUrl` is the verifier's base URL (a string) in every call below.
 
 // operator-side: mint a redemption grant for a holder (needs the verifier's admin secret — a
 // deployment that publishes none has no admin path at all; see the common mistakes below).
-// `scopes` (non-empty) are rule strings the grant may satisfy — pass the slot's DCQL rule exactly as
-// it was provisioned to the keepers. ttlSecs is optional (default 600).
+// `scopes` (non-empty) are rule strings the grant may satisfy. ttlSecs is optional (default 600).
 const grant: RedemptionGrant =                             // {redemptionToken, expiresAt: Unix SECONDS}
   await issueAdminCredential(verifierUrl, adminSecret, {scopes: [dcqlRule], slotIds: [slotId], ttlSecs: 3600})
 
-// holder-side: exchange it for a JWT (the managed client does this for {redemptionToken})
-// the third argument is the recipient DID — exactly what config.identity supplies in {redemptionToken}
-// mode (and what it sends as `holder` in {vpJwt} mode), so keep the two the same DID.
+// exchange it for a JWT; the third argument is the recipient DID.
 const issued: IssuedToken = await redeemCredential(verifierUrl, grant.redemptionToken, 'did:example:alice')
 // issued.token, issued.holder, issued.exp (Unix SECONDS — jwtExpMs(issued.token) gives milliseconds)
-const s2 = await kk.openSession(slotId, {jwt: issued.token})   // …or hand the JWT straight to a session
-
-// long-lived access: a renewal grant, later redeemed as often as needed.
-// This one argument is the POST /v1/renewals body, so its keys really are snake_case:
-// {dcql_rule: string; presentation: unknown; credentials?: string[]; slot_ids?: string[]}
-const renewal: RenewalGrant = await createRenewal(verifierUrl, {      // → {renewalToken, holder, expiresAt, scopes}
-  dcql_rule: dcqlRule,
-  presentation: {                        // described claims, not signatures
-    holder: 'did:example:alice',
-    credentials: [{issuer: 'did:web:hr.acme.example', credential_type: 'EmployeeOf', claims: {dept: 'Engineering'}}],
-  },
-  credentials: [signedJwtVc],            // compact JWS, signature-verified; replaces the presentation's
-  slot_ids: [slotId],                    // optional; these slots are rotated when the renewal is revoked
-})
-// `presentation` is typed `unknown`, so TypeScript checks nothing there: /v1/renewals accepts only
-// `holder` and `credentials` inside it, and no `holder_proof` — that field is flat on /v1/verify-vp-jwt,
-// which takes no presentation object at all. Top-level `credentials` are optional in the type but are
-// the production path: they carry the signatures the verifier checks against its trust anchor. There is
-// NO admin-minted renewal grant: a script without signed VCs uses {redemptionToken} or {jwt} instead.
-const fresh = await redeemRenewalToken(verifierUrl, renewal.renewalToken)                          // IssuedToken
-await revokeRenewal(verifierUrl, renewal.renewalToken)
 
 // revoke a holder's access to a slot; rotate: true re-keys so old keys stop working
 await revokeSlotUser(verifierUrl, adminSecret, {slotId, did: 'did:example:alice', rotate: true})
@@ -118,7 +58,7 @@ UX only; the first two return `null` for a malformed token or a missing `exp`,
 and `isJwtExpiringSoon` returns `false` in that case (it is not fail-safe).
 They never verify a signature.
 
-## Presenting verifiable credentials (`vpJwt`)
+## Holder proofs
 
 Verifiers that require holder binding demand a proof-of-possession signed by
 the holder DID's authentication key, bound to a fresh nonce from that verifier:
@@ -130,8 +70,7 @@ import {ed25519} from '@noble/curves/ed25519'
 // The holder DID is NOT a free choice — see "Which holder DID" below.
 const did = ed25519DidKey(ed25519.getPublicKey(holderSeed))   // did:key for an Ed25519 key
 const signer = {alg: 'EdDSA', did, secretKey: holderSeed} as const   // a HolderSigner, in full
-const holderProof = {signer, audience: 'your-verifier-iss', slotId}
-const s = await kk.openSession(slotId, {vpJwt: {dcqlRule, credentials, holderProof}})
+const holderProof = await createHolderProof(verifierUrl, {signer, audience: 'your-verifier-iss', credentials, slotId})
 ```
 
 `signer` is a `HolderSigner`, which is either of two plain objects — no factory
@@ -143,7 +82,7 @@ involved:
 ```
 
 `createHolderProof(verifierUrl, {signer, audience, credentials, slotId})` builds the
-proof string directly when you are not going through the managed client. On the wallet
+proof string for one verifier. On the wallet
 side the equivalent object is a `HolderKey` from `ed25519HolderKey(seed)` /
 `randomHolderKey()` / `p256HolderKey(seed)` in `@t3foundry/tasra-sdk/oid4vp` — a different type
 for a different job (KB-JWTs), so do not mix them up.
@@ -173,7 +112,7 @@ cannot be fanned out to several verifiers; for the committee path use
 
 ## Common mistakes
 
-- Reusing a redemption token. It is single-use; keep the JWT or use a renewal.
+- Reusing a redemption token. It is single-use.
 - Treating `decodeJwtClaims` as verification. Signatures are checked by the
   nodes and the verifier, never client-side.
 - Expecting first-credential issuance to be self-serve. `issueAdminCredential`
@@ -181,9 +120,7 @@ cannot be fanned out to several verifiers; for the committee path use
   both send it as `X-Admin-Secret`. A production deployment often publishes no
   admin secret at all, and then neither call is open to you: the holder gets
   signed VCs from a credential issuer
-  (`tasra-oid4vp-wallet-and-verifier-agent`) and opens the session with
-  `{vpJwt}`, or turns the same VCs into a renewal grant with `createRenewal`.
-  A renewal token is not self-serve either — it needs those credentials first.
+  (`tasra-oid4vp-wallet-and-verifier-agent`) and presents them per operation.
 - Sending one holder proof to several verifiers. Each verifier needs its own.
 - Inventing a holder DID (`did:example:…`, `did:demo:…`) or choosing one independently
   of the holder key. See "Which holder DID".
@@ -192,6 +129,5 @@ cannot be fanned out to several verifiers; for the committee path use
 
 ## Where to read more
 
-- `node_modules/@t3foundry/tasra-sdk/docs/api.md` and `docs/architecture.md`.
-- `node_modules/@t3foundry/tasra-sdk/dist/auth/*.d.ts` (grants, tokens, holder proofs)
-  and `dist/client/client.d.ts` (`TasraClientConfig`, `SessionAuth`).
+- `node_modules/@t3foundry/tasra-sdk/docs/api.md` and `docs/application-api.md`.
+- `node_modules/@t3foundry/tasra-sdk/dist/auth/*.d.ts` (grants, tokens, holder proofs).
