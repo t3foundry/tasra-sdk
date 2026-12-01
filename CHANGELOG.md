@@ -26,6 +26,30 @@ never does.
 
 ### Added
 
+- Owner-signature builders for decryption and identity-key extraction (`/committee`). A slot
+  with a registered owner key refuses these requests without the owner's Ed25519 signature,
+  which callers previously had to assemble themselves. `decryptUserSignaturePayload` returns the
+  exact `keykeeper:user-sig:decrypt:v1` bytes a keeper verifies (slot, ciphertext fingerprint
+  from `decryptUserSignatureFingerprint`, and the `x-request-id`), and
+  `ibeExtractUserSignatureMarker` returns `keccak256("keykeeper:ibe-extract:v1" ‖ identity)`.
+  `signDecryptUserRequest` and `signIbeExtractUserRequest` sign them with a secret key, like
+  `signUserRequest` for signing. New `ownerSigner` option on `collectSealedPartials`,
+  `decryptWithCommitteePartials`, `committeeDecryptRequest`, `requestIbeExtractionPartials`,
+  `extractIdentityStrict`, `ibeExtractRequest` and `ibeDecryptRequest`: it is called once with
+  those bytes, and the signature is sent to every keeper. Without a `requestId`, a KEM
+  decryption with `ownerSigner` generates one. `committeeDecryptRequest` also accepts
+  `requestId`. `userSignature` works as before; passing both is refused. New constants and the
+  `OwnerSigner` type.
+- Presentation delegation builder (`/oid4vp`). `presentationDelegationTypedData` returns the
+  EIP-712 typed data, wire form and signing digest of the creator-signed
+  `PresentationDelegation` that lets a delegate key sign operations, as the verifiers check it:
+  domain `Keykeeper Presentation` v1 with the chain id and KeyRegistry, fields
+  `chainId, slotIds, delegate, actions, exp, nonce`. It refuses an expiry more than 30 days
+  ahead, and scope lists outside 1-64 slots or 1-8 actions. `signPresentationDelegation` has the
+  creator's wallet sign it, checks that the signature recovers to the creator (skipped for an
+  ERC-1271 creator with `creatorIsContract`), and returns the `delegation` value that
+  `openVerifierAgentSession` takes. New `PRESENTATION_DELEGATION_TYPES`,
+  `PRESENTATION_DELEGATION_TYPE`, `PRESENTATION_DELEGATION_MAX_SECS` and types.
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
   an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
   returning a DPoP-bound access token and its signer, instead of `present`; the request and the

@@ -3,6 +3,7 @@ import {readIbeReply} from '../committee/client.js'
 import {decodeOperationReceipt, type OperationReceipt} from '../committee/receipts.js'
 import {withNetworkDeadline} from '../internal/network.js'
 import {sha256} from '@noble/hashes/sha256'
+import {randomBytes} from '@noble/hashes/utils'
 import {base64Decode, base64Encode} from '../crypto/envelope.js'
 import {bytesToHex} from '../crypto/hex.js'
 import {combineDecryptShares, decodeKemU, verifyDecryptShareAt, type Ciphertext, type DecryptShare} from '../crypto/kem.js'
@@ -13,6 +14,7 @@ import type {VerifierProof} from '../committee/client.js'
 import {httpError, TasraError, TasraHttpError} from '../errors.js'
 import {isPreExecutionStatus, isStaleSessionRefusal} from './session.js'
 import type {DualOperationProof} from '../committee/dual-operation.js'
+import {decryptUserSignaturePayload, ibeExtractUserSignatureMarker, resolveOwnerSignature, type OwnerSigner} from '../committee/owner-signature.js'
 
 /** Recipient-bound authorization and independently authenticated keeper quorum for local decryption. */
 export interface SealedRequestOpts {
@@ -44,11 +46,19 @@ export interface SealedRequestOpts {
   dualControl?: DualOperationProof
   /** Optional assigned operator address pinned by the operation policy. */
   targetKeykeeper?: string
-  /** Slot-owner signature over the canonical KEM request when required by slot policy. */
+  /** Slot-owner signature when required by slot policy: over `decryptUserSignaturePayload`
+   * for a KEM decryption (bound to `requestId`), or over `ibeExtractUserSignatureMarker` for
+   * an IBE extraction. */
   userSignature?: Uint8Array
+  /** Alternative to `userSignature`: called once per operation with the exact bytes the keepers
+   * verify for this action, slot, ciphertext, identity and request id; must return the 64-byte
+   * Ed25519 signature of the slot's registered owner key. For a KEM decryption without a
+   * `requestId`, a random request id is generated and sent as `x-request-id`. Pass at most one
+   * of the two. */
+  ownerSigner?: OwnerSigner
   /** Original sealed credential evidence associated with the compound token. */
   evidenceCt?: string
-  /** Use the same id when producing the KEM owner signature. */
+  /** Sent as `x-request-id`. Use the same id when producing the KEM owner signature. */
   requestId?: string
 }
 /** Locally opened and verified contribution. Clear its value after combining or discarding it. */
@@ -88,6 +98,13 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
   const hash = checkedDecryptionRequestHash(opts.chainId, opts.committeeToken.slot_id, action, digest, opts.committeeToken.request_hash)
   // Refuse lossy UTF-8 conversion: the request must bind the same identity bytes.
   const textIdentity = new TextDecoder('utf-8', {fatal: true}).decode(identity)
+  // Ask the owner only for an operation that passed the local binding checks above.
+  if (opts.ownerSigner && action === 'decrypt') opts.requestId ??= bytesToHex(randomBytes(16)).slice(2)
+  const slotId = opts.committeeToken.slot_id, requestId = opts.requestId
+  opts.userSignature = await resolveOwnerSignature(opts.userSignature, opts.ownerSigner, () => action === 'decrypt'
+    ? decryptUserSignaturePayload(slotId, ciphertext!, identity, requestId!)
+    : ibeExtractUserSignatureMarker(identity))
+  opts.signal?.throwIfAborted()
   // Decode U / hash Q_ID once per operation, not once per share.
   const U = action === 'decrypt' ? decodeKemU(ciphertext!.u) : undefined
   let qId: ReturnType<typeof ibeIdentityPoint> | undefined

@@ -49,6 +49,7 @@ import {BINDING_HOLDER_KEY, compoundTokenHash, selectVerifierCommittee, type Com
 import {dpopHtu, normalizeOrigin, platformAudience} from '../src/committee/oauth.ts'
 import {ibeEncrypt} from '../src/crypto/ibe.ts'
 import {base64Decode, base64Encode} from '../src/crypto/envelope.ts'
+import {referenceDecryptFingerprint, referenceDecryptPayload, referenceEd25519Verify, referenceIbeExtractMarker} from './support/ownerSignatureReference.ts'
 
 let passed = 0
 const failures: string[] = []
@@ -323,6 +324,26 @@ try {
     eq('decrypt: ciphertext_epoch is forwarded', body?.ciphertext_epoch, 4)
   }
   {
+    // The one-call helper forwards an owner signer and request id to every keeper.
+    sent.length = 0
+    const ownerSk = fill(32, 0x51), ownerPk = ed25519.getPublicKey(ownerSk)
+    const signed: Uint8Array[] = []
+    const senderIdentity = new TextEncoder().encode('did:example:sender')
+    const ciphertext = kemEncrypt(mpk, senderIdentity, new TextEncoder().encode('owner approved'))
+    const out = await committeeDecryptRequest({
+      ...tokenOpts,
+      ...boundOptions('decrypt', kemContentDigest(ciphertext, senderIdentity), 4),
+      ciphertext, identity: senderIdentity, ciphertextEpoch: 4, requestId: 'req-one-call',
+      ownerSigner: m => { signed.push(m.slice()); return ed25519.sign(m, ownerSk) },
+    })
+    eq('decrypt+owner: plaintext still reconstructs', new TextDecoder().decode(out), 'owner approved')
+    const keeperPayload = referenceDecryptPayload(slotIdBytes, referenceDecryptFingerprint(ciphertext.u, ciphertext.aeadCt, senderIdentity), 'req-one-call')
+    eq('decrypt+owner: the signer is asked once, for the keeper payload', signed.map(bareHex), [bareHex(keeperPayload)])
+    const bodies = bodiesTo('/v1/committee/decrypt/partial')
+    ok('decrypt+owner: every keeper receives a signature that verifies over its payload', bodies.length === nodeUrls.length &&
+      bodies.every(b => referenceEd25519Verify(ownerPk, keeperPayload, hexToBytes(String(b.user_signature)))))
+  }
+  {
     // Old custody calls fail locally; they must never send an unbound operation.
     sent.length = 0
     await rejectsWith('decrypt: custody is explicitly retired', /retired/, () =>
@@ -378,6 +399,19 @@ try {
     const ct = ibeEncrypt(mpk, new TextEncoder().encode(scopedIdentity), new TextEncoder().encode('secret'))
     const viaHelper = await ibeDecryptRequest({...tokenOpts, ...ibeOptions, identity: scopedIdentity, ciphertext: ct})
     eq('ibeDecryptRequest round-trips a real IBE ciphertext', new TextDecoder().decode(viaHelper), 'secret')
+
+    // The owner signer is forwarded and signs the identity-bound extract marker.
+    sent.length = 0
+    const ownerSk = fill(32, 0x52), ownerPk = ed25519.getPublicKey(ownerSk)
+    const signed: Uint8Array[] = []
+    const viaOwner = await ibeDecryptRequest({...tokenOpts, ...ibeOptions, identity: scopedIdentity, ciphertext: ct,
+      ownerSigner: m => { signed.push(m.slice()); return ed25519.sign(m, ownerSk) }})
+    eq('ibeDecryptRequest+owner still decrypts', new TextDecoder().decode(viaOwner), 'secret')
+    const marker = referenceIbeExtractMarker(new TextEncoder().encode(scopedIdentity))
+    eq('extract+owner: the signer is asked once, for the keeper marker', signed.map(bareHex), [bareHex(marker)])
+    const ownerBodies = bodiesTo('/v1/shards/ibe/extract')
+    ok('extract+owner: every keeper receives a signature that verifies over the marker', ownerBodies.length > 0 &&
+      ownerBodies.every(b => referenceEd25519Verify(ownerPk, marker, hexToBytes(String(b.user_signature)))))
   }
   {
     // k of n is enough: with one keeper down the remaining two still combine. A fan-out
