@@ -34,6 +34,7 @@ import {
 import {privateKeyToAccount} from 'viem/accounts'
 import {createTasraWriteClient, generateClientKey} from '../src/chain/write.ts'
 import {CONTRACT_ABIS, type ContractName} from '../src/chain/abis/index.ts'
+import {slotCommitsAbi} from '../src/chain/slotCommitsAbi.ts'
 import type {AddressBook} from '../src/chain/deployments.ts'
 
 let passed = 0
@@ -220,7 +221,10 @@ function rpc(method: string, params: unknown[]): unknown {
       const {functionName} = decodeFunctionData({abi, data})
       const key = `${contract}.${functionName}`
       if (!(key in callResults)) throw new Error(`stub: no canned result for ${key}`)
-      return encodeFunctionResult({abi, functionName, result: callResults[key] as never})
+      // The generated KeyRegistry ABI has the six-word `slotCommits` of a path-recording registry;
+      // this stub models a pre-reveal-path registry, which answers the four historical words.
+      const resultAbi = key === 'KeyRegistry.slotCommits' ? slotCommitsAbi as Abi : abi
+      return encodeFunctionResult({abi: resultAbi, functionName, result: callResults[key] as never})
     }
     default:
       throw new Error(`stub: unhandled ${method}`)

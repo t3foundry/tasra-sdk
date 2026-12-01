@@ -92,6 +92,7 @@ export function filteredDrawCannotSeat(candidates: bigint, n: number): boolean {
   return candidates < BigInt(n)
 }
 import {settlementAbi} from './abis/settlement.js'
+import {slotCommitsAbi, slotCommitsWithPathAbi} from './slotCommitsAbi.js'
 import {tasraTokenAbi} from './abis/tasraToken.js'
 import {thresholdRandomBeaconAbi} from './abis/thresholdRandomBeacon.js'
 import {bondingCurveAbi} from './abis/bondingCurve.js'
@@ -336,23 +337,6 @@ export interface RulePolicyArgs {
 }
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address
-
-/**
- * `slotCommits` as a path-recording registry returns it: the four historical words plus
- * `frozenAt` and the reveal path. Kept beside the generated ABI rather than in it, because the
- * generated four-output form is what every other reader decodes - and decodes on BOTH registry
- * generations - while this six-output form fails to decode on an older one, which is exactly the
- * signal [`readCommitPath`] needs.
- */
-const slotCommitsWithPathAbi = [{
-  type: 'function', name: 'slotCommits', stateMutability: 'view',
-  inputs: [{name: 'commitment', type: 'bytes32'}],
-  outputs: [
-    {name: 'targetEpoch', type: 'uint64'}, {name: 'expiryEpoch', type: 'uint64'},
-    {name: 'creator', type: 'address'}, {name: 'used', type: 'bool'},
-    {name: 'frozenAt', type: 'uint48'}, {name: 'path', type: 'uint8'},
-  ],
-}] as const
 
 /** Which reveal a commitment admits: `legacy` = a registry from before reveal paths (both). */
 type CommitPath = 'legacy' | 'unbound' | 'epoch' | 'seeded'
@@ -979,7 +963,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       args: [slotId, ruleCommitmentHash, args.k, args.n, mode, s, tags, account.address],
     })
     const commitment = await commitmentFor(salt)
-    const readCommit = async (c: Hex) => (await pub.readContract({address: keyReg, abi: keyRegistryAbi, functionName: 'slotCommits', args: [c]})) as readonly [bigint, bigint, string, boolean]
+    // Four words: `slotCommitsAbi` decodes both registry generations (see slotCommitsAbi.ts).
+    const readCommit = async (c: Hex): Promise<readonly [bigint, bigint, string, boolean]> => await pub.readContract({address: keyReg, abi: slotCommitsAbi, functionName: 'slotCommits', args: [c]})
     const seedChain = () => createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id})
 
     const transact = async (step: 'commit' | 'reveal', name: string, values: readonly unknown[], seeded?: boolean): Promise<Hex> => {

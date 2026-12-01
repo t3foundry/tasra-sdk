@@ -52,6 +52,19 @@ never does.
 - `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
 - `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
   `poll` (previously a full `RegisteredVerifierAgentSession`).
+- **Public ABI export changed.** `keyRegistryAbi` (and so `CONTRACT_ABIS`) is refreshed from the
+  network KeyRegistry artifact. `describeRevert` now names KeyRegistry and committee-draw reverts
+  such as `KeeperTagRequired()`, `DrawVetoed(…)`, `IneligibleOperator(…)`, `StaleDrawFreeze(…)`,
+  `FutureDrawBlock(…)` and `CommitNotExpired(…)`, which reached callers as an unknown reason.
+  `settlementAbi` is unchanged here.
+  - Removed from `keyRegistryAbi`: `BPS_DENOMINATOR`, `MAX_DUAL_APPROVERS`, `PK_ATTEST_DOMAIN`,
+    `RESHARE_ATTEST_DOMAIN`, `ROTATE_ATTEST_DOMAIN`, `RULE_ATTEST_DOMAIN` and the
+    `ECDSAInvalidSignature*` errors (still named by `describeRevert` through `tasraTokenAbi`).
+    `renounceOwnership` is now `pure`.
+  - `keyRegistryAbi`'s `slotCommits` now returns six values (adding `frozenAt` and `path`). A
+    registry from before reveal paths still returns four, which this six-output form cannot
+    decode; read only the first four words with your own four-output fragment when both
+    generations must work. The SDK's own reads already do.
 
 ### Fixed
 
