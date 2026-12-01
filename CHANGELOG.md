@@ -46,6 +46,31 @@ never does.
 - `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
 - `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
   `poll` (previously a full `RegisteredVerifierAgentSession`).
+- **`settlementAbi` (`/chain`) is regenerated for Settlement version 9.** Every window is
+  settled in a cumulative batch (version 8), first under the group key and then by committees
+  that name their signers, with a claim delay and batch challenges (version 9). Per-slot
+  settlement is gone, and with it `settleBls`, `settleBlsRoot`, `settleAgg`, `settleDigest`,
+  `settleRootDigest`, `claim`, `claimed`, `claimRoot`, `claimPool`, `claimPoolSettledAt`,
+  `claimConsolidated`, `claimConsolidatedMany`, `consolidatedClaimed`, `consolidatedDigest`,
+  `consolidatedPool`, `consolidatedSweepFloor`, `startConsolidatedSweepClock`,
+  `sweepClaimPool`, `sweepConsolidatedPool`, `aggQuorum`, `setAggQuorum` and
+  `MAX_RECIPIENTS`; `settleConsolidated` now takes a batch header and its covered windows.
+  Code that names one of these through `settlementAbi` no longer type-checks. New entries
+  include `claimCumulative`, `claimCumulativeMany`, `settleCommittee`, `registerRotation`,
+  `challengeBatch`, `batchMeta`, `chainState`, `pricing` / `setPricing`, `statementWindowAt`,
+  and the events `WindowSettled`, `PricedWindowSettled`, `CumulativeBatchSettled`,
+  `CommitteeBatchSettled`, `CumulativeClaimed`, `CommitteeRegistered`, `RotationRegistered`
+  and `BatchChallenged` / `BatchChallengeUpholdPending` / `BatchChallengeUpheld` /
+  `BatchChallengeVetoed` / `BatchChallengeRejected`. The calls the SDK makes (`balanceOf`,
+  `lastNonce`, `operationsSettled`, `revenueSplit`, `totalHeld`, `fund`) keep their selectors
+  and types, so `settlement.*` and slot funding work unchanged against versions 7, 8 and 9.
+- `settlementAbi` ends with the events Settlement 0.5.0 (version 7) emitted that version 9 no
+  longer does, as decode-only history: `BundleSettled`, `BundleRootSettled`, `Settled`,
+  `Claimed`, `ConsolidatedSettled`, `ConsolidatedClaimed`, `SettlementWindow`,
+  `OperationsSettled`, `AggSettled`, `AggQuorumChanged`, `ClaimPoolSwept`,
+  `ConsolidatedPoolSwept` and `ConsolidatedSweepClockStarted`. A network upgraded in place
+  (Fuji) keeps those logs, and `decodeContractLogs` / `getLogsWindowed` still decode them. No
+  0.5.0 function is kept.
 
 ### Fixed
 

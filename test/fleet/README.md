@@ -38,7 +38,10 @@ suite/report helpers, `_crypto.ts` and `_wallet.ts` the shared credential machin
 ### Fresh metered certification slots
 
 The network bills metered only. The wallet slot fixture requires a loopback RPC actually
-answering chain **43112** and Settlement v9 (`version()` = "9": cumulative and committee batches). Configure
+answering chain **43112** and Settlement v9 (`version()` = "9": cumulative and committee batches).
+Fleet acceptance therefore needs a v9 deployment: a fleet still on an earlier Settlement (for
+example "7") is refused at setup, and the error names the version it found; redeploy the fleet
+with the v9 contracts before running it. Configure
 `KK_WALLET_EVIDENCE_DIR` as a private directory owned by the current user. The fixture
 journals each slot's deposit (`funding-43112-<slot>`) before approving or depositing
 TASRA. An existing or uncertain funding record refuses a second attempt and must be inspected.

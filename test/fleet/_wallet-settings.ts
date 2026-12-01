@@ -62,8 +62,10 @@ export async function assertLocalMeteredFleet(cfg: LocalFleet, writer: TasraWrit
   // Settlement version 9 settles every window in a cumulative batch - group-key, then committee batches
   // that name their signers (ADR-0105/0106/0108); 7 settled per slot, 6 without signed operations,
   // anything older still carries prepaid state.
-  assert.equal(await writer.pub.readContract({address: cfg.book.Settlement, abi: settlementViews, functionName: 'version'}), '9',
-    'Fresh fleet acceptance requires the Settlement v9 with cumulative and committee batches (version 9)')
+  // Only "9" is accepted; widening this (e.g. to "8") is a separate decision.
+  const version = await writer.pub.readContract({address: cfg.book.Settlement, abi: settlementViews, functionName: 'version'})
+  assert(version === '9', `Fresh fleet acceptance requires Settlement version 9 (cumulative and committee batches); `
+    + `the deployment reports version ${JSON.stringify(version)}. Redeploy the fleet with Settlement v9 (test/fleet/README.md)`)
   return settings
 }
 
