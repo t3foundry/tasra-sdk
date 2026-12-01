@@ -94,6 +94,14 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
 
 ### Fixed
 
+- Documentation: the generated API reference now names the published package in every import
+  (`@t3foundry/tasra-sdk/chain`, not `tasra-sdk/chain`), and the reference index no longer
+  describes the browser transports as being for paid flows. The committee `decrypt` example in
+  the chain guide now passes the required `recipient`, `binding`, `ciphertextEpoch`,
+  `verifyingShares` and `threshold`. The ethers and viem adapter imports in the signing guide
+  carry the `.js` extension that NodeNext requires. The error-handling snippets (and the
+  `tasra-handle-errors` skill reference) are self-contained functions with their imports. The
+  documentation check now fails on any SDK import specifier that the package does not export.
 - Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
   no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
   The clock stops for that step and the full deadline restarts once the voucher is in, so the

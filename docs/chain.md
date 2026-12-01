@@ -185,18 +185,46 @@ refuses to proceed unless the trustless on-chain verifier-set proofs are derivab
 never degrades to a keeper's statically-configured set.
 
 ```ts
-import {createHolderProof} from '@t3foundry/tasra-sdk'
+import {createHolderProof, createDecryptionRecipient, decryptionBinding, fromBytes, hexToBytes, kemContentDigest} from '@t3foundry/tasra-sdk'
 import {createTasraChainClient, createCommitteeSlotClient, addressBookFromManifest} from '@t3foundry/tasra-sdk/chain'
+import {discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'
 
 const chain = createTasraChainClient({rpcUrl, addresses: addressBookFromManifest(manifest)})
 const audience = 'your-verifier-iss'
 const holderProof = await createHolderProof(verifierUrl, {signer: holderSigner, audience, credentials, slotId})
-const kk = createCommitteeSlotClient({chain, holder, credentials, holderProof, dcqlRule})
+const kk = createCommitteeSlotClient({chain, holder, credentials, holderProof})
 
 const sig = await kk.sign(slotId, message) // keeper + verifiers resolved from chain
 const env = await kk.encrypt(slotId, plaintext) // local; group key read from KeyRegistry
-const text = await kk.decrypt(slotId, {ciphertext, identity, decryptingSet, blsPeers})
+
+// Decryption is bound to a client recipient, the slot's key epoch and its authenticated sharing.
+const {ciphertext, identity, epoch} = fromBytes(env)
+const slot = await chain.readers.keyRegistry.getKeySlot(slotId)
+if (epoch === null || epoch !== BigInt(slot.epoch)) throw new Error('Envelope is not for the current slot key epoch')
+const ciphertextEpoch = Number(slot.epoch)
+const threshold = slot.threshold.k
+const chainId = await chain.client.getChainId()
+const keepers = await Promise.all((await chain.readers.keyRegistry.assignedNodes(slotId)).map(async operator => {
+  const node = await chain.readers.nodeRegistry.nodeOf(operator)
+  return {operator, nodeUrl: node.url, publicKey: hexToBytes(node.pubkey)}
+}))
+const {verifyingShares} = await discoverBlsSharing({
+  chainId, slotId, epoch: ciphertextEpoch, committeeVersion: Number(slot.committeeVersion), threshold, keepers,
+})
+const recipient = await createDecryptionRecipient() // fresh per operation; its private key stays here
+const {payloadDigest} = decryptionBinding(kemContentDigest(ciphertext, identity), ciphertextEpoch, recipient)
+const binding = {chainId, action: 'decrypt' as const, payloadDigest, random: crypto.getRandomValues(new Uint8Array(32)), clientId: audience}
+const text = await kk.decrypt(slotId, {ciphertext, identity, ciphertextEpoch, recipient, threshold, verifyingShares, binding})
 ```
+
+`decrypt` takes the envelope's parts rather than its bytes, and refuses to request
+authorization until it has the client recipient, the recipient-bound `binding`, the
+`ciphertextEpoch` and an authenticated sharing quorum (`verifyingShares` and `threshold`).
+Create the recipient before authorization: keepers seal their contributions to its public key,
+so no keeper or verifier ever holds the plaintext. `binding.payloadDigest` must commit to
+exactly this ciphertext, identity, epoch and recipient, and `binding.chainId` must match the
+chain; `decrypt` checks both and compares the epoch and threshold with the canonical slot.
+`decryptingSet` and `blsPeers` are historical fields that client-sealed delivery ignores.
 
 `examples/committee-slot.ts` in the installed package is a runnable version.
 

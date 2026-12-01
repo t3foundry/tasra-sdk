@@ -1,5 +1,5 @@
 import {readFileSync, readdirSync, existsSync, statSync} from 'node:fs'
-import {dirname, resolve} from 'node:path'
+import {dirname, relative, resolve} from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const markdown = (directory: string): string[] => readdirSync(directory).flatMap(name => {
@@ -45,6 +45,27 @@ for (const [doc, marker, example] of [
 ]) {
   const snippet = readFileSync(resolve(root, doc!), 'utf8').match(new RegExp(`<!-- ${marker} -->\\s*\x60\x60\x60ts\\n([\\s\\S]*?)\x60\x60\x60`))?.[1]
   if (snippet?.trim() !== readFileSync(resolve(root, example!), 'utf8').trim()) failures.push(`${doc}: tutorial differs from ${example}`)
+}
+// Every SDK import specifier a reader may copy must resolve through package.json
+// `exports`: the scoped package root or one of its exported subpaths. This covers
+// import/export/require syntax (fenced or inline) and bare specifiers named in
+// inline code or bold, such as module tables. Other packages and relative paths
+// are out of scope.
+const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {name: string; exports: Record<string, unknown>}
+const allowedSpecifiers = new Set(Object.keys(manifest.exports).map(key => key === '.' ? manifest.name : `${manifest.name}/${key.slice(2)}`))
+const sdkSpecifier = /^(?:@[\w.-]+\/)?tasra-sdk(?:\/|$)|^@t3foundry\//
+const specifierFiles = [...files, ...markdown(resolve(root, 'skills-bundle'))]
+for (const file of specifierFiles) {
+  const content = readFileSync(file, 'utf8')
+  const named = [
+    ...[...content.matchAll(/\b(?:from|import|require)\s*\(?\s*(['"])([^'"\n]+)\1/g)].map(match => match[2]!),
+    ...[...content.matchAll(/(`+|\*\*)\s*((?:@[\w.-]+\/)?tasra-sdk(?:\/[\w./-]*)?)\s*\1/g)].map(match => match[2]!),
+  ]
+  for (const specifier of new Set(named)) {
+    if (sdkSpecifier.test(specifier) && !allowedSpecifiers.has(specifier)) {
+      failures.push(`${relative(root, file)}: import specifier '${specifier}' is not ${manifest.name} or an exported subpath`)
+    }
+  }
 }
 const published = JSON.parse(readFileSync(resolve(root, 'publication.json'), 'utf8')) as {files: string[]}
 for (const name of published.files.filter(name => /\.(?:md|ts|html|json)$/.test(name))) {
