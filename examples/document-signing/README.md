@@ -16,6 +16,11 @@ npx tsx network.ts
 npm run setup
 ```
 
+`package.json` overrides `ws` to 8.23.1. `viem` and `ethers` (through the SDK) still pin `ws`
+8.21.0, which is affected by GHSA-37g9-w4hg-h9qr (memory exhaustion via unbounded automatic pong
+responses). npm applies overrides only in the root project, so keep this one in your application
+until both libraries ship a patched `ws`.
+
 `network.ts` downloads the current testnet manifest from
 [tasra-releases](https://github.com/t3foundry/tasra-releases/tree/main/networks),
 verifies its SHA-256, and saves `network.json` and `network-pin.json`. Keep those files
