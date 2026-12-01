@@ -147,6 +147,40 @@ if its following purchase or deposit fails.
 
 **Next: [Read your slot →](read-slot.md)**
 
+## Check metered spend
+
+The slot's current creator can read what each keeper metered for the slot, without an
+operator credential. Each call reads **one page from one keeper** and returns it only after
+verifying the keeper's signatures against the key that keeper registered on chain:
+
+```ts
+import {readCreatorMeteringStatements, readCreatorAuditRecords} from '@t3foundry/tasra-sdk/chain'
+
+// Keepers return statements for windows that start within [from, to] (Unix seconds).
+const page = await readCreatorMeteringStatements(chain, {slotId, keeper, signer: creator, from, to})
+for (const {statement} of page.statements) {
+  console.log(statement.windowStart, statement.bySubject) // [{subject, ops}] for each presentation
+}
+// Read the next page with `from: page.nextFrom` until nextFrom is null.
+
+// Records of individual operations, newest first: audit-sign, audit-decrypt or audit-ibe-extract.
+const audit = await readCreatorAuditRecords(chain, {slotId, keeper, signer: creator, resource: 'audit-sign', from, to})
+// Read the next page with `cursor: audit.nextCursor`.
+```
+
+- `keeper` is an operator address from `KeyRegistry.assignedNodes(slotId)`. The SDK refuses a
+  keeper that is not assigned to the slot.
+- `signer` signs one EIP-712 request for each page, valid for up to 300 seconds at that keeper
+  only. A creator can delegate the `read-metering` or `read-audit` action to another key (for
+  example a finance key) and pass that delegation as `delegation`.
+- The network bills a window at the highest count per subject reported by any of the slot's
+  keepers. To reconcile a bill, read every assigned keeper and take that maximum.
+- A subject is a presentation's `vp_hash`, not a stable user identity. Keepers keep statements
+  for 62 days and audit records for 30 days by default, so export them regularly.
+- A refusal is a `CreatorReadError`. `code: 'refused'` carries the keeper's `status` and
+  `keeperCode`, for example `not_creator` after the slot has been transferred. `unsupported`
+  means the keeper is older than these reads.
+
 ## When a slot's credit runs out
 
 Usage is settled after it happens, so the SDK has no per-operation funding refusal to catch.

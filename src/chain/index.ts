@@ -97,6 +97,13 @@ export {readCustodyHealth, verifyCustodyHealthReply, parseCustodyStatement, cust
   custodyStatementIsCurrent, assessCustodyHealth, CustodyHealthError, CUSTODY_HEALTH_DOMAIN, CUSTODY_STATEMENT_MAX_AGE_SECS} from './custodyHealth.js'
 export type {CustodyStatement, CustodyFailure, CustodyReshareState, CustodyHealthErrorCode, ExpectedCustodyReply, VerifiedCustodyReport,
   CustodyHealthLevel, ReadCustodyHealthOptions, CustodyHealthReport} from './custodyHealth.js'
+// ADR-0100: a slot creator's own keeper-signed metering statements and audit records.
+export {readCreatorMeteringStatements, readCreatorAuditRecords, verifyCreatorStatementPage, verifyCreatorAuditPage, verifyMeteringStatement,
+  creatorReadRequestBytes, creatorReadRequestDigest, creatorReadTypedData, creatorIdentityRef, CreatorReadError,
+  CREATOR_READ_DOMAIN, CREATOR_STATEMENT_PAGE_DOMAIN, CREATOR_AUDIT_PAGE_DOMAIN, METERING_STATEMENT_DOMAIN, WINDOW_STATEMENT_DOMAIN,
+  CREATOR_IDENTITY_REF_DOMAIN, READ_METERING_ACTION, READ_AUDIT_ACTION} from './creatorReads.js'
+export type {CreatorReadResource, CreatorAuditResource, CreatorReadRequest, CreatorReadErrorCode, MeteringStatement, VerifiedMeteringStatement,
+  CreatorStatementPage, CreatorAuditRow, CreatorAuditPage, ExpectedCreatorPage, CreatorReadOptions} from './creatorReads.js'
 export type {
   CreateSlotArgs,
   CreateSlotFromPolicyArgs,
