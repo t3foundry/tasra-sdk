@@ -227,3 +227,59 @@ export function decodeKeyRotationLockedLogs(logs: readonly Log[], keyRegistry?: 
     .filter(l => !keyRegistry || l.address.toLowerCase() === keyRegistry.toLowerCase())
     .map(l => ({slotId: l.args.slotId, address: l.address, blockNumber: l.blockNumber ?? null, transactionHash: l.transactionHash ?? null}))
 }
+
+/**
+ * A rotation bound to an epoch (`rotateKey(slotId, reason, {expectedEpoch})`) that the slot has
+ * already moved past: refused before signing, or reverted on chain as
+ * `StaleEpoch(expectedEpoch, currentEpoch)`. Never retryable: the identical call is refused again.
+ * Read the slot and decide afresh whether the key at `currentEpoch` needs rotating; after a retry
+ * of your own rotation, `currentEpoch` above `expectedEpoch` usually means the first send landed.
+ */
+export class StaleEpochError extends TasraError {
+  /** Stable refusal category. */
+  readonly code = 'stale-epoch' as const
+  /** Slot the refused rotation targeted. */
+  readonly slotId: Hex
+  /** Epoch the caller decided to rotate. */
+  readonly expectedEpoch: bigint
+  /** Epoch the slot is at now. */
+  readonly currentEpoch: bigint
+  /** Transaction that mined and reverted, when the refusal came from its receipt. */
+  readonly txHash?: Hex
+
+  constructor(slotId: Hex, expectedEpoch: bigint, currentEpoch: bigint, opts: {txHash?: Hex; cause?: unknown} = {}) {
+    super(`rotateKeyAtEpoch: slot ${slotId} is at epoch ${currentEpoch}, not the expected epoch ${expectedEpoch}; `
+      + `the rotation was not counted. Read the slot and decide again whether epoch ${currentEpoch} needs rotating`,
+    {cause: opts.cause})
+    this.slotId = slotId
+    this.expectedEpoch = expectedEpoch
+    this.currentEpoch = currentEpoch
+    if (opts.txHash !== undefined) this.txHash = opts.txHash
+  }
+}
+
+const STALE_EPOCH_ITEMS = keyRegistryAbi.filter(i => i.type === 'error' && i.name === 'StaleEpoch')
+
+/**
+ * `{submitted, current}` of a `StaleEpoch(uint64,uint64)` revert carried by `error`; `undefined`
+ * for anything else. Internal to the write client.
+ * @param error A viem or RPC error carrying revert data.
+ */
+export function staleEpochRevert(error: unknown): {submitted: bigint; current: bigint} | undefined {
+  // viem's ContractFunctionRevertedError keeps the raw bytes as `raw` (its `data` is the decoded
+  // object); an RPC error keeps them as `data`. Try each error in the cause chain.
+  const seen = new Set<unknown>()
+  for (let e: unknown = error; e && typeof e === 'object' && !seen.has(e); e = (e as {cause?: unknown}).cause) {
+    seen.add(e)
+    for (const data of [revertData({data: (e as {data?: unknown}).data}), revertData({data: (e as {raw?: unknown}).raw})]) {
+      if (!data) continue
+      try {
+        const [submitted, current] = decodeErrorResult({abi: STALE_EPOCH_ITEMS, data}).args as readonly [bigint, bigint]
+        return {submitted, current}
+      } catch {
+        // another error; keep looking
+      }
+    }
+  }
+  return undefined
+}
