@@ -110,6 +110,21 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
   before the relay deadline"). Authorization is now bounded by the signed forward request
   instead: its `signal` aborts 60 s before the request's own deadline, which leaves time to
   forward and verify it, and nothing is forwarded after that.
+- Agent skills (`@t3foundry/tasra-skills`): every `SKILL.md` frontmatter is valid YAML again
+  (`metadata.package` is quoted; a plain scalar cannot start with `@`). The bundle README links
+  to `skills/<name>/SKILL.md`, no longer claims the SDK package ships the skills (install them
+  with `npx @t3foundry/tasra-skills`), and `bundle.json` reports the package version. Code
+  blocks use real exports: the `tasra-encryption` example uses `TasraClient` and the recipient-bound
+  decrypt path, its reference replaces misspelled or nonexistent APIs and documents that
+  `decryptCustody`/`decryptWithShardDelivery` are retired in favour of
+  `decryptWithCommitteePartials`, and the committee-path `kk.decrypt` example passes the
+  required recipient, binding, epoch, verifying shares and threshold. The skills now describe
+  dual-control IBE extraction (operation approval bundles) and `SlotBalanceError` (HTTP 402).
+  A new hermetic test (`test/specs/skills-bundle.test.ts`) parses the frontmatter, resolves links
+  and type-checks every TypeScript block against the SDK's public entry points.
+- `docs/application-api.md` and `docs/native-approvals.md` no longer say multi-approver IBE is
+  unsupported: native FROST approval requests cover FROST signing, and dual-control IBE
+  extraction uses an approval bundle (`dualControl`, kind `ibe-extract`).
 
 ## [0.5.0] — 2026-11-24
 

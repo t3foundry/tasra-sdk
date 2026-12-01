@@ -1,6 +1,6 @@
 {
   "name": "tasra-sdk-skills",
-  "version": "0.3.0-next.0",
+  "version": "1.0.7",
   "description": "Agent skills for the Tasra SDK — credential-controlled slots, distributed encryption and signing, and on-chain operations.",
   "skills": [
     "tasra-getting-started",

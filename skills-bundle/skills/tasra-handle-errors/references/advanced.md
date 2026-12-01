@@ -69,6 +69,7 @@ async function withReadRetry<T>(op: () => Promise<T>, reclaim: () => Promise<boo
 | `TasraError` | base; `retryable`, optional `cause` | per subclass |
 | `TasraHttpError` | `status`, `url`, `body` (≤ 200 chars) | 5xx and 429 |
 | `AuthDeniedError` | extends `TasraHttpError`; HTTP 401/403 | never |
+| `SlotBalanceError` | extends `TasraHttpError`; HTTP 402, `code: 'slot-balance'`: the slot's balance does not cover its unsettled metered work. Nothing ran; the slot's owner funds the slot (`fundSlot`) | never |
 | `NodeUnreachableError` | `url`; no HTTP answer at all (DNS, refused, CORS, timeout) | yes |
 | `ThresholdNotMetError` | `got`, `need`, `reasons[]` | defaults to yes; a thrower may pass `retryable: false` |
 | `RouteRetiredError` | extends `TasraHttpError`; `code: 'route-retired'`, `route`, `replacement` — a keeper does not serve a legacy route (today `nodeApi.metering` without `metering_bearer_route`) | never |

@@ -3,8 +3,8 @@ name: tasra-encryption
 description: Encrypt and decrypt data with typed BLS KEM slots. Use for encrypted notes, private records, share provenance and large encrypted objects.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
-  sources: "node_modules/@t3foundry/tasra-sdk/dist/app/client.d.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/extraction.d.ts, node_modules/@t3foundry/tasra-sdk/src/crypto/kem, node_modules/@t3foundry/tasra-sdk/dist/crypto/envelope.d.ts"
+  package: "@t3foundry/tasra-skills"
+  sources: "node_modules/@t3foundry/tasra-sdk/dist/app/client.d.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/extraction.d.ts, node_modules/@t3foundry/tasra-sdk/dist/crypto/kem.d.ts, node_modules/@t3foundry/tasra-sdk/dist/crypto/envelope.d.ts"
 ---
 
 # Encrypt data with BLS KEM
@@ -98,87 +98,92 @@ keys: `manifest` (record identity and cryptographic parameters) and `envelope`
 
 ## Full example
 
+The complete, type-checked application is `examples/encrypted-notes.ts` in the installed SDK;
+`docs/encrypted-notes.md` explains how to run it. Its core, using the manifest-first `TasraClient`:
+
 ```ts
-import { createTasra, createIdentity, issueCredential, credentialPolicy, credentialAuthorization } from '@t3foundry/tasra-sdk/app'
-import { webcrypto } from 'node:crypto'  // or Web Crypto API in the browser
+import {randomUUID, webcrypto} from 'node:crypto'  // or the Web Crypto API in the browser
+import {sha256} from '@noble/hashes/sha256'
+import {utf8ToBytes} from '@noble/hashes/utils'
+import {TasraClient, type BlsSlot} from '@t3foundry/tasra-sdk/app'
+import {createFileStore} from '@t3foundry/tasra-sdk/app/node'
+import {createDecryptionRecipient, hexToBytes, type Ciphertext} from '@t3foundry/tasra-sdk'
+import {discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'
 
 // ── Setup ───────────────────────────────────────────────────────
-const tasra = createTasra({ deployment })
-const alice = createIdentity()
-const issuer = createIdentity()
+// manifest: the checksum-verified deployment manifest (see tasra-chain).
+const store = createFileStore('.tasra/notes')
+const wallet = new TasraClient({manifest}).wallets.create() // fund it with gas before creating slots
+const tasra = new TasraClient({manifest, wallet, store})
+const issuer = tasra.identities.create()
+const alice = tasra.identities.create()
+const recordId = randomUUID()
+const aad = sha256(utf8ToBytes(`tasra-encrypt/v2:${recordId}`))
 
-// Create the slot with a credential-gated rule
-const policy = credentialPolicy({
-  issuer: issuer.did,
-  type:   'DocumentReader',
-  subjects: [alice.did],
-})
-const slotId = await createSlot(tasra, { mode: 'bls', rule: policy })
+// Create the slot with a credential-gated rule (the SDK creates, provisions and readies it)
+const policy = tasra.credentials.policy({issuer, type: 'DocumentReader', subjects: [alice.did]})
+const notes = await tasra.slots.create({name: 'private-notes', mode: 'bls', policy,
+  threshold: {k: 2, n: 3}, verifiers: {committee: 3, quorum: 2}})
+// Fund the slot's TSRA usage credit before decrypting (docs/funding.md).
 
-// Issue Alice a credential
-const credential = issueCredential({ issuer, holder: alice, type: 'DocumentReader', claims: {} })
+// Issue Alice a holder-bound credential
+const credential = tasra.credentials.issue({issuer, holder: alice, type: 'DocumentReader', claims: {}})
 
 // ── Encrypt (producer — no credential needed) ──────────────
-async function encryptNote(
-  tasra: TasraApplication, slotId: `0x${string}`,
-  note: Uint8Array, aad: Uint8Array,
-): Promise<{ kemCt: Ciphertext; aesCt: Uint8Array; iv: Uint8Array }> {
+async function encryptNote(slot: BlsSlot, note: Uint8Array, aad: Uint8Array):
+  Promise<{kemCt: Ciphertext; aesCt: Uint8Array; iv: Uint8Array}> {
   // 1. Generate a random AES-256 data key
   const dataKey = webcrypto.getRandomValues(new Uint8Array(32))
-
   // 2. Encrypt the payload with AES-256-GCM
   const iv = webcrypto.getRandomValues(new Uint8Array(12))
   const aesKey = await webcrypto.subtle.importKey('raw', dataKey, 'AES-GCM', false, ['encrypt'])
-  const aesCt = new Uint8Array(await webcrypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: aad }, aesKey, note,
-  ))
-
-  // 3. BLS KEM-wrap the data key
-  const slot = await tasra.slots.bls(slotId)
+  const aesCt = new Uint8Array(await webcrypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: aad}, aesKey, note))
+  // 3. BLS KEM-wrap the data key, then zeroize it
   const kemCt = await slot.encrypt(aad, dataKey)
-
-  // 4. Zeroize the data key
   dataKey.fill(0)
-
-  return { kemCt, aesCt, iv }
+  return {kemCt, aesCt, iv}
 }
 
 // ── Decrypt (consumer — credential required) ──────────────
-async function decryptNote(
-  tasra: TasraApplication, slotId: `0x${string}`,
-  kemCt: Ciphertext, aesCt: Uint8Array, iv: Uint8Array,
-  aad: Uint8Array, credential: string,
-): Promise<Uint8Array> {
-  // Authorize per-operation — presents credential to verifier committee
-  const authorize = credentialAuthorization({
-    verifierAgentUrl,
-    signer:   alice.issuer as TypedDataSigner,
+// A fresh client recipient plus the slot's authenticated verifying shares: keepers seal
+// their partials to the recipient, and only this client combines them.
+async function sealedTo(slot: BlsSlot) {
+  const chain = tasra.chain
+  const [canonical, chainId, operators] = await Promise.all([chain.readers.keyRegistry.getKeySlot(slot.slotId),
+    chain.client.getChainId(), chain.readers.keyRegistry.assignedNodes(slot.slotId)])
+  const keepers = await Promise.all(operators.map(async operator => {
+    const node = await chain.readers.nodeRegistry.nodeOf(operator)
+    return {operator, nodeUrl: node.url, publicKey: hexToBytes(node.pubkey)}
+  }))
+  const sharing = await discoverBlsSharing({chainId, slotId: slot.slotId, epoch: Number(canonical.epoch),
+    committeeVersion: Number(canonical.committeeVersion), threshold: canonical.threshold.k, keepers})
+  return {recipient: await createDecryptionRecipient(), verifyingShares: sharing.verifyingShares}
+}
+
+async function decryptNote(slot: BlsSlot, kemCt: Ciphertext, aesCt: Uint8Array, iv: Uint8Array,
+  aad: Uint8Array): Promise<Uint8Array> {
+  // Authorize per operation — Alice presents her credential to the verifier committee
+  const authorize = tasra.credentials.authorize({
+    verifierAgentUrl: tasra.verifierAgentUrl!, // an approved verifier agent
+    signer: wallet.signer,                     // creator or delegated EIP-712 signer
     identity: alice,
     credentials: [credential],
-    approve:  req => { /* display consent dialog */; return true },
+    approve: () => true,                       // show a consent dialog here
   })
-
-  // 1. BLS KEM-recovers the symmetric key
-  const slot = await tasra.slots.bls(slotId)
-  // recipient: createDecryptionRecipient(); verifyingShares: discoverBlsSharing(...).verifyingShares
-  const { plaintext: dataKey } = await slot.decrypt(aad, kemCt, {
-    recipient, verifyingShares,
-    authorize,
-    requireReceipts: true,
-    description: `Decrypt note`,
-  })
-
-  // 2. Decrypt the payload with AES-256-GCM
-  const aesKey = await webcrypto.subtle.importKey('raw', dataKey, 'AES-GCM', false, ['decrypt'])
-  const note = new Uint8Array(await webcrypto.subtle.decrypt(
-    { name: 'AES-GCM', iv, additionalData: aad }, aesKey, aesCt,
-  ))
-
-  // 3. Zeroize the data key
-  dataKey.fill(0)
-
-  return note
+  // 1. The BLS KEM recovers the symmetric key
+  const {plaintext: dataKey} = await slot.decrypt(aad, kemCt, {...await sealedTo(slot), authorize,
+    requireReceipts: true, signal: AbortSignal.timeout(120_000)})
+  try {
+    // 2. Decrypt the payload with AES-256-GCM
+    const aesKey = await webcrypto.subtle.importKey('raw', dataKey, 'AES-GCM', false, ['decrypt'])
+    return new Uint8Array(await webcrypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: aad}, aesKey, aesCt))
+  } finally {
+    dataKey.fill(0) // 3. Zeroize the data key
+  }
 }
+
+const sealed = await encryptNote(notes, new TextEncoder().encode('A private note'), aad)
+const opened = await decryptNote(notes, sealed.kemCt, sealed.aesCt, sealed.iv, aad)
 ```
 
 Encryption needs only the slot's public group key — no credential, no network
@@ -189,7 +194,8 @@ Uint8Array`, `evidence` and `shareTrust`. Always zeroize key buffers when done.
 
 ## Integrating an existing application
 
-`decryptIdentityStrict` from `@t3foundry/tasra-sdk/committee` accepts an independently
+For identity-based (IBE) ciphertexts, `decryptIdentityStrict` (and `extractIdentityStrict`)
+from `@t3foundry/tasra-sdk/committee` accepts an independently
 anchored group key, expected slot/epoch/threshold and assigned operator
 identities/public keys. Supply the operation's token and verifier membership
 proofs; do not rebuild collection/combination around untrusted response data.
