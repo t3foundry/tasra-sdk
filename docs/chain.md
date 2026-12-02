@@ -122,11 +122,6 @@ loaded when you need it):
 - **Sovereign write client** — `createTasraWriteClient` / `generateClientKey`:
   a client signs its own slot creation (incl. commit-reveal) + settlement funding,
   no relayer.
-- **Slot-driven JWT client** — `createTasraSlotClient`: same surface as
-  `createTasraClient`, but endpoints come from the registry — the keeper nodes from the
-  slot's on-chain committee (`assignedNodes`) and the **verifier chosen from the on-chain
-  verifier set** (`keccak256("verifier")`). That chosen verifier mints the session JWT, so
-  the verifier participates in session authorization (`onResolve` surfaces which one).
 - **Slot-driven committee client** — `createCommitteeSlotClient`: the committee path
   from just a **slot id**, with **no static fallback**. It resolves the slot's keeper node
   and the active verifier set **only from chain** (`resolveSlotKeeperUrls`,
@@ -183,8 +178,7 @@ The committee path derives its keeper node and verifier set from the slot id and
 **no static list at all** — a slot is bound to its keeper committee on-chain at creation, and
 verifiers are discovered network-wide by their `keccak256("verifier")` tag. "Random verifier
 selection" is the beacon-seeded, verifiable on-chain committee draw, not a client
-coin-flip. And unlike the JWT-path `Session` — whose `decrypt` reconstructs the master key
-client-side — committee `sign`/`decrypt` are **node-coordinated: the key is never
+coin-flip. Committee `sign`/`decrypt` are **node-coordinated: the key is never
 reassembled**. Keepers enforce authorization; metering and audit behavior depend
 on deployment configuration. The flow
 refuses to proceed unless the trustless on-chain verifier-set proofs are derivable, so it

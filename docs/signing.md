@@ -1,6 +1,6 @@
-# Sign Ethereum transactions (ethers / viem / Hardhat)
+# Sign Ethereum transactions
 
-> Threshold ECDSA for EVM accounts, wired into ethers, viem and Hardhat.
+> Threshold ECDSA for EVM accounts, with a viem adapter.
 
 ## Before you start
 
@@ -90,78 +90,41 @@ non-Ethereum replies, and malformed responses throw. HTTP failures use SDK error
 classes; 401/403 is an authorization denial. The helper does not retry or fall back
 to JWT authorization. Verify signature recovery and transaction receipts as in the tutorial.
 
-## JWT-compatible adapters
+## Use viem
 
-The adapters below use the **JWT-authorized `/v1/sign/eoa-digest` route**. Confirm that
-your fleet supports it. A request-bound verifier-agent compound authorization is not
-a replacement JWT for these adapters. Running their offline self-tests does not
-establish live compatibility.
-
-For an EVM project, a **threshold-ECDSA (tECDSA) slot** *is* an Ethereum account
-whose key is split across the fleet — every signature needs k-of-n nodes and no
-machine ever holds the whole key. `signEoaDigest` signs a 32-byte prehash and
-returns Ethereum `{r, s, yParity}`; `addressFromEoaPubkey` derives the EOA's
-EIP-55 address from its secp256k1 group key (using only `@noble`):
-
-```ts
-import {signEoaDigest, ethSignatureV, addressFromEoaPubkey} from '@t3foundry/tasra-sdk'
-
-const {groupPublicKey, r, s, yParity} = await signEoaDigest({nodeUrl, jwt, slotId, digest})
-const from = addressFromEoaPubkey(groupPublicKey) // 0x… checksummed address
-const v = ethSignatureV(yParity, chainId) // EIP-155 v
-```
-
-Wrap that in an **ethers v6 `Signer`** and it drops into ethers or Hardhat like any
-key-backed account. `examples/ethers-signer.ts` (shipped with the package) is a complete, copy-paste
-`TasraSigner extends AbstractSigner` (getAddress + signTransaction / signMessage /
-signTypedData), with the JWT supplied by your `getJwt` callback:
-
-```ts
-import {redeemRenewalToken} from '@t3foundry/tasra-sdk'
-import {TasraSigner} from './tasra-signer' // copied from the package's examples/ethers-signer.ts
-
-const signer = new TasraSigner({
-  nodes, slotId, // a tECDSA signing slot
-  getJwt: async () => (await redeemRenewalToken(verifier, renewalToken)).token,
-}).connect(provider)
-
-await signer.getAddress()
-await signer.sendTransaction({to, value}) // signed by the fleet, broadcast via the provider
-
-// Hardhat: const c = await ethers.getContractAt(abi, addr, signer.connect(ethers.provider))
-//          await c.transfer(to, amount)
-```
-
-Prefer **viem** (and thus wagmi, or an ERC-4337 stack)? `examples/viem-account.ts`
-(shipped with the package) is the same adapter as a viem `LocalAccount` via `toAccount`. viem is
-included by the SDK. If your application imports viem directly, declare it alongside:
+`toViemAccount` from `@t3foundry/tasra-sdk/app` turns a tECDSA slot into a viem
+`LocalAccount`, so it works with viem's `createWalletClient` (and stacks built on
+viem). viem is included by the SDK; if your application imports viem directly,
+declare it alongside.
 
 ```ts
 import {createWalletClient, http} from 'viem'
-import {redeemRenewalToken} from '@t3foundry/tasra-sdk'
-import {createTasraAccount} from './tasra-account' // copied from the package's examples/viem-account.ts
+import {toViemAccount} from '@t3foundry/tasra-sdk/app'
 
-const account = await createTasraAccount({
-  nodes, slotId, // a tECDSA signing slot
-  getJwt: async () => (await redeemRenewalToken(verifier, renewalToken)).token,
-})
+const slot = await tasra.slots.ecdsa(slotId)
+const account = await toViemAccount(slot, {authorize})
 const wallet = createWalletClient({account, chain, transport: http(rpcUrl)})
 await wallet.sendTransaction({to, value}) // signed by the fleet
 ```
 
-Both are just adapters — the SDK's shipped surface stays signer-lib-agnostic (the
-address helper uses only `@noble`; `ethers` is a dev-only dependency for that example,
-while viem is included by the SDK). **Note:** the node's `/v1/sign/eoa-digest` path
-may be feature-gated in your deployment; each example's offline self-test
-(`npm run example:ethers` / `npm run example:viem`) proves the signature assembly
-end-to-end with a local stand-in key.
+Each signing call requests fresh authorization through `authorize` (see
+[credential-based signing](#sign-with-credential-based-authorization)). The adapter
+signs messages, typed data and transactions, checks that the signature recovers to
+the slot's address, and never broadcasts by itself. Store a signed transaction and
+its hash before sending it; after a lost response, look up that hash before
+considering another submission.
+
+The SDK ships no ethers `Signer` adapter. An ethers or Hardhat project can build one
+on `committeeSignEoaDigest` ([advanced adapter](#advanced-committee-signing-adapter)),
+using `ethSignatureV` and `addressFromEoaPubkey` from `@t3foundry/tasra-sdk` for the
+EIP-155 `v` and the EIP-55 address.
 
 ## Allow Alice and Bob to use one account
 
 Both users target the **same slot ID**, so both sign from the same Ethereum address.
 Give each user their own holder key and an issuer credential accepted by the slot's
 rule. Obtain fresh authorization for the acting user before each operation; do not
-share a renewal token between users.
+share an authorization between users.
 
 A rule allowing Alice **or** Bob permits either user to sign independently. Requiring
 both users to approve the same transaction is a different authorization workflow;

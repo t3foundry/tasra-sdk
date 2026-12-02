@@ -57,10 +57,10 @@ export default defineConfig({
       // suites only, so two kinds of low directory are mixed together and they are not
       // the same thing:
       //
-      //   STRUCTURAL — `src/decryption` (~6%) and `src/slots` (0%) are HTTP orchestration
-      //   against real keepers and a live faucet. They are covered by test/e2e, which
+      //   STRUCTURAL — `src/decryption` (~6%) is HTTP orchestration
+      //   against real keepers. It is covered by test/e2e, which
       //   needs a deployment and cannot run here. Low is expected, not neglect — but it
-      //   does mean CI never exercises them, so a change there is caught only by running
+      //   does mean CI never exercises it, so a change there is caught only by running
       //   the live suite.
       //
       //   A REAL GAP — reachable with a stubbed `fetch`. THIS LIST IS NOW EMPTY. Every
@@ -70,12 +70,10 @@ export default defineConfig({
       //
       // Every other directory came OFF that list by being tested rather than by being
       // excluded, which is where these numbers came from:
-      //   src/client       ~55%/~43% → ~99%/~92%  (client.auth.ts, client.rotation.ts,
-      //                                            client.session-edges.ts)
       //   src/committee    ~71%/~62% → ~98%/~98%  (committee.one-call.ts, committee.guards.ts)
       //   src/crypto       ~91%/~71% → ~98%/~97%  (crypto.guards.ts)
       //   src/chain        ~70%/~75% → ~93%/~89%  (chain.format.ts, chain.read-client.ts,
-      //                                            chain.slot-client.ts, chain.write-actions.ts,
+      //                                            chain.write-actions.ts,
       //                                            chain.offchain.ts, chain.manifest.test.ts)
       //   src/signing      ~51%/~39% → ~99%/~86%  (signing.paths.ts)
       //   src/oid4vp       ~78%/~67% → 100%/~95%  (oid4vp.primitives.ts, oid4vp.flows.ts)
@@ -118,13 +116,6 @@ export default defineConfig({
       //     'number')` cannot fire. The comment above it says it is enforced by hand because
       //     "nothing else would notice" — something else does now.
       //   • `e instanceof Error` false arms around JSON.parse: it only ever throws SyntaxError.
-      //
-      // A redundant guard found this way has since been FIXED rather than left: session.ts's
-      // `#reassemble` used to repeat `ensureFresh`'s JWT-renewal condition on a path nothing
-      // could reach, so relaxing the skew in one place would have left the other enforcing the
-      // old rule. Both now call one private `#renewJwtIfStale`, and session.ts went to 100%
-      // statements/functions/lines as a result — the unreachable branches disappeared because
-      // the duplication did, not because a test contorted its way into them.
     },
   },
 })

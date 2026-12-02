@@ -11,8 +11,7 @@ native approval POSTs or signing requests with an uncertain outcome.
 # The committee path
 
 
-The JWT path's `Session.decrypt` reconstructs the master key in your process.
-The committee path never does: per request, a verifier committee drawn by the
+The committee path never reconstructs the master key in your process: per request, a verifier committee drawn by the
 on-chain beacon co-signs one compound authorization token, and the keepers run
 the sign or decrypt ceremony themselves, authorized, metered and audited at the
 node. Endpoints come only from chain; there is no static fallback, and the flow

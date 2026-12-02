@@ -1,7 +1,7 @@
 // Bounded, jittered waits for requests that are safe to send again.
 //
 // Services answer load and capacity refusals with a status and, often, a `Retry-After`
-// header: the verifier's nonce and renewal stores (429, SP-11), the relayer's busy lanes,
+// header: the verifier's nonce store (429, SP-11), the relayer's busy lanes,
 // full journal and unavailable shared budget (422 `rejected`), and generic 503s. This
 // module turns that header into a wait the caller can bound.
 //

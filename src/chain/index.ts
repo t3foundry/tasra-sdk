@@ -147,16 +147,6 @@ export type {
   CommitteeDecryptOptions,
 } from './committeeClient.js'
 
-// Slot-driven managed JWT client: discovers the slot's keeper nodes and CHOOSES a verifier
-// from chain (that verifier mints the JWT), then opens a managed session - same surface as
-// createTasraClient but endpoints come from the registry, not static config.
-export {createTasraSlotClient} from './slotClient.js'
-export type {
-  TasraSlotClient,
-  TasraSlotClientConfig,
-  ResolvedEndpoints,
-} from './slotClient.js'
-
 // Provider-owned service directory (metadata; endpoint authentication remains separate).
 export {SERVICE_TYPES, SERVICE_STATUSES, deriveServiceId, hashServiceManifest, readApprovedServiceRecord} from './services.js'
 export type {ServiceType, ServiceStatus, ServiceRecord, ServiceApproval} from './services.js'

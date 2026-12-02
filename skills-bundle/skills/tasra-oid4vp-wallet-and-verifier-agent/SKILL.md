@@ -79,8 +79,8 @@ Synthetic tutorial credentials are not a production identity-enrollment scheme.
 For receiving credentials, SD-JWT disclosure selection, DID resolution, TLS trust,
 issuer APIs, or explicitly requested OAuth/DPoP flows, read
 [wallet, issuer and verifier-agent details](references/advanced.md) and the installed
-declarations. Those specialized flows remain supported; OAuth is not a legacy
-`SessionAuth` mode.
+declarations. Those specialized flows remain supported; OAuth runs as a verifier-agent
+`oauth` session kind.
 
 A local filter rejecting a credential is good wallet behavior, but server refusal
 acceptance must deliberately reach the verifier as shown by the complete examples.
