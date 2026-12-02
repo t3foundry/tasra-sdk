@@ -3515,7 +3515,7 @@ Fields:
 - **` signal `**: Cancel the complete fan-out, including approvals and response bodies.
 - **` verifyingShares `**: Authenticate this package against the slot's published commitment before use. Keys are keeper identifiers, values are 144-byte G2 || G1 verifying shares.
 - **` fetchImpl `**: Guarded HTTP transport; defaults to global fetch.
-- **` requestId `**: Use the same id when producing the KEM owner signature.
+- **` requestId `**: Sent as `x-request-id`. Use the same id when producing the KEM owner signature.
 
 ### CommitteeSignOptions
 
@@ -5683,7 +5683,7 @@ Fields:
 - **` signal `**: Cancel the complete fan-out, including approvals and response bodies.
 - **` verifyingShares `**: Authenticate this package against the slot's published commitment before use. Keys are keeper identifiers, values are 144-byte G2 || G1 verifying shares.
 - **` fetchImpl `**: Guarded HTTP transport; defaults to global fetch.
-- **` requestId `**: Use the same id when producing the KEM owner signature.
+- **` requestId `**: Sent as `x-request-id`. Use the same id when producing the KEM owner signature.
 
 ### SlotCommitteeSignOptions
 

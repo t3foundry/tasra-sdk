@@ -114,7 +114,7 @@ Distinct from a generic HTTP error because the committee flow polls several
 verifiers and tolerates individual refusals as long as a quorum co-signs - see
 [ThresholdNotMetError](#thresholdnotmeterror) for the failure that means the quorum was missed.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L77)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L78)
 
 Import: `import {CommitteeAuthorizeError} from '@t3foundry/tasra-sdk'`
 
@@ -430,7 +430,7 @@ execution, at least one of them stale. The grant cannot be renewed by the SDK (a
 is a new wallet presentation): the caller confirms the staleness itself (a keeper's word is
 not proof - read the beacon) and asks for a fresh grant, once. Retryable on a new grant only.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L194)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L211)
 
 Import: `import {StaleGrantError} from '@t3foundry/tasra-sdk'`
 
@@ -998,7 +998,7 @@ Collect the first threshold of distinct, locally opened and verified contributio
 The whole fan-out is bounded to 15 seconds. Outstanding reads are cancelled at quorum;
 invalid, duplicate and late contributions are cleared. The caller owns returned values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L78)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L88)
 
 Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk'`
 
@@ -1226,7 +1226,7 @@ Returns:
 Collect and combine recipient-sealed KEM contributions locally, then clear all partials.
 Servers receive only the authorized public recipient and never the recovered plaintext.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L231)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L248)
 
 Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk'`
 
@@ -1690,7 +1690,7 @@ Returns: ` Promise<Uint8Array> `.
 One-call identity-scoped decrypt (the read path): token to extraction fan-out
 to verify each partial to combine to decrypt. The intermediate `sk_ID` never surfaces.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L509)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L518)
 
 Import: `import {ibeDecryptRequest} from '@t3foundry/tasra-sdk'`
 
@@ -1758,7 +1758,7 @@ compressed G1).
 ciphertext to this identity. Prefer [ibeDecryptRequest](#ibedecryptrequest), which combines,
 decrypts and drops it. Zeroize the returned bytes when done.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L491)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L500)
 
 Import: `import {ibeExtractRequest} from '@t3foundry/tasra-sdk'`
 
@@ -2407,7 +2407,7 @@ down are skipped; throws - naming every node and its reason - only when NONE ser
 The caller combines with `ibeCombineDecrypt`/`ibeCombineExtract`, which pairing-verify
 each partial (identifiable abort names the node via the identifier).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L737)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L742)
 
 Import: `import {requestIbeExtractionPartials} from '@t3foundry/tasra-sdk'`
 
@@ -3697,7 +3697,7 @@ Fields:
 
 One node's extraction partial, decoded from the wire.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L588)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L589)
 
 ```ts
 export interface IbeExtractionPartial {
@@ -3725,7 +3725,7 @@ Fields:
 
 Committee authorization and keeper endpoints for extracting shares of one IBE identity key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L606)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L607)
 
 ```ts
 export interface IbeExtractOpts {
@@ -3742,6 +3742,7 @@ export interface IbeExtractOpts {
     identity: string;
     dualControl?: DualOperationProof;
     userSignature?: Uint8Array;
+    ownerSigner?: OwnerSigner;
     ciphertextEpoch?: number;
     verifierProofs?: VerifierProof[];
 }
@@ -3761,7 +3762,8 @@ Fields:
 - **` committeeToken `**: MUST be identity-scoped: the keeper enforces `identity_hash == keccak256(identity)`.
 - **` identity `**: The requested IBE identity, in the clear (the node computes Q_ID from it).
 - **` dualControl `**: Native approvals for this exact extraction (`assembleDualOperation`), required by a slot with an approval policy. Carried in every keeper request body unchanged; each keeper re-verifies it.
-- **` userSignature `**: Owner signature over `keccak256("keykeeper:ibe-extract:v1" || identity)` when the slot has a registered `user_pubkey`.
+- **` userSignature `**: Owner signature over `keccak256("keykeeper:ibe-extract:v1" || identity)` when the slot has a registered `user_pubkey`. See `signIbeExtractUserRequest`.
+- **` ownerSigner `**: Alternative to `userSignature`: called once per fan-out with `ibeExtractUserSignatureMarker(identity)`; its 64-byte Ed25519 signature is sent to every keeper. Pass at most one of the two.
 - **` ciphertextEpoch `**: Expected key epoch of the ciphertext; used to detect rotation.
 - **` verifierProofs `**: Verifier membership proofs for the selected snapshot.
 
@@ -3769,7 +3771,7 @@ Fields:
 
 Operation-specific fields for [ibeDecryptRequest](#ibedecryptrequest) / [ibeExtractRequest](#ibeextractrequest).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L455)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L461)
 
 ```ts
 export interface IbeExtractRequestOpts extends RequestCommitteeTokenOpts {
@@ -3782,6 +3784,7 @@ export interface IbeExtractRequestOpts extends RequestCommitteeTokenOpts {
     nodeUrls: string[];
     identity: string;
     userSignature?: Uint8Array;
+    ownerSigner?: OwnerSigner;
     ciphertextEpoch?: number;
 }
 ```
@@ -3796,7 +3799,8 @@ Fields:
 - **` fetchImpl `**: HTTP transport override for keeper extraction requests.
 - **` nodeUrls `**: Base URLs of at least k keeper nodes holding the slot's BLS shards.
 - **` identity `**: The IBE identity to extract for - becomes the token's `scopedIdentity`, so a quorum attests exactly this identity and the keepers enforce the hash binding.
-- **` userSignature `**: Owner signature over the identity-bound extract marker, when the slot has one.
+- **` userSignature `**: Owner signature over the identity-bound extract marker (`ibeExtractUserSignatureMarker`), when the slot has an owner key.
+- **` ownerSigner `**: Alternative to `userSignature`: signs the identity-bound extract marker once per call.
 - **` ciphertextEpoch `**: Expected key epoch of the ciphertext; used to detect rotation.
 - **` binding `**: Exact chain-, slot-, action- and payload-bound authorization preimage; decryption must include the recipient-bound digest.
 - **` chain `**: Reader methods for the beacon and slot verifier policy.
@@ -4183,7 +4187,7 @@ Fields:
 
 Locally opened and verified contribution. Clear its value after combining or discarding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L55)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L65)
 
 ```ts
 export interface SealedPartial {
@@ -4209,7 +4213,7 @@ Fields:
 
 One keeper's HTTP refusal of a sealed request: its status, stable code and message.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L176)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L193)
 
 ```ts
 export interface SealedRefusal {
@@ -4231,7 +4235,7 @@ Fields:
 
 Recipient-bound authorization and independently authenticated keeper quorum for local decryption.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L18)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L20)
 
 ```ts
 export interface SealedRequestOpts {
@@ -4248,6 +4252,7 @@ export interface SealedRequestOpts {
     dualControl?: DualOperationProof;
     targetKeykeeper?: string;
     userSignature?: Uint8Array;
+    ownerSigner?: OwnerSigner;
     evidenceCt?: string;
     requestId?: string;
 }
@@ -4267,9 +4272,10 @@ Fields:
 - **` verifierProofs `**: Registry membership proofs for the token's anchored verifier snapshot.
 - **` dualControl `**: Native approvals for this exact operation (`assembleDualOperation`), required by a slot with an approval policy. Carried in every keeper request body unchanged; each keeper re-verifies it.
 - **` targetKeykeeper `**: Optional assigned operator address pinned by the operation policy.
-- **` userSignature `**: Slot-owner signature over the canonical KEM request when required by slot policy.
+- **` userSignature `**: Slot-owner signature when required by slot policy: over `decryptUserSignaturePayload` for a KEM decryption (bound to `requestId`), or over `ibeExtractUserSignatureMarker` for an IBE extraction.
+- **` ownerSigner `**: Alternative to `userSignature`: called once per operation with the exact bytes the keepers verify for this action, slot, ciphertext, identity and request id; must return the 64-byte Ed25519 signature of the slot's registered owner key. For a KEM decryption without a `requestId`, a random request id is generated and sent as `x-request-id`. Pass at most one of the two.
 - **` evidenceCt `**: Original sealed credential evidence associated with the compound token.
-- **` requestId `**: Use the same id when producing the KEM owner signature.
+- **` requestId `**: Sent as `x-request-id`. Use the same id when producing the KEM owner signature.
 
 ### SealedShareWire
 

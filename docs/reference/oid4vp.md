@@ -52,7 +52,7 @@ declare class VerifierAgentSessionError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 66 functions</summary>
+<summary>Browse 68 functions</summary>
 
 - [assertCompoundTokenWire](#assertcompoundtokenwire)
 - [awaitVerifierAgentResult](#awaitverifieragentresult)
@@ -96,6 +96,7 @@ Operations you can import and call.
 - [peekSdJwt](#peeksdjwt)
 - [planPresentation](#planpresentation)
 - [pollOid4vpSession](#polloid4vpsession)
+- [presentationDelegationTypedData](#presentationdelegationtypeddata)
 - [presentationOperationTypedData](#presentationoperationtypeddata)
 - [presentSdJwt](#presentsdjwt)
 - [presentToRequestUri](#presenttorequesturi)
@@ -109,6 +110,7 @@ Operations you can import and call.
 - [sdJwtClaims](#sdjwtclaims)
 - [sdJwtCredentialView](#sdjwtcredentialview)
 - [signCompactJws](#signcompactjws)
+- [signPresentationDelegation](#signpresentationdelegation)
 - [submitResponse](#submitresponse)
 - [utf8](#utf8)
 - [verificationKey](#verificationkey)
@@ -151,7 +153,7 @@ refusing side), `timeout`, `unavailable`, `protocol`, `cancelled` - and whose
 `correlation` is the session id. A token that binds another request than this session
 opened, or one whose proofs are malformed, is a `protocol` refusal: nothing is built on it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L230)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L361)
 
 Import: `import {awaitVerifierAgentResult} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -697,7 +699,7 @@ Returns: ` number `.
 
 Sign the operation and open a session; hand `qrPayload` to the wallet.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L164)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L295)
 
 Import: `import {openVerifierAgentSession} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -982,11 +984,46 @@ declare function pollOid4vpSession(verifierAgentUrl: string, sessionId: string, 
 
 Returns: ` Promise<SessionStatusResult> `.
 
+### presentationDelegationTypedData
+
+The EIP-712 typed data and signing digest a slot creator signs to delegate operation signing,
+exactly as the verifiers check it (`delegation_signing_hash`). Verifiers also require, when
+the delegate's operation arrives: the delegation is signed by the slot's CURRENT creator
+(or accepted by its ERC-1271 `isValidSignature`), names the operation's chain, slot and
+action, is unexpired and expires at most 30 days ahead, and the operation is signed by
+`delegate` with secp256k1. A transferred slot ends every delegation its old creator signed.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L205)
+
+Import: `import {presentationDelegationTypedData} from '@t3foundry/tasra-sdk/oid4vp'`
+
+```ts
+declare function presentationDelegationTypedData(input: DelegationInput): {
+    typedData: PresentationDelegationTypedData;
+    delegation: Omit<PresentationDelegation, 'signature'>;
+    digest: Uint8Array;
+};
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` input ` | ` DelegationInput ` | - Chain, KeyRegistry, delegate, slot and action scope, nonce and lifetime. |
+
+Returns:
+
+```ts
+{
+    typedData: PresentationDelegationTypedData;
+    delegation: Omit<PresentationDelegation, 'signature'>;
+    digest: Uint8Array;
+}
+```
+
 ### presentationOperationTypedData
 
 The typed data a creator (or delegate) signs, plus the wire operation and the verifier-agent's `message_hex`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L85)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L86)
 
 Import: `import {presentationOperationTypedData} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1253,6 +1290,30 @@ declare function signCompactJws(header: Record<string, unknown>, payload: Record
 
 Returns: ` string `.
 
+### signPresentationDelegation
+
+Have the slot creator sign a delegation and return it in the wire form `delegation` options take.
+The signature must recover to `creator.address`; pass `creatorIsContract` for an ERC-1271
+creator, whose signature the verifiers judge on chain instead.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L254)
+
+Import: `import {signPresentationDelegation} from '@t3foundry/tasra-sdk/oid4vp'`
+
+```ts
+declare function signPresentationDelegation(creator: DelegationTypedDataSigner, input: DelegationInput, options?: {
+    creatorIsContract?: boolean;
+}): Promise<PresentationDelegation>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` creator ` | ` DelegationTypedDataSigner ` | - The slot creator's wallet. |
+| ` input ` | ` DelegationInput ` | - Chain, KeyRegistry, delegate, slot and action scope, nonce and lifetime. |
+| ` options? ` | ` { creatorIsContract?: boolean; } ` | - `creatorIsContract` skips the local secp256k1 recovery check. |
+
+Returns: ` Promise<PresentationDelegation> `.
+
 ### submitResponse
 
 POST the built response to `response_uri`; returns the verifier-agent's `redirect_uri` when it gives one.
@@ -1322,7 +1383,7 @@ Returns: ` Jwk `.
 
 Validate request binding and proof encoding after either URL or registered-session polling.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L242)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L373)
 
 Import: `import {verifierAgentResult} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1341,7 +1402,7 @@ Returns: ` VerifierAgentResult `.
 
 The verifier-agent's `verifier_proofs` DTO (`{verifier_index, operator, pubkey, proof}`) to the SDK shape.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L205)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L336)
 
 Import: `import {verifierAgentVerifierProofs} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1524,7 +1585,7 @@ Returns: ` Promise<SessionStatusResult> `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 44 types</summary>
+<summary>Browse 47 types</summary>
 
 - [BuildResponseOpts](#buildresponseopts)
 - [BuiltResponse](#builtresponse)
@@ -1532,6 +1593,8 @@ Options, data structures and return types.
 - [CreateSessionParams](#createsessionparams)
 - [CreateSessionResult](#createsessionresult)
 - [CredentialOffer](#credentialoffer)
+- [DelegationInput](#delegationinput)
+- [DelegationTypedDataSigner](#delegationtypeddatasigner)
 - [DidDocument](#diddocument)
 - [Disclosure](#disclosure)
 - [EcJwk](#ecjwk)
@@ -1553,6 +1616,7 @@ Options, data structures and return types.
 - [ParsedSdJwt](#parsedsdjwt)
 - [PresentationCandidate](#presentationcandidate)
 - [PresentationDelegation](#presentationdelegation)
+- [PresentationDelegationTypedData](#presentationdelegationtypeddata-1)
 - [PresentationOperation](#presentationoperation)
 - [PresentationPlan](#presentationplan)
 - [PresentOpts](#presentopts)
@@ -1708,6 +1772,56 @@ Fields:
 - **` credential_issuer `**: Issuer identifier and metadata base URL.
 - **` credential_configuration_ids `**: Credential configurations available in the offer.
 - **` grants `**: Grant details, including any pre-authorized code and transaction code requirements.
+
+### DelegationInput
+
+Scope, delegate key and lifetime of a creator-signed delegation.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L172)
+
+```ts
+export interface DelegationInput {
+    chainId: number;
+    keyRegistry: `0x${string}`;
+    slotIds: ReadonlyArray<`0x${string}` | Uint8Array>;
+    delegate: `0x${string}`;
+    actions: readonly string[];
+    nonce: number;
+    exp?: number;
+    ttlSecs?: number;
+    nowSecs?: number;
+}
+```
+
+Fields:
+
+- **` chainId `**: EVM chain identifier; must equal the chain of every operation the delegate signs.
+- **` keyRegistry `**: The KeyRegistry address - the EIP-712 `verifyingContract`.
+- **` slotIds `**: 1 to 64 slots (32 bytes each) the delegate may sign operations for. Order is signed.
+- **` delegate `**: 20-byte secp256k1 address of the delegate key; it must sign each operation itself.
+- **` actions `**: 1 to 8 operation actions the delegate may sign (for example `sign`, `decrypt`).
+- **` nonce `**: Distinguishes otherwise identical delegations (rotation). Non-negative safe integer.
+- **` exp `**: Absolute expiry in Unix seconds. Overrides `ttlSecs`.
+- **` ttlSecs `**: Lifetime in seconds from `nowSecs` (default 86400). At most 30 days.
+- **` nowSecs `**: Current time override in Unix seconds.
+
+### DelegationTypedDataSigner
+
+A wallet that signs delegation typed data - a viem `LocalAccount` fits.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L238)
+
+```ts
+export interface DelegationTypedDataSigner {
+    address: `0x${string}`;
+    signTypedData(args: PresentationDelegationTypedData): Promise<`0x${string}`>;
+}
+```
+
+Fields:
+
+- **` address `**: EVM address of the slot creator.
+- **` signTypedData `**: Sign the delegation's EIP-712 payload; returns a 65-byte `r || s || v` signature.
 
 ### DidDocument
 
@@ -2040,7 +2154,7 @@ Fields:
 
 Opened wallet session with its signed operation and expected request-binding hash.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L150)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L281)
 
 ```ts
 export interface OpenedVerifierAgentSession extends CreateSessionResult {
@@ -2065,7 +2179,7 @@ Fields:
 
 Operation, signing wallet and verifier-agent endpoint for opening a presentation session.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L135)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L266)
 
 ```ts
 export interface OpenVerifierAgentSessionOpts extends OperationInput {
@@ -2098,7 +2212,7 @@ Fields:
 
 Slot operation, payload context and authorization lifetime used to construct EIP-712 typed data.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L55)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L56)
 
 ```ts
 export interface OperationInput {
@@ -2205,6 +2319,40 @@ Fields:
 - **` exp `**: Expiration time in Unix seconds.
 - **` nonce `**: Delegation nonce included in the signed payload.
 - **` signature `**: 0x-hex 65-byte EIP-712 signature
+
+### PresentationDelegationTypedData
+
+EIP-712 typed data a slot creator signs to delegate operation signing to another key.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L160)
+
+```ts
+export interface PresentationDelegationTypedData {
+    domain: {
+        name: string;
+        version: string;
+        chainId: number;
+        verifyingContract: `0x${string}`;
+    };
+    types: typeof PRESENTATION_DELEGATION_TYPES;
+    primaryType: 'PresentationDelegation';
+    message: {
+        chainId: bigint;
+        slotIds: `0x${string}`[];
+        delegate: `0x${string}`;
+        actions: string[];
+        exp: bigint;
+        nonce: bigint;
+    };
+}
+```
+
+Fields:
+
+- **` domain `**: Shared presentation domain, bound to the chain and KeyRegistry.
+- **` types `**: ` PRESENTATION_DELEGATION_TYPES `.
+- **` primaryType `**: Always `PresentationDelegation`.
+- **` message `**: Values in the struct's field order.
 
 ### PresentationOperation
 
@@ -2491,7 +2639,7 @@ Fields:
 
 Anything that signs EIP-712 typed data for an address - a viem `LocalAccount` or `WalletClient`-bound account fits.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L42)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L43)
 
 ```ts
 export interface TypedDataSigner {
@@ -2554,7 +2702,7 @@ Fields:
 
 Compound committee token with optional request preimage and verifier membership proofs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L176)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L307)
 
 ```ts
 export interface VerifierAgentResult {
@@ -2639,9 +2787,12 @@ Shared values and contract definitions.
 | `DECRYPT_DIGEST_DOMAIN` | Domain separator for the ciphertext digest used in decryption authorization. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/binding.ts#L14) |
 | `KB_JWT_TYP` | JOSE type identifier for the holder key-binding JWT. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/sd-jwt.ts#L11) |
 | `PRE_AUTHORIZED_GRANT` | OAuth grant identifier for credential issuance using a pre-authorized code. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/oid4vci.ts#L8) |
-| `PRESENTATION_EIP712_NAME` | EIP-712 domain name for creator-signed presentation operations. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L25) |
-| `PRESENTATION_EIP712_VERSION` | EIP-712 domain version for creator-signed presentation operations. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L27) |
-| `PRESENTATION_OPERATION_TYPES` | The EIP-712 types mirrored from the reference presentation-auth types - do not reorder. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L30) |
+| `PRESENTATION_DELEGATION_MAX_SECS` | The network's default cap on how far ahead of verification a delegation's `exp` may sit (30 days). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L157) |
+| `PRESENTATION_DELEGATION_TYPE` | The EIP-712 encoded type of ` PRESENTATION_DELEGATION_TYPES `; its keccak-256 is the type hash. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L153) |
+| `PRESENTATION_DELEGATION_TYPES` | The EIP-712 types of a creator-signed delegation, transcribed from the network's `PresentationDelegation` struct (keykeeper-eth `presentation_auth.rs`) - do not reorder. It shares the operation's domain: `Keykeeper Presentation`, version `1`, the chain id and the KeyRegistry as `verifyingContract`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L141) |
+| `PRESENTATION_EIP712_NAME` | EIP-712 domain name for creator-signed presentation operations. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L26) |
+| `PRESENTATION_EIP712_VERSION` | EIP-712 domain version for creator-signed presentation operations. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L28) |
+| `PRESENTATION_OPERATION_TYPES` | The EIP-712 types mirrored from the reference presentation-auth types - do not reorder. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/verifier-agent.ts#L31) |
 | `PROOF_TYP` | JOSE type identifier for an OpenID4VCI proof of key possession. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/oid4vci.ts#L10) |
 | `REQUEST_BINDING_DOMAIN` | Domain separator for binding chain, slot, action and payload digest. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/binding.ts#L10) |
 | `REQUEST_OBJECT_TYP` | JOSE type identifier for a signed authorization request object. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/request-object.ts#L12) |

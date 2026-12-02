@@ -2,6 +2,7 @@ import {kemContentDigest,recipientPayloadDigest,type ClientRecipient} from '../c
 import {decryptWithCommitteePartials} from '../decryption/sealed.js'
 import {sha256} from '@noble/hashes/sha256'
 import type {RequestBindingPreimage} from './client.js'
+import type {OwnerSigner} from './owner-signature.js'
 // High-level committee-authorization orchestration.
 //
 // The low-level pieces already exist: `gatherCommitteeToken` (fan out + assemble) and
@@ -428,8 +429,13 @@ export interface CommitteeDecryptRequestOpts extends RequestCommitteeTokenOpts {
   decryptingSet?: number[]
   /** Peer identifiers for the selected BLS participants. */
   blsPeers?: CommitteeDecryptOpts['blsPeers']
-  /** Optional Ed25519 owner signature over the canonical operation request. */
+  /** Optional Ed25519 owner signature over `decryptUserSignaturePayload`, bound to `requestId`. */
   userSignature?: Uint8Array
+  /** Alternative to `userSignature`: signs the exact owner payload for this request.
+   *  See `SealedRequestOpts.ownerSigner`. */
+  ownerSigner?: OwnerSigner
+  /** Sent as `x-request-id`; the request id an owner signature binds. */
+  requestId?: string
   /** Expected key epoch of the ciphertext; used to detect rotation. */
   ciphertextEpoch?: number
   /** Optional 20-byte operator address to pin the intended keeper. */
@@ -446,7 +452,7 @@ export async function committeeDecryptRequest(opts: CommitteeDecryptRequestOpts)
   const digest=recipientPayloadDigest(kemContentDigest(opts.ciphertext,opts.identity),opts.ciphertextEpoch,opts.recipient.recipient)
   if(opts.binding.action!=='decrypt'||!bytesEqual(opts.binding.payloadDigest,digest))throw new Error('Authorization preimage differs from client recipient/ciphertext')
   const {token,verifierProofs,evidenceCt}=await requestCommitteeToken(opts)
-  return decryptWithCommitteePartials({nodeUrls:opts.nodeUrls,chainId:opts.binding.chainId,committeeToken:token,recipient:opts.recipient,ciphertextEpoch:opts.ciphertextEpoch,verifyingShares:opts.verifyingShares,threshold:opts.threshold,verifierProofs,evidenceCt,signal:opts.signal,fetchImpl:opts.fetchImpl,userSignature:opts.userSignature,targetKeykeeper:opts.targetKeykeeper,ciphertext:opts.ciphertext,identity:opts.identity})
+  return decryptWithCommitteePartials({nodeUrls:opts.nodeUrls,chainId:opts.binding.chainId,committeeToken:token,recipient:opts.recipient,ciphertextEpoch:opts.ciphertextEpoch,verifyingShares:opts.verifyingShares,threshold:opts.threshold,verifierProofs,evidenceCt,signal:opts.signal,fetchImpl:opts.fetchImpl,userSignature:opts.userSignature,ownerSigner:opts.ownerSigner,requestId:opts.requestId,targetKeykeeper:opts.targetKeykeeper,ciphertext:opts.ciphertext,identity:opts.identity})
 }
 
 // identity-key extraction (one-call)
@@ -471,8 +477,11 @@ export interface IbeExtractRequestOpts extends RequestCommitteeTokenOpts {
   /** The IBE identity to extract for - becomes the token's `scopedIdentity`, so a quorum
    *  attests exactly this identity and the keepers enforce the hash binding. */
   identity: string
-  /** Owner signature over the identity-bound extract marker, when the slot has one. */
+  /** Owner signature over the identity-bound extract marker (`ibeExtractUserSignatureMarker`),
+   *  when the slot has an owner key. */
   userSignature?: Uint8Array
+  /** Alternative to `userSignature`: signs the identity-bound extract marker once per call. */
+  ownerSigner?: OwnerSigner
   /** Expected key epoch of the ciphertext; used to detect rotation. */
   ciphertextEpoch?: number
 }
@@ -537,6 +546,7 @@ async function gatherIbePartials(opts: IbeExtractRequestOpts) {
     evidenceCt,
     identity: opts.identity,
     userSignature: opts.userSignature,
+    ownerSigner: opts.ownerSigner,
     ciphertextEpoch: opts.ciphertextEpoch,
     verifierProofs,
     threshold: opts.threshold,
