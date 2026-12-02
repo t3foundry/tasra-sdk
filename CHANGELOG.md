@@ -46,6 +46,14 @@ never does.
   an approved registered verifier-agent.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- `/chain`: `rotateKey(slotId, reason, {expectedEpoch})` sends `KeyRegistry.rotateKeyAtEpoch`, so
+  a retried or late rotation cannot rotate the next epoch. Once the slot has left that epoch the
+  call throws the new `StaleEpochError` (`code` `stale-epoch`, not retryable) with
+  `expectedEpoch` and `currentEpoch`, before signing when the read already shows it. Without
+  `expectedEpoch`, `rotateKey` is unchanged. New type: `RotateKeyOptions`.
+- Documentation: "Operator operations" in the capability catalogue lists the network writes the
+  SDK deliberately does not wrap (`sweepExpiredCommit`, `challengeBatch`, `claimCumulative`,
+  `claimCumulativeMany`), with their intended caller and the network tool that sends them.
 
 ### Changed
 

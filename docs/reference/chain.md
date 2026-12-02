@@ -9,7 +9,7 @@ Generated from public TypeScript exports.
 Clients, adapters and error classes.
 
 <details>
-<summary>Browse 11 classes</summary>
+<summary>Browse 12 classes</summary>
 
 - [AgentSessionCreationUnknownError](#agentsessioncreationunknownerror)
 - [CustodyHealthError](#custodyhealtherror)
@@ -22,6 +22,7 @@ Clients, adapters and error classes.
 - [SlotHandoffError](#slothandofferror)
 - [SlotRevealNotYetError](#slotrevealnotyeterror)
 - [SlotSeedUnavailableError](#slotseedunavailableerror)
+- [StaleEpochError](#staleepocherror)
 
 </details>
 
@@ -383,6 +384,47 @@ readonly detail: {
     failure: SlotSeedFailure;
 };
 ```
+
+- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
+
+- ` name: string; `
+
+- ` message: string; `
+
+- ` stack?: string; `
+
+- ` cause?: unknown; `
+
+### StaleEpochError
+
+A rotation bound to an epoch (`rotateKey(slotId, reason, {expectedEpoch})`) that the slot has
+already moved past: refused before signing, or reverted on chain as
+`StaleEpoch(expectedEpoch, currentEpoch)`. Never retryable: the identical call is refused again.
+Read the slot and decide afresh whether the key at `currentEpoch` needs rotating; after a retry
+of your own rotation, `currentEpoch` above `expectedEpoch` usually means the first send landed.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L238)
+
+Import: `import {StaleEpochError} from 'tasra-sdk/chain'`
+
+```ts
+declare class StaleEpochError {
+    constructor(slotId: Hex, expectedEpoch: bigint, currentEpoch: bigint, opts?: {
+        txHash?: Hex;
+        cause?: unknown;
+    });
+}
+```
+
+- ` readonly code: "stale-epoch"; ` — Stable refusal category.
+
+- ` readonly slotId: Hex; ` — Slot the refused rotation targeted.
+
+- ` readonly expectedEpoch: bigint; ` — Epoch the caller decided to rotate.
+
+- ` readonly currentEpoch: bigint; ` — Epoch the slot is at now.
+
+- ` readonly txHash?: Hex; ` — Transaction that mined and reverted, when the refusal came from its receipt.
 
 - ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
 
@@ -1075,7 +1117,7 @@ Return details: Client that opens and tracks managed slot sessions.
 
 Create an account-bound client for slot lifecycle, settlement and token transactions. Use deployed addresses and the chain ID from a tasra-releases network manifest.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L647)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L666)
 
 Import: `import {createTasraWriteClient} from 'tasra-sdk/chain'`
 
@@ -1415,7 +1457,7 @@ Returns: ` string `.
 
 Fresh 0x-prefixed 32-byte private key for a new sovereign client account.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L614)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L633)
 
 Import: `import {generateClientKey} from 'tasra-sdk/chain'`
 
@@ -2279,7 +2321,7 @@ Return details: Verifier endpoints, public keys and snapshot indices.
 
 Compute the salted rule commitment. OID4VP queries and `kk_oauth` policy envelopes use canonical JSON; other rule formats retain their exact bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L588)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L607)
 
 Import: `import {ruleCommitment} from 'tasra-sdk/chain'`
 
@@ -2530,7 +2572,7 @@ Returns: ` boolean `.
 
 Return whether the disclosed rule and salt reproduce the on-chain commitment. Invalid inputs and mismatches return false.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L601)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L620)
 
 Import: `import {verifyRuleCommitment} from 'tasra-sdk/chain'`
 
@@ -2592,7 +2634,7 @@ Returns: ` ServiceManifest `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 123 types</summary>
+<summary>Browse 124 types</summary>
 
 - [Address](#address)
 - [AddressBook](#addressbook)
@@ -2666,6 +2708,7 @@ Options, data structures and return types.
 - [ReshareRosterErrorCode](#resharerostererrorcode)
 - [ResolvedEndpoints](#resolvedendpoints)
 - [ResolvedNetworkProfile](#resolvednetworkprofile)
+- [RotateKeyOptions](#rotatekeyoptions)
 - [RotationLockErrorCode](#rotationlockerrorcode)
 - [RotationLockResult](#rotationlockresult)
 - [RotationLockRevert](#rotationlockrevert)
@@ -4531,6 +4574,22 @@ Fields:
 - **` governance `**: Configured governance delay and minimum delay, both in seconds.
 - **` productionPosture `**: Deployment-policy flag carried by the profile; the SDK does not use it to establish network readiness.
 
+### RotateKeyOptions
+
+Options of ` TasraWriteClient.rotateKey `.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L486)
+
+```ts
+export interface RotateKeyOptions {
+    expectedEpoch?: bigint | number;
+}
+```
+
+Fields:
+
+- **` expectedEpoch `**: Epoch the caller decided to rotate, as read from `getKeySlot(slotId).epoch`. When given, the call is `rotateKeyAtEpoch`: a retry after the rotation landed, or a rotation sent after someone else rotated the slot, is refused with a `StaleEpochError` instead of rotating the next epoch.
+
 ### RotationLockErrorCode
 
 Stable refusal categories of the rotation lock API; branch on `code`, never on the message.
@@ -5467,7 +5526,7 @@ Fields:
 
 Account-bound operations for slot creation, lifecycle management, settlement funding and token transactions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L1625)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L1678)
 
 <details>
 <summary>Full declaration</summary>
@@ -5503,7 +5562,7 @@ export interface TasraWriteClient {
     }>;
     sendEth(to: Address, wei: bigint): Promise<Hex>;
     transferTsra(to: Address, amount: bigint): Promise<Hex>;
-    rotateKey(slotId: Hex, reason?: string): Promise<Hex>;
+    rotateKey(slotId: Hex, reason?: string, options?: RotateKeyOptions): Promise<Hex>;
     reshareKey(slotId: Hex, newOperators: Address[], k: number, n: number, reason?: string): Promise<Hex>;
     cancelSlot(slotId: Hex): Promise<Hex>;
     renewSlot(slotId: Hex): Promise<Hex>;
@@ -5564,7 +5623,7 @@ Fields:
 - **` fundSlot `**: Approve TSRA and fund the slot settlement balance in token base units.
 - **` sendEth `**: Send native currency in base units and wait for a successful receipt.
 - **` transferTsra `**: Transfer TSRA in token base units and wait for confirmation.
-- **` rotateKey `**: Request a new distributed key generation epoch for the slot. A slot whose rotation is locked (by its creator, or a threshold-ECDSA slot by its mode) is refused before signing as a `RotationLockError` with code `locked`; the chain would revert `RotationLocked()`, which is final.
+- **` rotateKey `**: Request a new distributed key generation epoch for the slot. A slot whose rotation is locked (by its creator, or a threshold-ECDSA slot by its mode) is refused before signing as a `RotationLockError` with code `locked`; the chain would revert `RotationLocked()`, which is final. Without `expectedEpoch` the call is not idempotent: a retry after it landed rotates the next epoch too. With `options.expectedEpoch` it sends `rotateKeyAtEpoch`, so retrying is safe: once the slot has left that epoch the call is refused as a `StaleEpochError` (never retryable) naming the expected and current epoch, before signing when the read shows it.
 - **` reshareKey `**: Redistribute the slot key among the supplied operators using the new threshold. On a threshold-ECDSA slot the roster must keep at least the current `k` members (only staying members re-deal the key) and `k` must be at least 2; otherwise it is refused before signing as a `ReshareRosterError`.
 - **` cancelSlot `**: Cancel the slot using the configured account authority.
 - **` renewSlot `**: Renew the slot lease; the configured account must be its creator.

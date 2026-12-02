@@ -64,7 +64,7 @@ import {
   type SlotHandoffStatus,
 } from './slotHandoff.js'
 import {nodeRegistryAbi} from './abis/nodeRegistry.js'
-import {RotationLockError, assertRotationAllowed, readRotationLockOnChain} from './rotationLock.js'
+import {RotationLockError, StaleEpochError, assertRotationAllowed, readRotationLockOnChain, staleEpochRevert} from './rotationLock.js'
 import {checkReshareOnChain} from './reshareRoster.js'
 
 /**
@@ -471,6 +471,25 @@ function requireBytes32(value: unknown, field: string, what: string): void {
   if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
     throw new TasraError(`${what}: ${field} must be 0x-prefixed 32-byte hex`)
   }
+}
+
+/** A `uint64` as a bigint, from a bigint or a non-negative safe integer; refused before any chain call. */
+function requireUint64(value: unknown, field: string, what: string): bigint {
+  const n = typeof value === 'number' && Number.isSafeInteger(value) ? BigInt(value) : value
+  if (typeof n !== 'bigint' || n < 0n || n >= 1n << 64n) {
+    throw new TasraError(`${what}: ${field} must be a uint64 (a bigint or a non-negative safe integer)`)
+  }
+  return n
+}
+
+/** Options of {@link TasraWriteClient.rotateKey}. */
+export interface RotateKeyOptions {
+  /**
+   * Epoch the caller decided to rotate, as read from `getKeySlot(slotId).epoch`. When given, the
+   * call is `rotateKeyAtEpoch`: a retry after the rotation landed, or a rotation sent after someone
+   * else rotated the slot, is refused with a `StaleEpochError` instead of rotating the next epoch.
+   */
+  expectedEpoch?: bigint | number
 }
 
 /**
@@ -1202,11 +1221,45 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   }
   //  slot lifecycle (KeyRegistry; gated to the slot's creator/owner)
   /** Rotate a slot's key - re-DKG under a new epoch. A locked slot is refused before signing. */
-  async function rotateKey(slotId: Hex, reason = ''): Promise<Hex> {
+  async function rotateKey(slotId: Hex, reason = '', opts: RotateKeyOptions = {}): Promise<Hex> {
+    if (opts.expectedEpoch !== undefined) return rotateKeyAtEpoch(slotId, reason, opts.expectedEpoch)
     requireBytes32(slotId, 'slotId', 'rotateKey')
     await assertRotationAllowed(pub.readContract, requireAddress(addr, 'KeyRegistry'), slotId, 'rotateKey')
     const h = await wallet.writeContract({address: requireAddress(addr, 'KeyRegistry'), abi: keyRegistryAbi, functionName: 'rotateKey', args: [slotId, reason]})
     await confirmed(pub, h, 'rotateKey')
+    return h
+  }
+  /**
+   * `rotateKeyAtEpoch`: the rotation counts only while the slot is still at `expectedEpoch`. A
+   * stale epoch is refused before signing when the read already shows it, and decoded from the
+   * revert (estimation or receipt) when another rotation lands in between.
+   */
+  async function rotateKeyAtEpoch(slotId: Hex, reason: string, expectedEpoch: unknown): Promise<Hex> {
+    const what = 'rotateKeyAtEpoch'
+    requireBytes32(slotId, 'slotId', what)
+    const expected = requireUint64(expectedEpoch, 'expectedEpoch', what)
+    const keyRegistry = requireAddress(addr, 'KeyRegistry')
+    await assertRotationAllowed(pub.readContract, keyRegistry, slotId, what)
+    const slotEpoch = async () => (await pub.readContract({address: keyRegistry, abi: keyRegistryAbi, functionName: 'getKeySlot', args: [slotId]})).epoch
+    const before = await slotEpoch()
+    if (before !== expected) throw new StaleEpochError(slotId, expected, before)
+    let h: Hex
+    try {
+      h = await wallet.writeContract({address: keyRegistry, abi: keyRegistryAbi, functionName: what, args: [slotId, expected, reason]})
+    } catch (e) {
+      const stale = staleEpochRevert(e)
+      if (stale) throw new StaleEpochError(slotId, stale.submitted, stale.current, {cause: e})
+      throw e
+    }
+    // Only a mined REVERT is classified by re-reading: on a receipt timeout the outcome is unknown,
+    // and an epoch past `expected` could be this very rotation. Retry with the same expectedEpoch.
+    const receipt = await pollTransactionReceipt(pub, h, {confirmations: 1, timeoutMs: WRITE_RECEIPT_TIMEOUT_MS})
+    if (receipt.status !== 'success') {
+      const reverted = new Error(`${what} REVERTED on chain (tx ${h}) — the call did not take effect`)
+      const now = await slotEpoch()
+      if (now !== expected) throw new StaleEpochError(slotId, expected, now, {txHash: h, cause: reverted})
+      throw reverted
+    }
     return h
   }
   /** Reshare a slot to a new operator set / threshold; a tECDSA roster is checked before signing. */
@@ -1668,8 +1721,10 @@ export interface TasraWriteClient {
   /**
    * Request a new distributed key generation epoch for the slot.
    * A slot whose rotation is locked (by its creator, or a threshold-ECDSA slot by its mode) is refused before signing as a `RotationLockError` with code `locked`; the chain would revert `RotationLocked()`, which is final.
+   * Without `expectedEpoch` the call is not idempotent: a retry after it landed rotates the next epoch too.
+   * With `options.expectedEpoch` it sends `rotateKeyAtEpoch`, so retrying is safe: once the slot has left that epoch the call is refused as a `StaleEpochError` (never retryable) naming the expected and current epoch, before signing when the read shows it.
    */
-  rotateKey(slotId: Hex, reason?: string): Promise<Hex>
+  rotateKey(slotId: Hex, reason?: string, options?: RotateKeyOptions): Promise<Hex>
   /**
    * Redistribute the slot key among the supplied operators using the new threshold.
    * On a threshold-ECDSA slot the roster must keep at least the current `k` members (only staying members re-deal the key) and `k` must be at least 2; otherwise it is refused before signing as a `ReshareRosterError`.
