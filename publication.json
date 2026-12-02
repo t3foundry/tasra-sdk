@@ -73,7 +73,6 @@
     "examples/document-signing/workflow.test.ts",
     "examples/document-signing/workflow.ts",
     "examples/encrypted-notes.ts",
-    "examples/ethers-signer.ts",
     "examples/fund-slot.ts",
     "examples/getting-started.ts",
     "examples/learning-authorize.ts",
@@ -88,13 +87,11 @@
     "examples/native-approvals.ts",
     "examples/network.ts",
     "examples/offline.ts",
-    "examples/personal-vault.ts",
     "examples/provision-slot.ts",
     "examples/shared-account.ts",
     "examples/slot-address.ts",
     "examples/slot-creation.ts",
     "examples/tutorial-negative.ts",
-    "examples/tutorial-support.ts",
-    "examples/viem-account.ts"
+    "examples/tutorial-support.ts"
   ]
 }

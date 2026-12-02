@@ -1,4 +1,4 @@
-# tasra-sdk/verifier-agent
+# @t3foundry/tasra-sdk/verifier-agent
 
 Generated from public TypeScript exports.
 
@@ -23,7 +23,7 @@ still complete, so poll again. Extends ` TasraError `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L221)
 
-Import: `import {VerifierAgentSessionError} from 'tasra-sdk/verifier-agent'`
+Import: `import {VerifierAgentSessionError} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare class VerifierAgentSessionError {
@@ -75,7 +75,7 @@ The compound token the verifier-agent hands back must be the wire shape the keep
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L249)
 
-Import: `import {assertCompoundTokenWire} from 'tasra-sdk/verifier-agent'`
+Import: `import {assertCompoundTokenWire} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function assertCompoundTokenWire(raw: unknown, correlation: string): Record<string, unknown>;
@@ -95,7 +95,7 @@ grant was requested, the requested slots and values echoed, each granted value a
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L137)
 
-Import: `import {checkSessionGrantParams} from 'tasra-sdk/verifier-agent'`
+Import: `import {checkSessionGrantParams} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function checkSessionGrantParams(value: unknown, request: SessionGrantRequestWire | undefined): SessionGrantParamsReply | undefined;
@@ -122,7 +122,7 @@ another operation. Applications use `registeredOauthAuthorization` (one operatio
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L389)
 
-Import: `import {createOauthSession} from 'tasra-sdk/verifier-agent'`
+Import: `import {createOauthSession} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function createOauthSession(verifierAgentUrl: string, params: CreateSessionParams): Promise<CreateOauthSessionResult>;
@@ -145,7 +145,7 @@ for the result.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L336)
 
-Import: `import {createOid4vpSession} from 'tasra-sdk/verifier-agent'`
+Import: `import {createOid4vpSession} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function createOid4vpSession(verifierAgentUrl: string, params: CreateSessionParams): Promise<CreateSessionResult>;
@@ -165,7 +165,7 @@ The next polling delay: geometric growth (times1.5) capped at `max`, plus or min
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L702)
 
-Import: `import {nextPollDelay} from 'tasra-sdk/verifier-agent'`
+Import: `import {nextPollDelay} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function nextPollDelay(previousMs: number, baseMs: number, maxMs: number, random?: () => number): number;
@@ -186,7 +186,7 @@ Shared validation for the explicit-URL and registered-agent transports.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L635)
 
-Import: `import {parseVerifierAgentSessionStatus} from 'tasra-sdk/verifier-agent'`
+Import: `import {parseVerifierAgentSessionStatus} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function parseVerifierAgentSessionStatus(data: Record<string, unknown>, sessionId: string): SessionStatusResult;
@@ -208,7 +208,7 @@ Other actions should supply the digest directly.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L313)
 
-Import: `import {payloadDigest} from 'tasra-sdk/verifier-agent'`
+Import: `import {payloadDigest} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function payloadDigest(action: string, messageHex: string): string;
@@ -227,7 +227,7 @@ Fetch and validate one authorization session status. Transport failures, a reque
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L580)
 
-Import: `import {pollOid4vpSession} from 'tasra-sdk/verifier-agent'`
+Import: `import {pollOid4vpSession} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function pollOid4vpSession(verifierAgentUrl: string, sessionId: string, pollSecret: string, opts?: PollSessionOpts): Promise<SessionStatusResult>;
@@ -251,7 +251,7 @@ the key re-encoded with exactly its RFC 7638 members), or undefined without a re
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L119)
 
-Import: `import {sessionGrantRequest} from 'tasra-sdk/verifier-agent'`
+Import: `import {sessionGrantRequest} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function sessionGrantRequest(params: Pick<CreateSessionParams, 'operation' | 'sessionGrant'>): SessionGrantRequestWire | undefined;
@@ -290,7 +290,7 @@ this session), `unavailable` for other 502/503/504, `protocol` for any other non
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L471)
 
-Import: `import {submitOauthResponse} from 'tasra-sdk/verifier-agent'`
+Import: `import {submitOauthResponse} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function submitOauthResponse(verifierAgentUrl: string, args: {
@@ -344,7 +344,7 @@ decides how to explain it) - see `awaitVerifierAgentResult` for the version that
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/verifier-agent/index.ts#L733)
 
-Import: `import {waitForSession} from 'tasra-sdk/verifier-agent'`
+Import: `import {waitForSession} from '@t3foundry/tasra-sdk/verifier-agent'`
 
 ```ts
 declare function waitForSession(verifierAgentUrl: string, sessionId: string, pollSecret: string, intervalMs?: number, timeoutMs?: number, opts?: WaitOpts): Promise<SessionStatusResult>;

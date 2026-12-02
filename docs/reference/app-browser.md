@@ -1,4 +1,4 @@
-# tasra-sdk/app/browser
+# @t3foundry/tasra-sdk/app/browser
 
 Generated from public TypeScript exports.
 
@@ -21,7 +21,7 @@ A state lock is already held and requires reconciliation before manual removal.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/store-errors.ts#L6)
 
-Import: `import {StoreLockedError} from 'tasra-sdk/app/browser'`
+Import: `import {StoreLockedError} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
 declare class StoreLockedError {
@@ -62,7 +62,7 @@ revoke, with the same route, method, bearer and bound checks as the Node transpo
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L220)
 
-Import: `import {createBrowserAgentTransport} from 'tasra-sdk/app/browser'`
+Import: `import {createBrowserAgentTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
 declare function createBrowserAgentTransport(options?: BrowserTransportOptions): SessionAgentTransport;
@@ -81,7 +81,7 @@ Browser transport for registered relayers: discovery, forward and status, with
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L233)
 
-Import: `import {createBrowserRelayTransport} from 'tasra-sdk/app/browser'`
+Import: `import {createBrowserRelayTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
 declare function createBrowserRelayTransport(options?: BrowserTransportOptions): RelayTransport;
@@ -102,7 +102,7 @@ finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L66)
 
-Import: `import {createIndexedDbStore} from 'tasra-sdk/app/browser'`
+Import: `import {createIndexedDbStore} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
 declare function createIndexedDbStore(options?: IndexedDbStoreOptions): ApplicationStore;

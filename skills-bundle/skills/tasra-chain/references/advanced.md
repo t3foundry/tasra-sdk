@@ -184,7 +184,7 @@ const {publicKey, epoch, mode} = await resolveSlotGroupKey(chain, slotId)   // m
 `resolveVerifierDirectory` selects on. Address-book entries these need:
 `resolveSlotKeeperUrls` reads `KeyRegistry` + `NodeRegistry`,
 `resolveVerifierDirectory` only `NodeRegistry`, `resolveSlotGroupKey` only
-`KeyRegistry`; `createTasraSlotClient` uses the first two. The committee path
+`KeyRegistry`. The committee path (`createCommitteeSlotClient`) uses the first two and
 also reads `ThresholdRandomBeacon` and `VerifierSetRegistry` (`tasra-committee-path`).
 
 Network-service HTTP readers (`import {nodeApi, verifierApi, parsePrometheus} from '@t3foundry/tasra-sdk/chain'`)
@@ -194,39 +194,15 @@ identifier — and feature gates such as `admin_scope_enabled`; fields are
 snake_case as the node returns them, and every one of them is optional in
 `NodeInfo`, so narrow before using a value), `nodeApi.keys(nodeUrl)`, `nodeApi.metering(nodeUrl, id)`,
 `verifierApi.info(verifierUrl)`, and `parsePrometheus(text)` for metrics.
-These take the URL you pass; `rewriteUrl` belongs to the slot client and does not
-reach them, so apply the same mapping yourself to a discovered URL first.
-
-## The slot-driven client
-
-```ts
-import {createTasraSlotClient} from '@t3foundry/tasra-sdk/chain'
-
-const kk = createTasraSlotClient({
-  chain,
-  identity: 'did:example:alice',   // this holder's DID (KK_IDENTITY in the other skills)
-  rewriteUrl: u => u.replace('tasra-node-', 'nodes.example.com/node-'),  // in-cluster → reachable,
-                                   // applied to both the keeper URLs and the chosen verifier
-  onResolve: r => console.log(r.verifier, r.nodes),
-})
-const s = await kk.openSession(slotId, {renewalToken})   // same Session API as createTasraClient
-await s.close()                                           // kk.closeAll() closes every session
-```
-
-It reads the slot's keepers from chain and chooses the verifier from the
-on-chain verifier set; that verifier mints the JWT. The `Session` and the auth
-modes are described in the compatibility reference for
-`tasra-credentials-and-sessions`. `identity` is optional for `{jwt}` and
-`{renewalToken}` — the token already names the holder — and required for
-`{redemptionToken}` and `{vpJwt}`, which throw without it.
+These take the URL you pass; apply any in-cluster → reachable URL mapping yourself to a
+discovered URL first.
 
 ## Common mistakes
 
 - Forgetting to declare viem when your own app imports it directly. The SDK
   installs viem for its own adapters; SDK-only consumers need no separate declaration.
 - Assuming on-chain node URLs are reachable from your network. They are
-  often in-cluster names; use `rewriteUrl` for the slot client, and the same
-  mapping by hand for `nodeApi`/`verifierApi` calls.
+  often in-cluster names; map them by hand before `nodeApi`/`verifierApi` calls.
 - Huge `getLogs` ranges on a public RPC. Set `logWindow` under the cap.
 - Serialising reader results with `JSON.stringify`. Values are `bigint`;
   use `JSON.stringify(jsonSafe(value))`.

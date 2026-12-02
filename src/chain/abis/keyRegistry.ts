@@ -10,19 +10,6 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "BPS_DENOMINATOR",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "COMMIT_GAP",
     "inputs": [],
     "outputs": [
@@ -43,19 +30,6 @@ export const keyRegistryAbi = [
         "name": "",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "MAX_DUAL_APPROVERS",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint16",
-        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -88,6 +62,19 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_ROTATION_INTERVAL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_VERIFIER_COMMITTEE",
     "inputs": [],
     "outputs": [
@@ -114,32 +101,6 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "PK_ATTEST_DOMAIN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "RESHARE_ATTEST_DOMAIN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "REVEAL_WINDOW",
     "inputs": [],
     "outputs": [
@@ -147,32 +108,6 @@ export const keyRegistryAbi = [
         "name": "",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "ROTATE_ATTEST_DOMAIN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "RULE_ATTEST_DOMAIN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
       }
     ],
     "stateMutability": "view"
@@ -192,8 +127,34 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "acceptCreator",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "acceptOwnership",
     "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "acceptRuleAdmin",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
     "outputs": [],
     "stateMutability": "nonpayable"
   },
@@ -295,6 +256,25 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "commitDeposit",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "commitKeySlot",
     "inputs": [
       {
@@ -377,7 +357,7 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "salt",
@@ -431,12 +411,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -474,12 +454,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -522,12 +502,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -570,12 +550,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -590,7 +570,7 @@ export const keyRegistryAbi = [
       {
         "name": "policy",
         "type": "tuple",
-        "internalType": "struct KeyRegistry.RulePolicy",
+        "internalType": "struct KeyRegistryStorage.RulePolicy",
         "components": [
           {
             "name": "admin",
@@ -612,6 +592,19 @@ export const keyRegistryAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "depositSettlement",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -637,7 +630,7 @@ export const keyRegistryAbi = [
     "name": "dualControlPolicy",
     "inputs": [
       {
-        "name": "",
+        "name": "slotId",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -683,7 +676,7 @@ export const keyRegistryAbi = [
       {
         "name": "",
         "type": "tuple",
-        "internalType": "struct KeyRegistry.KeySlot",
+        "internalType": "struct KeyRegistryStorage.KeySlot",
         "components": [
           {
             "name": "creator",
@@ -698,7 +691,7 @@ export const keyRegistryAbi = [
           {
             "name": "threshold",
             "type": "tuple",
-            "internalType": "struct KeyRegistry.Threshold",
+            "internalType": "struct KeyRegistryStorage.Threshold",
             "components": [
               {
                 "name": "k",
@@ -715,7 +708,7 @@ export const keyRegistryAbi = [
           {
             "name": "mode",
             "type": "uint8",
-            "internalType": "enum KeyRegistry.Mode"
+            "internalType": "enum KeyRegistryStorage.Mode"
           },
           {
             "name": "publicKey",
@@ -755,7 +748,7 @@ export const keyRegistryAbi = [
           {
             "name": "auth",
             "type": "uint8",
-            "internalType": "enum KeyRegistry.AuthType"
+            "internalType": "enum KeyRegistryStorage.AuthType"
           }
         ]
       }
@@ -825,6 +818,38 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "lastRotatedAt",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lockKeyRotation",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "minCommitteeStake",
     "inputs": [],
     "outputs": [
@@ -832,6 +857,19 @@ export const keyRegistryAbi = [
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "minRotationInterval",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -864,6 +902,25 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "pendingCreator",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "pendingOwner",
     "inputs": [],
     "outputs": [
@@ -880,7 +937,7 @@ export const keyRegistryAbi = [
     "name": "pendingRule",
     "inputs": [
       {
-        "name": "",
+        "name": "slotId",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -892,7 +949,7 @@ export const keyRegistryAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "version",
+        "name": "ruleVersion",
         "type": "uint64",
         "internalType": "uint64"
       },
@@ -900,6 +957,25 @@ export const keyRegistryAbi = [
         "name": "notBefore",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pendingRuleAdmin",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -932,6 +1008,76 @@ export const keyRegistryAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pkAttestDigestAt",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "committeeVersion",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "keyHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "proposeCreator",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "proposeRuleAdmin",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -995,7 +1141,7 @@ export const keyRegistryAbi = [
     "name": "renounceOwnership",
     "inputs": [],
     "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "pure"
   },
   {
     "type": "function",
@@ -1137,12 +1283,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -1185,12 +1331,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -1205,7 +1351,7 @@ export const keyRegistryAbi = [
       {
         "name": "policy",
         "type": "tuple",
-        "internalType": "struct KeyRegistry.RulePolicy",
+        "internalType": "struct KeyRegistryStorage.RulePolicy",
         "components": [
           {
             "name": "admin",
@@ -1255,12 +1401,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -1308,12 +1454,12 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       },
       {
         "name": "salt",
@@ -1333,7 +1479,7 @@ export const keyRegistryAbi = [
       {
         "name": "policy",
         "type": "tuple",
-        "internalType": "struct KeyRegistry.RulePolicy",
+        "internalType": "struct KeyRegistryStorage.RulePolicy",
         "components": [
           {
             "name": "admin",
@@ -1387,12 +1533,69 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "rotateAttestDigestAt",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "committeeVersion",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "reasonHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "rotateKey",
     "inputs": [
       {
         "name": "slotId",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "rotateKeyAtEpoch",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "expectedEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
         "name": "reason",
@@ -1436,7 +1639,7 @@ export const keyRegistryAbi = [
         "internalType": "bytes32"
       },
       {
-        "name": "version",
+        "name": "ruleVer",
         "type": "uint64",
         "internalType": "uint64"
       },
@@ -1498,7 +1701,7 @@ export const keyRegistryAbi = [
     "name": "rulePolicy",
     "inputs": [
       {
-        "name": "",
+        "name": "slotId",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -1565,6 +1768,19 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "setMinRotationInterval",
+    "inputs": [
+      {
+        "name": "secs",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setRequireCommitReveal",
     "inputs": [
       {
@@ -1599,6 +1815,24 @@ export const keyRegistryAbi = [
         "name": "timelock",
         "type": "uint32",
         "internalType": "uint32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setSlotCreationDeposit",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "settlement",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -1670,6 +1904,29 @@ export const keyRegistryAbi = [
         "name": "used",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "frozenAt",
+        "type": "uint48",
+        "internalType": "uint48"
+      },
+      {
+        "name": "path",
+        "type": "uint8",
+        "internalType": "enum SlotCommits.RevealPath"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "slotCreationDeposit",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -1732,6 +1989,19 @@ export const keyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "sweepExpiredCommit",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "transferOwnership",
     "inputs": [
       {
@@ -1779,7 +2049,7 @@ export const keyRegistryAbi = [
     "name": "verifierPolicy",
     "inputs": [
       {
-        "name": "",
+        "name": "slotId",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -1823,6 +2093,75 @@ export const keyRegistryAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "CommitDepositCredited",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CommitDepositForfeited",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CommitDepositPaid",
+    "inputs": [
+      {
+        "name": "commitment",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "creator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
   },
   {
     "type": "event",
@@ -1908,6 +2247,19 @@ export const keyRegistryAbi = [
   },
   {
     "type": "event",
+    "name": "KeyRotationLocked",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "KeySlotCreated",
     "inputs": [
       {
@@ -1932,7 +2284,7 @@ export const keyRegistryAbi = [
         "name": "threshold",
         "type": "tuple",
         "indexed": false,
-        "internalType": "struct KeyRegistry.Threshold",
+        "internalType": "struct KeyRegistryStorage.Threshold",
         "components": [
           {
             "name": "k",
@@ -1950,7 +2302,7 @@ export const keyRegistryAbi = [
         "name": "mode",
         "type": "uint8",
         "indexed": false,
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "assigned",
@@ -1970,6 +2322,19 @@ export const keyRegistryAbi = [
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "MinRotationIntervalSet",
+    "inputs": [
+      {
+        "name": "secs",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -2113,7 +2478,7 @@ export const keyRegistryAbi = [
         "name": "threshold",
         "type": "tuple",
         "indexed": false,
-        "internalType": "struct KeyRegistry.Threshold",
+        "internalType": "struct KeyRegistryStorage.Threshold",
         "components": [
           {
             "name": "k",
@@ -2250,6 +2615,56 @@ export const keyRegistryAbi = [
         "type": "bytes32",
         "indexed": false,
         "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RuleAdminTransferProposed",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RuleAdminTransferred",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "previousAdmin",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "newAdmin",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -2461,6 +2876,75 @@ export const keyRegistryAbi = [
   },
   {
     "type": "event",
+    "name": "SlotCreationDepositSet",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "settlement",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SlotCreatorTransferProposed",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SlotCreatorTransferred",
+    "inputs": [
+      {
+        "name": "slotId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "previousCreator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "newCreator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "SlotRenewed",
     "inputs": [
       {
@@ -2618,6 +3102,11 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "BallotOutOfRange",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "BeaconSeedUnavailable",
     "inputs": [
       {
@@ -2660,12 +3149,17 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
-    "name": "WrongRevealPath",
+    "name": "CommitNotExpired",
     "inputs": [
       {
-        "name": "path",
-        "type": "uint8",
-        "internalType": "enum SlotCommits.RevealPath"
+        "name": "current",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ]
   },
@@ -2678,6 +3172,32 @@ export const keyRegistryAbi = [
     "type": "error",
     "name": "CommitRevealUnsupported",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "DepositTransferFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "DrawVetoed",
+    "inputs": [
+      {
+        "name": "have",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "need",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "changed",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2703,33 +3223,6 @@ export const keyRegistryAbi = [
         "name": "operator",
         "type": "address",
         "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "ECDSAInvalidSignature",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "ECDSAInvalidSignatureLength",
-    "inputs": [
-      {
-        "name": "length",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "ECDSAInvalidSignatureS",
-    "inputs": [
-      {
-        "name": "s",
-        "type": "bytes32",
-        "internalType": "bytes32"
       }
     ]
   },
@@ -2777,12 +3270,44 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "FutureDrawBlock",
+    "inputs": [
+      {
+        "name": "asOf",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "current",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InactiveOperator",
     "inputs": [
       {
         "name": "operator",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "IneligibleOperator",
+    "inputs": [
+      {
+        "name": "operator",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
       }
     ]
   },
@@ -2862,14 +3387,19 @@ export const keyRegistryAbi = [
       {
         "name": "mode",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.Mode"
+        "internalType": "enum KeyRegistryStorage.Mode"
       },
       {
         "name": "auth",
         "type": "uint8",
-        "internalType": "enum KeyRegistry.AuthType"
+        "internalType": "enum KeyRegistryStorage.AuthType"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "InvalidHandoff",
+    "inputs": []
   },
   {
     "type": "error",
@@ -2915,6 +3445,16 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "KeeperTagRequired",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NoCommitDeposit",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NoPendingRule",
     "inputs": []
   },
@@ -2931,6 +3471,11 @@ export const keyRegistryAbi = [
   {
     "type": "error",
     "name": "NotInitializing",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotPendingHolder",
     "inputs": []
   },
   {
@@ -2976,6 +3521,43 @@ export const keyRegistryAbi = [
     "inputs": [
       {
         "name": "epoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ReentrancyGuardReentrantCall",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RotationIntervalTooLong",
+    "inputs": [
+      {
+        "name": "secs",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "max",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "RotationLocked",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RotationTooSoon",
+    "inputs": [
+      {
+        "name": "earliest",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -3076,6 +3658,22 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "StaleDrawFreeze",
+    "inputs": [
+      {
+        "name": "asOf",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "floor",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "StaleEpoch",
     "inputs": [
       {
@@ -3087,6 +3685,22 @@ export const keyRegistryAbi = [
         "name": "current",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "TecdsaReshareKeepsTooFew",
+    "inputs": [
+      {
+        "name": "staying",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "k",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ]
   },
@@ -3145,7 +3759,23 @@ export const keyRegistryAbi = [
   },
   {
     "type": "error",
+    "name": "WrongRevealPath",
+    "inputs": [
+      {
+        "name": "path",
+        "type": "uint8",
+        "internalType": "enum SlotCommits.RevealPath"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "ZeroCommitment",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ZeroDepositSettlement",
     "inputs": []
   },
   {
@@ -3157,292 +3787,5 @@ export const keyRegistryAbi = [
     "type": "error",
     "name": "ZeroRuleHash",
     "inputs": []
-  },
-  {
-    "type": "function",
-    "name": "acceptCreator",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "acceptRuleAdmin",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "pendingCreator",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "pendingRuleAdmin",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "proposeCreator",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "proposeRuleAdmin",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "event",
-    "name": "RuleAdminTransferProposed",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "from",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "RuleAdminTransferred",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "previousAdmin",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "newAdmin",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "SlotCreatorTransferProposed",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "from",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "SlotCreatorTransferred",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "previousCreator",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "newCreator",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "error",
-    "name": "InvalidHandoff",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "NotPendingHolder",
-    "inputs": []
-  },
-  {
-    "type": "function",
-    "name": "lastRotatedAt",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "lockKeyRotation",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "event",
-    "name": "KeyRotationLocked",
-    "inputs": [
-      {
-        "name": "slotId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "error",
-    "name": "RotationLocked",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "RotationTooSoon",
-    "inputs": [
-      {
-        "name": "earliest",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "TecdsaReshareKeepsTooFew",
-    "inputs": [
-      {
-        "name": "staying",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "k",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ]
   }
 ] as const

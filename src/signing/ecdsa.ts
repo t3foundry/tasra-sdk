@@ -1,33 +1,10 @@
-// Threshold ECDSA (secp256k1) signing for EVM EOAs - POST /v1/sign/eoa-digest.
-// The node coordinates the signing ceremony internally; the client makes one
-// round-trip with a 32-byte prehash digest and gets back Ethereum (r, s, v).
-// The slot must be a `tecdsa`-mode slot.
-//
-// Bodies use BARE hex (no 0x): the node hex-decodes key_slot_id and digest
-// directly.
+// Threshold ECDSA (secp256k1) helpers for EVM EOAs: the signature shape that
+// committee eoa-digest signing returns (`committeeSignEoaDigest`,
+// `tasra.slots.ecdsa`), the EVM `v` mapping and the address derivation.
 
-import {hexToBytes} from '../crypto/hex.js'
 import {bytesToHex as toHex} from '@noble/hashes/utils'
 import {secp256k1} from '@noble/curves/secp256k1'
 import {keccak_256} from '@noble/hashes/sha3'
-import {httpError} from '../errors.js'
-
-const strip0x = (s: string): string => (s.startsWith('0x') ? s.slice(2) : s)
-const base = (u: string): string => u.replace(/\/$/, '')
-
-/** Keeper endpoint, JWT, slot and 32-byte digest for threshold ECDSA signing. */
-export interface EoaSignOpts {
-  /** Keeper HTTP base URL. */
-  nodeUrl: string
-  /** Compact bearer JWT authorizing the request. */
-  jwt: string
-  /** 0x-prefixed (or bare) bytes32 slot id (must be a tecdsa-mode slot). */
-  slotId: string
-  /** The 32-byte prehash to sign (e.g. the EIP-1559 signing hash). */
-  digest: Uint8Array
-  /** 20-byte operator address to pin (anti-Sybil). */
-  targetKeykeeper?: string
-}
 
 /** Threshold ECDSA signature components, recovery identifier and signing public key. */
 export interface EoaSignature {
@@ -39,43 +16,6 @@ export interface EoaSignature {
   s: Uint8Array
   /** Raw recovery id, 0 or 1. Use ethSignatureV() to get the EVM `v`. */
   yParity: 0 | 1
-}
-
-/**
- * Threshold-sign a 32-byte digest with a tecdsa slot's key. Returns the raw
- * Ethereum signature components; assemble into a transaction with ethSignatureV().
- *
- * @param opts - Keeper endpoint, JWT, slot and 32-byte ECDSA digest.
- */
-export async function signEoaDigest(opts: EoaSignOpts): Promise<EoaSignature> {
-  if (opts.digest.length !== 32) {
-    throw new Error(`signEoaDigest: digest must be 32 bytes, got ${opts.digest.length}`)
-  }
-  const body: Record<string, unknown> = {
-    key_slot_id: strip0x(opts.slotId),
-    digest: toHex(opts.digest),
-  }
-  if (opts.targetKeykeeper) body.target_keykeeper = strip0x(opts.targetKeykeeper)
-
-  const url = `${base(opts.nodeUrl)}/v1/sign/eoa-digest`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', Authorization: `Bearer ${opts.jwt}`},
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw await httpError(res, url, 'sign/eoa-digest')
-  const d = (await res.json()) as {
-    group_public_key: string
-    signature_r: string
-    signature_s: string
-    signature_v: number | string
-  }
-  return {
-    groupPublicKey: hexToBytes(d.group_public_key),
-    r: hexToBytes(d.signature_r),
-    s: hexToBytes(d.signature_s),
-    yParity: Number(d.signature_v) === 1 ? 1 : 0,
-  }
 }
 
 /**

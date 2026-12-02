@@ -101,6 +101,68 @@ export class SlotBalanceError extends TasraHttpError {
 }
 
 /**
+ * A legacy route answered that it is retired, or is not routed, on this network. Raised today by
+ * `nodeApi.metering` (`GET /v1/metering/:id`) when the keeper does not keep the operator-only
+ * `metering_bearer_route` (an empty-bodied 404).
+ *
+ * The SDK raises this only from the service's own answer; it never refuses a call in advance,
+ * because a keeper may still serve the route. Not retryable, and not an
+ * {@link AuthDeniedError}: a new credential cannot bring the route back, so
+ * {@link isAuthDenied} returns false for it. Move to `replacement`.
+ */
+export class RouteRetiredError extends TasraHttpError {
+  /** Stable code of this refusal. */
+  readonly code = 'route-retired' as const
+  /** The retired route, as `METHOD /path` (for example `GET /v1/metering/:id`). */
+  readonly route: string
+  /** The supported replacement to use instead. */
+  readonly replacement: string
+
+  constructor(args: {route: string; replacement: string; status: number; url: string; body?: string; message?: string}) {
+    super({...args, retryable: false,
+      message: args.message ?? `${args.route} is retired on this Tasra network (HTTP ${args.status} from ${args.url}); use ${args.replacement}`})
+    this.route = args.route
+    this.replacement = args.replacement
+  }
+}
+
+/**
+ * True when a service answered that a legacy route is retired on its network.
+ *
+ * @param e - Caught value to classify.
+ */
+export function isRouteRetired(e: unknown): e is RouteRetiredError {
+  return e instanceof RouteRetiredError
+}
+
+/**
+ * How one legacy route says it is retired: its name, its replacement and a test of the
+ * service's answer. Internal to the SDK's HTTP clients.
+ * @internal
+ */
+export interface RetiredRoute {
+  /** `METHOD /path`. */
+  route: string
+  /** Supported replacement named in the error. */
+  replacement: string
+  /** True when `status` and the complete `body` are the service's retired answer. */
+  matches: (status: number, body: string) => boolean
+}
+
+/**
+ * True for an UNROUTED 404: the HTTP framework's own empty answer. A handler's 404 carries a
+ * JSON error body and is not a retired route.
+ */
+const unrouted = (status: number, body: string): boolean => status === 404 && body.trim() === ''
+
+/** The legacy routes a network may retire, with how each one says so. @internal */
+export const RETIRED_ROUTES = {
+  // keykeeper-node api/router.rs: served only while the operator keeps `metering_bearer_route`.
+  metering: {route: 'GET /v1/metering/:id',
+    replacement: 'GET /v1/metering/:id/signed (read with an active accountant\'s registered key)', matches: unrouted},
+} as const satisfies Record<string, RetiredRoute>
+
+/**
  * True when a keeper refused an operation because the slot's balance does not cover its metered
  * work (HTTP 402): ask the slot's owner to fund it.
  *
@@ -348,31 +410,9 @@ export class ThresholdNotMetError extends TasraError {
 }
 
 /**
- * The slot was re-keyed (rotated) since the key in hand was assembled, so that
- * key cannot read anything encrypted after the rotation. Retryable: re-assemble
- * at the new epoch and try again - the managed {@link Session} does this for you.
- */
-export class SlotRotatedError extends TasraError {
-  /** The epoch the caller's key/envelope belongs to. */
-  readonly expected: number
-  /** The slot's current on-chain/served epoch. */
-  readonly actual: number
-
-  constructor(args: {expected: number; actual: number; slotId?: string; message?: string}) {
-    super(
-      args.message ??
-        `slot${args.slotId ? ` ${args.slotId.slice(0, 10)}…` : ''} rotated: ` +
-          `key is epoch ${args.expected}, slot is now epoch ${args.actual}`,
-      {retryable: true},
-    )
-    this.expected = args.expected
-    this.actual = args.actual
-  }
-}
-
-/**
- * Build the right error for a non-2xx `Response`: {@link AuthDeniedError} for
- * 401/403, {@link SlotBalanceError} for 402, otherwise {@link TasraHttpError}. Reads and truncates the body.
+ * Build the right error for a non-2xx `Response`: {@link RouteRetiredError} when `retired`
+ * recognizes the answer, {@link AuthDeniedError} for 401/403, {@link SlotBalanceError} for 402,
+ * otherwise {@link TasraHttpError}. Reads and truncates the body.
  *
  * `label` prefixes the message so it names the operation rather than just the
  * URL (`'committee/sign'` to `committee/sign to HTTP 403: ...`).
@@ -381,12 +421,17 @@ export async function httpError(
   res: Response,
   url: string,
   label?: string,
+  retired?: RetiredRoute,
 ): Promise<TasraHttpError> {
   const full = await res.text().catch(() => '')
   const body = full.slice(0, 200)
   const message = `${label ?? url} → HTTP ${res.status}${body ? `: ${body}` : ''}`
   const retryAfterMs = parseRetryAfter(res.headers?.get('retry-after'))
   const args = {status: res.status, url, body, message, ...(retryAfterMs !== undefined ? {retryAfterMs} : {})}
+  // Classified on the complete body, like the revocation codes below.
+  if (retired?.matches(res.status, full.slice(0, 64 * 1024))) {
+    return new RouteRetiredError({route: retired.route, replacement: retired.replacement, status: res.status, url, body})
+  }
   // Classified on the complete body: the code must not be lost to the 200-character truncation.
   const code = revocationStatusCode(res.status, full.slice(0, 64 * 1024))
   if (code !== undefined) return new RevocationStatusError({...args, code})
@@ -399,12 +444,14 @@ export async function httpError(
 /**
  * True when `e` is an auth rejection - i.e. retrying is pointless, re-claim
  * instead. Keyed on the HTTP status rather than the class, so it also catches
- * subclasses that carry their own name (e.g. `CommitteeAuthorizeError`).
+ * subclasses that carry their own name (e.g. `CommitteeAuthorizeError`). False for a
+ * {@link RevocationStatusError} and a {@link RouteRetiredError}: re-claiming fixes neither.
  *
  * @param e - Caught value to classify as an authorization rejection.
  */
 export function isAuthDenied(e: unknown): e is TasraHttpError {
   return e instanceof TasraHttpError && (e.status === 401 || e.status === 403) && !(e instanceof RevocationStatusError)
+    && !(e instanceof RouteRetiredError)
 }
 
 /**

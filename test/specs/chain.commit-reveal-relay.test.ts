@@ -27,6 +27,8 @@ beforeEach(() => {
   seedStatus = 200
   vi.stubGlobal('fetch', seedFetch)
   mocks.read.mockImplementation(async ({functionName}: {functionName: string}) => {
+    // AR-15: a current registry charging no slot creation deposit (chain.commit-deposit covers a charging one).
+    if (functionName === 'slotCreationDeposit') return 0n
     if (functionName === 'computeCommitment') return hash('07')
     if (functionName === 'slotCommits') return [2n, 5n, address, false]
     if (functionName === 'epoch') return 2n

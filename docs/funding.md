@@ -17,6 +17,8 @@ AVAX when it sends Ethereum transactions. Its account balance is not usage credi
 Every operation is **metered**. Nothing is paid, reserved or signed for per operation.
 
 1. The slot owner deposits TSRA into the slot's Settlement balance (`fundSlot`, step 4 below).
+   On a network that charges a slot creation deposit, that deposit is the slot's first credit:
+   creation pays it from the creator's TSRA and the reveal credits it to the new slot.
 2. A holder authorizes an operation with a credential at the verifier-agent and calls the
    keepers. The keepers serve an authorized operation and record signed metering statements.
 3. The network's accountants settle the recorded usage against the slot's balance later, in

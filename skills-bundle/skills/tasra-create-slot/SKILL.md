@@ -3,7 +3,7 @@ name: tasra-create-slot
 description: Create and provision a Tasra slot using a durable creation journal; resume known transactions and reconcile uncertain submissions. Also covers advanced funding, relay and lifecycle operations when requested.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/examples/encrypted-notes.ts, node_modules/@t3foundry/tasra-sdk/dist/app/creation.d.ts, node_modules/@t3foundry/tasra-sdk/dist/chain/write.d.ts"
 ---
 
@@ -52,7 +52,11 @@ with `tasra.wallets.connect(provider)`. Persist a local wallet's exported privat
 key securely before funding it. A wallet is not funded merely because it exists.
 Fund the creator through the selected network’s faucet or a wallet controlled by
 the user. Native gas, slot-account balance and usage credits are separate. Check
-each required balance; do not assume the deployment supplies credits. Configure
+each required balance; do not assume the deployment supplies credits. A network may
+charge a TSRA slot creation deposit (`writer.slotCreationDeposit()`): creation approves
+it from the creator, with gas the creator pays even under a relay, and credits it to the new slot on reveal.
+Too little TSRA raises `SlotCreationDepositError` before anything is sent; never retry by
+committing again, because each commit pays its own deposit. Configure
 native approval policy separately when the application needs human approvals.
 
 Read `docs/application-api.md` and run `examples/encrypted-notes.ts` or
