@@ -126,6 +126,26 @@ function positive(value: string | undefined, name: string, cap: bigint): bigint 
   return BigInt(value)
 }
 
+/**
+ * The accountant origins the runner may reach (KK_WALLET_ACCOUNTANT_URLS): explicit, distinct loopback
+ * origins, or `undefined` when none are approved. Accountants serve both the verifier-set snapshot
+ * artifacts and the slot-creation seed (`/v1/slot-seed`). Live slot creation passes these as
+ * `accountantUrls`: on an instance fleet the accountants' registered URLs are in-cluster names the runner
+ * cannot reach, and `undefined` keeps the SDK's on-chain discovery for a deployment that needs no mapping.
+ */
+export function approvedAccountantUrls(raw: Record<string, string | undefined>): string[] | undefined {
+  const accountantUrls = (raw.KK_WALLET_ACCOUNTANT_URLS ?? '').split(',').filter(Boolean)
+  if (!accountantUrls.length) return undefined
+  assert(accountantUrls.length <= 16 && new Set(accountantUrls).size === accountantUrls.length,
+    'KK_WALLET_ACCOUNTANT_URLS must explicitly approve distinct snapshot artifact hosts')
+  for (const endpoint of accountantUrls) {
+    const url = new URL(endpoint)
+    assert(['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/', 'Local accountant endpoints must be explicit loopback origins')
+  }
+  return accountantUrls
+}
+
 /** The independently approved wallet configuration test/verify/bringup.ts retains (KK_WALLET_*). */
 export function walletSettings(cfg: FleetConfig) {
   const local = localFleetSettings(cfg), raw = cfg.raw
@@ -140,14 +160,8 @@ export function walletSettings(cfg: FleetConfig) {
   assert(privateHosts.every(host => host === endpoint.hostname), 'Private agent exception must name only the independently approved host')
   const ca = raw.KK_WALLET_CA_FILE ? readConfigFile(raw.KK_WALLET_CA_FILE, 262_144) : undefined
   // Accountants serve the verifier-set snapshot artifacts a session grant is verified against.
-  const accountantUrls = (raw.KK_WALLET_ACCOUNTANT_URLS ?? '').split(',').filter(Boolean)
-  assert(accountantUrls.length && accountantUrls.length <= 16 && new Set(accountantUrls).size === accountantUrls.length,
-    'KK_WALLET_ACCOUNTANT_URLS must explicitly approve distinct snapshot artifact hosts')
-  for (const endpoint of accountantUrls) {
-    const url = new URL(endpoint)
-    assert(['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/', 'Local accountant endpoints must be explicit loopback origins')
-  }
+  const accountantUrls = approvedAccountantUrls(raw)
+  assert(accountantUrls, 'KK_WALLET_ACCOUNTANT_URLS must explicitly approve distinct snapshot artifact hosts')
   const committee = Number(positive(raw.KK_WALLET_VERIFIER_COUNT, 'KK_WALLET_VERIFIER_COUNT', 4096n))
   const quorum = Number(positive(raw.KK_WALLET_VERIFIER_QUORUM, 'KK_WALLET_VERIFIER_QUORUM', BigInt(committee)))
   const routes = raw.KK_WALLET_KEEPER_ROUTE_MAP
