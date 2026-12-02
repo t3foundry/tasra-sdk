@@ -26,6 +26,30 @@ never does.
 
 ### Added
 
+- Owner-signature builders for decryption and identity-key extraction (`/committee`). A slot
+  with a registered owner key refuses these requests without the owner's Ed25519 signature,
+  which callers previously had to assemble themselves. `decryptUserSignaturePayload` returns the
+  exact `keykeeper:user-sig:decrypt:v1` bytes a keeper verifies (slot, ciphertext fingerprint
+  from `decryptUserSignatureFingerprint`, and the `x-request-id`), and
+  `ibeExtractUserSignatureMarker` returns `keccak256("keykeeper:ibe-extract:v1" ‖ identity)`.
+  `signDecryptUserRequest` and `signIbeExtractUserRequest` sign them with a secret key, like
+  `signUserRequest` for signing. New `ownerSigner` option on `collectSealedPartials`,
+  `decryptWithCommitteePartials`, `committeeDecryptRequest`, `requestIbeExtractionPartials`,
+  `extractIdentityStrict`, `ibeExtractRequest` and `ibeDecryptRequest`: it is called once with
+  those bytes, and the signature is sent to every keeper. Without a `requestId`, a KEM
+  decryption with `ownerSigner` generates one. `committeeDecryptRequest` also accepts
+  `requestId`. `userSignature` works as before; passing both is refused. New constants and the
+  `OwnerSigner` type.
+- Presentation delegation builder (`/oid4vp`). `presentationDelegationTypedData` returns the
+  EIP-712 typed data, wire form and signing digest of the creator-signed
+  `PresentationDelegation` that lets a delegate key sign operations, as the verifiers check it:
+  domain `Keykeeper Presentation` v1 with the chain id and KeyRegistry, fields
+  `chainId, slotIds, delegate, actions, exp, nonce`. It refuses an expiry more than 30 days
+  ahead, and scope lists outside 1-64 slots or 1-8 actions. `signPresentationDelegation` has the
+  creator's wallet sign it, checks that the signature recovers to the creator (skipped for an
+  ERC-1271 creator with `creatorIsContract`), and returns the `delegation` value that
+  `openVerifierAgentSession` takes. New `PRESENTATION_DELEGATION_TYPES`,
+  `PRESENTATION_DELEGATION_TYPE`, `PRESENTATION_DELEGATION_MAX_SECS` and types.
 - `writer.slotCreationDeposit()` (`/chain`): the TSRA deposit a commit-reveal creation pays now (0 when
   none). It is credited to the new slot's Settlement balance on reveal. `SlotCreationDepositError`
   (`/chain`) is raised before anything is sent when the creator holds too little TSRA. The vendored
@@ -52,6 +76,26 @@ never does.
   it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- `/chain`: `readCreatorMeteringStatements` and `readCreatorAuditRecords` let a slot's current
+  creator, or a key it delegated `read-metering` / `read-audit` to, read one page of the slot's
+  metering statements or audit records from an assigned keeper
+  (`POST /v1/metering/:id/statements/by-creator` and `POST /v1/audit/:id/by-creator`). Each page
+  is signed by the creator for one keeper and is single-use. The keeper's page signature and
+  every window statement are verified against the keeper key registered in NodeRegistry. Also
+  exported: `verifyMeteringStatement`, `verifyCreatorStatementPage`, `verifyCreatorAuditPage`,
+  `creatorReadRequestBytes`, `creatorReadRequestDigest`, `creatorReadTypedData`,
+  `creatorIdentityRef`, the domain and action constants, and `CreatorReadError`. See
+  [Check metered spend](docs/funding.md#check-metered-spend).
+- Agent skills (`@t3foundry/tasra-skills`): two new skills.
+  - `tasra-sessions-and-delegation` covers who may open a decrypt session. Any key may sign the
+    operation, and the slot's rule decides. It also covers open versus creator-delegated requests,
+    how a `PresentationDelegation` is sent and checked (a delegation that is sent must verify),
+    per-signer quotas, and the phishing risk of open sessions.
+  - `tasra-ibe-extraction` covers encrypting to an identity, identity-scope rules, extraction
+    versus decryption, `ibe-extract` approval bundles and extraction receipts.
+
+  Both are listed in `bundle.json` and the bundle README, and the skills-bundle test type-checks
+  their code blocks. The SDK API is unchanged.
 - `/chain`: `rotateKey(slotId, reason, {expectedEpoch})` sends `KeyRegistry.rotateKeyAtEpoch`, so
   a retried or late rotation cannot rotate the next epoch. Once the slot has left that epoch the
   call throws the new `StaleEpochError` (`code` `stale-epoch`, not retryable) with
@@ -105,6 +149,31 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
 - `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
 - `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
   `poll` (previously a full `RegisteredVerifierAgentSession`).
+- **`settlementAbi` (`/chain`) is regenerated for Settlement version 9.** Every window is
+  settled in a cumulative batch (version 8), first under the group key and then by committees
+  that name their signers, with a claim delay and batch challenges (version 9). Per-slot
+  settlement is gone, and with it `settleBls`, `settleBlsRoot`, `settleAgg`, `settleDigest`,
+  `settleRootDigest`, `claim`, `claimed`, `claimRoot`, `claimPool`, `claimPoolSettledAt`,
+  `claimConsolidated`, `claimConsolidatedMany`, `consolidatedClaimed`, `consolidatedDigest`,
+  `consolidatedPool`, `consolidatedSweepFloor`, `startConsolidatedSweepClock`,
+  `sweepClaimPool`, `sweepConsolidatedPool`, `aggQuorum`, `setAggQuorum` and
+  `MAX_RECIPIENTS`; `settleConsolidated` now takes a batch header and its covered windows.
+  Code that names one of these through `settlementAbi` no longer type-checks. New entries
+  include `claimCumulative`, `claimCumulativeMany`, `settleCommittee`, `registerRotation`,
+  `challengeBatch`, `batchMeta`, `chainState`, `pricing` / `setPricing`, `statementWindowAt`,
+  and the events `WindowSettled`, `PricedWindowSettled`, `CumulativeBatchSettled`,
+  `CommitteeBatchSettled`, `CumulativeClaimed`, `CommitteeRegistered`, `RotationRegistered`
+  and `BatchChallenged` / `BatchChallengeUpholdPending` / `BatchChallengeUpheld` /
+  `BatchChallengeVetoed` / `BatchChallengeRejected`. The calls the SDK makes (`balanceOf`,
+  `lastNonce`, `operationsSettled`, `revenueSplit`, `totalHeld`, `fund`) keep their selectors
+  and types, so `settlement.*` and slot funding work unchanged against versions 7, 8 and 9.
+- `settlementAbi` ends with the events Settlement 0.5.0 (version 7) emitted that version 9 no
+  longer does, as decode-only history: `BundleSettled`, `BundleRootSettled`, `Settled`,
+  `Claimed`, `ConsolidatedSettled`, `ConsolidatedClaimed`, `SettlementWindow`,
+  `OperationsSettled`, `AggSettled`, `AggQuorumChanged`, `ClaimPoolSwept`,
+  `ConsolidatedPoolSwept` and `ConsolidatedSweepClockStarted`. A network upgraded in place
+  (Fuji) keeps those logs, and `decodeContractLogs` / `getLogsWindowed` still decode them. No
+  0.5.0 function is kept.
 - **Public ABI export changed.** `keyRegistryAbi` (and so `CONTRACT_ABIS`) is refreshed from the
   network KeyRegistry artifact. `describeRevert` now names KeyRegistry and committee-draw reverts
   such as `KeeperTagRequired()`, `DrawVetoed(…)`, `IneligibleOperator(…)`, `StaleDrawFreeze(…)`,
@@ -147,6 +216,21 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
   before the relay deadline"). Authorization is now bounded by the signed forward request
   instead: its `signal` aborts 60 s before the request's own deadline, which leaves time to
   forward and verify it, and nothing is forwarded after that.
+- Agent skills (`@t3foundry/tasra-skills`): every `SKILL.md` frontmatter is valid YAML again
+  (`metadata.package` is quoted; a plain scalar cannot start with `@`). The bundle README links
+  to `skills/<name>/SKILL.md`, no longer claims the SDK package ships the skills (install them
+  with `npx @t3foundry/tasra-skills`), and `bundle.json` reports the package version. Code
+  blocks use real exports: the `tasra-encryption` example uses `TasraClient` and the recipient-bound
+  decrypt path, its reference replaces misspelled or nonexistent APIs and documents that
+  `decryptCustody`/`decryptWithShardDelivery` are retired in favour of
+  `decryptWithCommitteePartials`, and the committee-path `kk.decrypt` example passes the
+  required recipient, binding, epoch, verifying shares and threshold. The skills now describe
+  dual-control IBE extraction (operation approval bundles) and `SlotBalanceError` (HTTP 402).
+  A new hermetic test (`test/specs/skills-bundle.test.ts`) parses the frontmatter, resolves links
+  and type-checks every TypeScript block against the SDK's public entry points.
+- `docs/application-api.md` and `docs/native-approvals.md` no longer say multi-approver IBE is
+  unsupported: native FROST approval requests cover FROST signing, and dual-control IBE
+  extraction uses an approval bundle (`dualControl`, kind `ibe-extract`).
 
 ## [0.5.0] — 2026-11-24
 

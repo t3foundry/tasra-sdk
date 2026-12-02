@@ -3,7 +3,7 @@ name: tasra-committee-path
 description: Use Tasra native FROST approval quorum or integrate request-bound committee operations. Use for two-person approval, dual-sign create/status/approve/resume, keeper receipts, and advanced compound-token consumers.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/native-approvals.md, node_modules/@t3foundry/tasra-sdk/examples/credential-approvals.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/dual-sign.d.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/receipts.d.ts"
 ---
 
@@ -78,4 +78,8 @@ results do not guarantee an attested receipt on every deployment.
 For existing compound-token, verifier discovery and direct committee integrations,
 read [advanced committee operations](references/advanced.md). Direct credential
 committee helpers do not replace request-bound wallet authorization on a deployment
-that requires it. Native multi-approver IBE and task-context enforcement are unsupported.
+that requires it. Native FROST approval requests cover FROST signing only. Dual-control
+IBE extraction uses an operation approval bundle (`prepareOperationApproval` with the
+extraction's `payloadDigest` and `identity`, kind `ibe-extract`) passed as `dualControl` to
+`decryptForIdentity` or `extractIdentityKey`; see `docs/native-approvals.md`, "Threshold
+ECDSA and BLS operations: approval bundles". Task-context enforcement is unsupported.

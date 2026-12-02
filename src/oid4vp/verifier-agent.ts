@@ -16,6 +16,7 @@ import type {VerifierProof} from '../committee/client.js'
 import {assertCompoundTokenWire, VerifierAgentSessionError, createOid4vpSession, waitForSession, type CreateSessionResult, type PresentationDelegation, type PresentationOperation, type WaitOpts, type SessionStatusResult} from '../verifier-agent/index.js'
 import {payloadDigestFor, requestHash, type CommitteeAction} from './binding.js'
 import {utf8} from './jose.js'
+import {hashTypedData, recoverTypedDataAddress} from 'viem'
 
 export {createOid4vpSession, pollOid4vpSession, waitForSession, payloadDigest, nextPollDelay, assertCompoundTokenWire, VerifierAgentSessionError} from '../verifier-agent/index.js'
 export type {SessionPhase, VerifierAgentSessionErrorKind, WaitOpts} from '../verifier-agent/index.js'
@@ -129,6 +130,136 @@ export function presentationOperationTypedData(input: OperationInput): {
     messageHex,
     payloadDigest: digest,
   }
+}
+
+/**
+ * The EIP-712 types of a creator-signed delegation, transcribed from the network's
+ * `PresentationDelegation` struct (keykeeper-eth `presentation_auth.rs`) - do not reorder.
+ * It shares the operation's domain: `Keykeeper Presentation`, version `1`, the chain id and
+ * the KeyRegistry as `verifyingContract`.
+ */
+export const PRESENTATION_DELEGATION_TYPES = {
+  PresentationDelegation: [
+    {name: 'chainId', type: 'uint256'},
+    {name: 'slotIds', type: 'bytes32[]'},
+    {name: 'delegate', type: 'address'},
+    {name: 'actions', type: 'string[]'},
+    {name: 'exp', type: 'uint256'},
+    {name: 'nonce', type: 'uint256'},
+  ],
+} as const
+
+/** The EIP-712 encoded type of {@link PRESENTATION_DELEGATION_TYPES}; its keccak-256 is the type hash. */
+export const PRESENTATION_DELEGATION_TYPE =
+  'PresentationDelegation(uint256 chainId,bytes32[] slotIds,address delegate,string[] actions,uint256 exp,uint256 nonce)'
+
+/** The network's default cap on how far ahead of verification a delegation's `exp` may sit (30 days). */
+export const PRESENTATION_DELEGATION_MAX_SECS = 30 * 24 * 60 * 60
+
+/** EIP-712 typed data a slot creator signs to delegate operation signing to another key. */
+export interface PresentationDelegationTypedData {
+  /** Shared presentation domain, bound to the chain and KeyRegistry. */
+  domain: {name: string; version: string; chainId: number; verifyingContract: `0x${string}`}
+  /** {@link PRESENTATION_DELEGATION_TYPES}. */
+  types: typeof PRESENTATION_DELEGATION_TYPES
+  /** Always `PresentationDelegation`. */
+  primaryType: 'PresentationDelegation'
+  /** Values in the struct's field order. */
+  message: {chainId: bigint; slotIds: `0x${string}`[]; delegate: `0x${string}`; actions: string[]; exp: bigint; nonce: bigint}
+}
+
+/** Scope, delegate key and lifetime of a creator-signed delegation. */
+export interface DelegationInput {
+  /** EVM chain identifier; must equal the chain of every operation the delegate signs. */
+  chainId: number
+  /** The KeyRegistry address - the EIP-712 `verifyingContract`. */
+  keyRegistry: `0x${string}`
+  /** 1 to 64 slots (32 bytes each) the delegate may sign operations for. Order is signed. */
+  slotIds: ReadonlyArray<`0x${string}` | Uint8Array>
+  /** 20-byte secp256k1 address of the delegate key; it must sign each operation itself. */
+  delegate: `0x${string}`
+  /** 1 to 8 operation actions the delegate may sign (for example `sign`, `decrypt`). */
+  actions: readonly string[]
+  /** Distinguishes otherwise identical delegations (rotation). Non-negative safe integer. */
+  nonce: number
+  /** Absolute expiry in Unix seconds. Overrides `ttlSecs`. */
+  exp?: number
+  /** Lifetime in seconds from `nowSecs` (default 86400). At most 30 days. */
+  ttlSecs?: number
+  /** Current time override in Unix seconds. */
+  nowSecs?: number
+}
+
+const isHex = (value: string, bytes: number): boolean => new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`).test(value)
+
+/**
+ * The EIP-712 typed data and signing digest a slot creator signs to delegate operation signing,
+ * exactly as the verifiers check it (`delegation_signing_hash`). Verifiers also require, when
+ * the delegate's operation arrives: the delegation is signed by the slot's CURRENT creator
+ * (or accepted by its ERC-1271 `isValidSignature`), names the operation's chain, slot and
+ * action, is unexpired and expires at most 30 days ahead, and the operation is signed by
+ * `delegate` with secp256k1. A transferred slot ends every delegation its old creator signed.
+ *
+ * @param input - Chain, KeyRegistry, delegate, slot and action scope, nonce and lifetime.
+ */
+export function presentationDelegationTypedData(input: DelegationInput): {
+  typedData: PresentationDelegationTypedData
+  delegation: Omit<PresentationDelegation, 'signature'>
+  digest: Uint8Array
+} {
+  if (!Number.isSafeInteger(input.chainId) || input.chainId <= 0) throw new Error('chainId must be a positive integer')
+  if (!isHex(input.keyRegistry, 20)) throw new Error('keyRegistry must be a 20-byte 0x-hex address')
+  if (!isHex(input.delegate, 20)) throw new Error('delegate must be a 20-byte 0x-hex address')
+  if (input.slotIds.length < 1 || input.slotIds.length > 64) throw new Error('slotIds must have 1 to 64 entries')
+  if (input.actions.length < 1 || input.actions.length > 8 || input.actions.some(a => typeof a !== 'string' || a.length === 0)) throw new Error('actions must have 1 to 8 non-empty entries')
+  if (!Number.isSafeInteger(input.nonce) || input.nonce < 0) throw new Error('nonce must be a non-negative safe integer')
+  const slotIds = input.slotIds.map(id => {
+    if (typeof id === 'string' ? !isHex(id, 32) : id.length !== 32) throw new Error('each slot id must be 32 bytes')
+    return bytesToHex(typeof id === 'string' ? hexToBytes(id) : id).toLowerCase() as `0x${string}`
+  })
+  const now = input.nowSecs ?? Math.floor(Date.now() / 1000)
+  const exp = input.exp ?? now + (input.ttlSecs ?? 86_400)
+  if (!Number.isSafeInteger(exp) || exp <= now || exp > now + PRESENTATION_DELEGATION_MAX_SECS) throw new Error('delegation exp must be in the future and at most 30 days ahead')
+  const delegate = input.delegate.toLowerCase() as `0x${string}`, actions = [...input.actions]
+  const typedData: PresentationDelegationTypedData = {
+    domain: {name: PRESENTATION_EIP712_NAME, version: PRESENTATION_EIP712_VERSION, chainId: input.chainId, verifyingContract: input.keyRegistry},
+    types: PRESENTATION_DELEGATION_TYPES,
+    primaryType: 'PresentationDelegation',
+    message: {chainId: BigInt(input.chainId), slotIds, delegate, actions, exp: BigInt(exp), nonce: BigInt(input.nonce)},
+  }
+  return {
+    typedData,
+    delegation: {chain_id: input.chainId, slot_ids: [...slotIds], delegate, actions: [...actions], exp, nonce: input.nonce},
+    digest: hexToBytes(hashTypedData(typedData)),
+  }
+}
+
+/** A wallet that signs delegation typed data - a viem `LocalAccount` fits. */
+export interface DelegationTypedDataSigner {
+  /** EVM address of the slot creator. */
+  address: `0x${string}`
+  /** Sign the delegation's EIP-712 payload; returns a 65-byte `r || s || v` signature. */
+  signTypedData(args: PresentationDelegationTypedData): Promise<`0x${string}`>
+}
+
+/**
+ * Have the slot creator sign a delegation and return it in the wire form `delegation` options take.
+ * The signature must recover to `creator.address`; pass `creatorIsContract` for an ERC-1271
+ * creator, whose signature the verifiers judge on chain instead.
+ *
+ * @param creator - The slot creator's wallet.
+ * @param input - Chain, KeyRegistry, delegate, slot and action scope, nonce and lifetime.
+ * @param options - `creatorIsContract` skips the local secp256k1 recovery check.
+ */
+export async function signPresentationDelegation(creator: DelegationTypedDataSigner, input: DelegationInput,
+  options: {creatorIsContract?: boolean} = {}): Promise<PresentationDelegation> {
+  const {typedData, delegation} = presentationDelegationTypedData(input)
+  const signature = await creator.signTypedData(typedData)
+  if (!isHex(signature, 65)) throw new Error('delegation signature must be 65 bytes r || s || v')
+  if (!options.creatorIsContract && (await recoverTypedDataAddress({...typedData, signature})).toLowerCase() !== creator.address.toLowerCase()) {
+    throw new Error('delegation signature does not recover to the creator address')
+  }
+  return {...delegation, signature}
 }
 
 /** Operation, signing wallet and verifier-agent endpoint for opening a presentation session. */

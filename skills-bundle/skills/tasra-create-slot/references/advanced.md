@@ -167,7 +167,7 @@ you type: "Registry membership alone never selects a service." A `{url, forwarde
 is the old shape and no longer compiles.
 
 ```ts
-import {SERVICE_TYPES, readApprovedServiceRecord} from '@t3foundry/tasra-sdk/chain'
+import {SERVICE_TYPES, readApprovedServiceRecord, requireAddress, createTasraWriteClient} from '@t3foundry/tasra-sdk/chain'
 import type {RegisteredRelayConfig, ServiceApproval} from '@t3foundry/tasra-sdk/chain'
 import {createNodeRelayTransport} from '@t3foundry/tasra-sdk/chain/node'   // NOTE the /chain/node subpath
 
