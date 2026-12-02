@@ -11,9 +11,9 @@ Every domain term this README uses, defined once.
   nodes; any `k` of them can cooperate to decrypt or sign. Fewer than `k` can do
   nothing, and no single node ever holds the whole key.
 - **Shard** — one node's share of a slot's secret key.
-- **MSK / master secret key** — the whole secret, reconstructed *in your process*
-  by Lagrange-interpolating `k` shards. Only the local-decrypt path does this;
-  threshold sign/decrypt never reconstructs it. `Session.close()` zeroizes it.
+- **MSK / master secret key** — the whole secret. Threshold sign/decrypt never
+  reconstructs it; `decryptWithMasterKey` is for a key you already hold, and you
+  zeroize it (`msk.fill(0)`) when done.
 - **MPK / group public key** — the slot's public key. Public and served by any
   node, so encryption needs no credentials.
 - **Epoch** — the slot's key generation. Rotation (e.g. after revoking a holder)

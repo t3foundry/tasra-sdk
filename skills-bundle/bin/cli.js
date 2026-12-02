@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// doris.kolly@unifr.ch
 const fs = require('fs');
 const path = require('path');
 

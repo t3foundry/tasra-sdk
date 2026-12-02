@@ -3,7 +3,7 @@ name: tasra-sign
 description: Use typed Tasra slots for Ethereum or FROST signing and credential-controlled decryption. Use for an EVM address, viem account, shared account, document signatures, or choosing between two signatures and native approval quorum.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/docs/document-signing.md, node_modules/@t3foundry/tasra-sdk/docs/native-approvals.md, node_modules/@t3foundry/tasra-sdk/dist/app/index.d.ts"
 ---
 
@@ -11,8 +11,8 @@ metadata:
 
 Use the `@t3foundry/tasra-sdk/app` interface for new applications. The installed
 `docs/application-api.md` describes configuration and authorizers; complete sources
-are under `examples/`. Do not lead an operation-bound application through bearer-JWT
-session signing. Existing JWT/ethers and custody APIs are advanced compatibility paths.
+are under `examples/`. Every signing operation is authorized per operation; the SDK has
+no bearer-JWT signing route. Lower-level committee helpers are in the advanced reference.
 
 ## Ethereum wallet and durable transfers
 

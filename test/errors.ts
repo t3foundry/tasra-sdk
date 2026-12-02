@@ -16,13 +16,11 @@ import {
   TasraError,
   TasraHttpError,
   NodeUnreachableError,
-  SlotRotatedError,
   ThresholdNotMetError,
 } from '../src/errors.ts'
 import {CommitteeAuthorizeError} from '../src/committee/client.ts'
 import {DcqlMalformedError} from '../src/auth/oid4vp.ts'
 import {VerifierAgentSessionError} from '../src/verifier-agent/index.ts'
-import {fetchAndAssembleKey} from '../src/keys/node-client.ts'
 
 let passed = 0
 const failures: string[] = []
@@ -62,7 +60,6 @@ function ok(name: string, cond: boolean): void {
     'ThresholdNotMetError can be pinned non-retryable',
     !new ThresholdNotMetError({got: 0, need: 3, retryable: false}).retryable,
   )
-  ok('SlotRotatedError IS retryable', new SlotRotatedError({expected: 1, actual: 2}).retryable)
 
   ok('isRetryable(503)', isRetryable(new TasraHttpError({status: 503, url: 'u'})))
   ok('isRetryable(401) is false', !isRetryable(new TasraHttpError({status: 401, url: 'u'})))
@@ -108,10 +105,6 @@ function ok(name: string, cond: boolean): void {
   ok('threshold keeps per-participant reasons', t.reasons.length === 2)
   ok('threshold message names both counts', t.message.includes('2/3'))
   ok('threshold message includes the reasons', t.message.includes('n2 unreachable'))
-
-  const r = new SlotRotatedError({expected: 4, actual: 7, slotId: '0x' + 'ab'.repeat(32)})
-  ok('rotated keeps both epochs', r.expected === 4 && r.actual === 7)
-  ok('rotated message names both epochs', /epoch 4/.test(r.message) && /epoch 7/.test(r.message))
 }
 
 // ─── httpError() classifies by status and truncates the body ─────────────────
@@ -132,58 +125,6 @@ function ok(name: string, cond: boolean): void {
   // 200 chars, so a node returning an HTML error page can't flood a log line.
   const long = await httpError(mk(400, 'z'.repeat(5000)), 'http://v/x')
   ok('httpError truncates the body to 200 chars', long.body.length === 200)
-}
-
-// ─── fetchAndAssembleKey: the regression this taxonomy was built for ─────────
-// Previously every per-node reason was collected and then thrown away, so a DNS
-// failure and a cold DKG produced the same 'No shards collected' string.
-{
-  const realFetch = globalThis.fetch
-  const urls = ['http://n1', 'http://n2', 'http://n3']
-
-  try {
-    // (a) all nodes deny → not retryable, and says so.
-    globalThis.fetch = (async () => new Response('expired jwt', {status: 401})) as typeof fetch
-    let caught: unknown
-    try {
-      await fetchAndAssembleKey({urls, jwt: 'stale'}, '0x' + 'cd'.repeat(32))
-    } catch (e) {
-      caught = e
-    }
-    ok('all-denied → ThresholdNotMetError', caught instanceof ThresholdNotMetError)
-    ok('all-denied is NOT retryable', caught instanceof ThresholdNotMetError && !caught.retryable)
-    ok(
-      'all-denied reasons carry every node',
-      caught instanceof ThresholdNotMetError && caught.reasons.length === urls.length,
-    )
-    ok(
-      'all-denied reasons carry the node bodies',
-      caught instanceof ThresholdNotMetError && caught.reasons.every(r => r.includes('expired jwt')),
-    )
-    ok(
-      'all-denied message tells the caller to re-claim',
-      caught instanceof Error && /re-claim/.test(caught.message),
-    )
-
-    // (b) transport failures → retryable, reasons preserved and distinguishable.
-    globalThis.fetch = (async () => {
-      throw new TypeError('fetch failed: ECONNREFUSED')
-    }) as unknown as typeof fetch
-    let net: unknown
-    try {
-      await fetchAndAssembleKey({urls, jwt: 'fine'}, '0x' + 'cd'.repeat(32))
-    } catch (e) {
-      net = e
-    }
-    ok('unreachable → ThresholdNotMetError', net instanceof ThresholdNotMetError)
-    ok('unreachable IS retryable', net instanceof ThresholdNotMetError && net.retryable)
-    ok(
-      'unreachable reasons are distinguishable from a denial',
-      net instanceof ThresholdNotMetError && net.reasons.every(r => /ECONNREFUSED/.test(r)),
-    )
-  } finally {
-    globalThis.fetch = realFetch
-  }
 }
 
 // ─── every SDK-thrown error is a TasraError ──────────────────────────────

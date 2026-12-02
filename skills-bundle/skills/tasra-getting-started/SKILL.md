@@ -3,7 +3,7 @@ name: tasra-getting-started
 description: Build a TypeScript application with the installed Tasra SDK. Use for initial setup, choosing a slot API, locating deployment manifests, or selecting a complete signing or encryption tutorial.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/docs/compatibility.md, node_modules/@t3foundry/tasra-sdk/docs/shared-account.md, node_modules/@t3foundry/tasra-sdk/dist/app/index.d.ts"
 ---
 
@@ -89,5 +89,7 @@ credentials, grants and private creation journals out of public evidence.
 
 A refusal test must reach the verifier; local credential filtering is not evidence
 of server refusal. Re-running after a failed submission requires reconciliation,
-not automatic creation of another slot. Native multi-approver IBE, full task-context
-enforcement and independent per-share certificates remain upstream work.
+not automatic creation of another slot. Dual-control IBE extraction is available through
+operation approval bundles (`dualControl`, kind `ibe-extract`; see `tasra-committee-path`),
+not through native FROST approval requests. Full task-context enforcement and independent
+per-share certificates remain upstream work.

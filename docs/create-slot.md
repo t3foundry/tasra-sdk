@@ -46,6 +46,13 @@ with AVAX using the [official Fuji C-Chain faucet](https://core.app/tools/testne
 or your own wallet, then run the command again.
 The creator account needs enough AVAX for setup gas; a nonzero balance may still be insufficient.
 
+A network may also charge a **slot creation deposit** in TSRA. The SDK reads it with
+`writer.slotCreationDeposit()` (0 when the network charges none) and approves it from the
+creator wallet before the commit; that approval always pays its own AVAX gas, even when a
+relay sponsors the rest. The deposit becomes the new slot's first usage credit when the slot
+is revealed, and it is forfeited if the commitment expires unrevealed. If the creator holds
+too little TSRA, creation stops with `SlotCreationDepositError` before anything is sent.
+
 **Success:** `Slot ready: 0x…`. This means its key and policy are ready. The SDK saves
 the slot ID; you will not copy it between lessons.
 

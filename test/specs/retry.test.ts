@@ -2,7 +2,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {classifyRefusal, classifyRefusedWrite, classifyRetry, parseRetryAfter, retryDelayMs, retryIdempotent} from '../../src/retry.js'
 import {AuthDeniedError, httpError, NodeUnreachableError, TasraHttpError} from '../../src/errors.js'
 import {fetchHolderNonce} from '../../src/auth/holderProof.js'
-import {createRenewal} from '../../src/auth/verifier.js'
 
 const zero = () => 0, top = () => 0.999
 const http = (status: number, retryAfterMs?: number) => new TasraHttpError({status, url: 'https://v.example', retryAfterMs})
@@ -122,17 +121,6 @@ describe('verifier capacity refusals (SP-11)', () => {
     fetch.mockImplementation(async () => new Response('x', {status: 429, headers: {'retry-after': '0'}}))
     await expect(fetchHolderNonce('https://v.example', {retry: false})).rejects.toMatchObject({status: 429})
     expect(fetch).toHaveBeenCalledTimes(2)
-  })
-  it('retries renewal creation only on a 429 capacity refusal, never after a possibly processed failure', async () => {
-    const fetch = vi.fn(async () => new Response('x', {status: 429, headers: {'retry-after': '0'}}))
-    vi.stubGlobal('fetch', fetch)
-    fetch.mockImplementationOnce(async () => new Response('x', {status: 429, headers: {'retry-after': '0'}}))
-      .mockImplementationOnce(async () => Response.json({renewal_token: 't', holder: 'h', expires_at: 1, scopes: []}))
-    expect((await createRenewal('https://v.example', {dcql_rule: 'any', presentation: {}})).renewalToken).toBe('t')
-    expect(fetch).toHaveBeenCalledTimes(2)
-    fetch.mockReset(); fetch.mockImplementation(async () => new Response('x', {status: 503, headers: {'retry-after': '0'}}))
-    await expect(createRenewal('https://v.example', {dcql_rule: 'any', presentation: {}})).rejects.toMatchObject({status: 503})
-    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
 

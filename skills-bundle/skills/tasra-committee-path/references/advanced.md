@@ -11,8 +11,7 @@ native approval POSTs or signing requests with an uncertain outcome.
 # The committee path
 
 
-The JWT path's `Session.decrypt` reconstructs the master key in your process.
-The committee path never does: per request, a verifier committee drawn by the
+The committee path never reconstructs the master key in your process: per request, a verifier committee drawn by the
 on-chain beacon co-signs one compound authorization token, and the keepers run
 the sign or decrypt ceremony themselves, authorized, metered and audited at the
 node. Endpoints come only from chain; there is no static fallback, and the flow
@@ -38,8 +37,8 @@ set once, by the slot creator, with `writer.setVerifierPolicy(slotId, committee,
 (the verifier-policy section of `tasra-create-slot/references/advanced.md`) — not something this side can work around.
 
 ```ts
-import {createHolderProof, fromBytes, type HolderSigner} from '@t3foundry/tasra-sdk'
-import {holderProofPerVerifier} from '@t3foundry/tasra-sdk/committee'
+import {createHolderProof, fromBytes, hexToBytes, createDecryptionRecipient, decryptionBinding, kemContentDigest, type HolderSigner} from '@t3foundry/tasra-sdk'
+import {holderProofPerVerifier, discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'
 import {createTasraChainClient, createCommitteeSlotClient, addressBookFromManifest, VERIFIER_TAG} from '@t3foundry/tasra-sdk/chain'
 
 // manifest is the checksum-verified download from tasra-releases.
@@ -52,14 +51,15 @@ const chain = createTasraChainClient({rpcUrl, addresses: addressBookFromManifest
 // (tasra-chain) — or the single verifier of a small deployment.
 
 const holder = 'did:key:z6Mk…'                                     // the credentials' subject DID
-const credentials: string[] = [...]                                 // compact-JWS verifiable credentials
+const credentials: string[] = [/* … */]                            // compact-JWS verifiable credentials
 const slotId: `0x${string}` = '0x…'                                 // bytes32 slot id, hex
 const signer: HolderSigner = {alg: 'EdDSA', did: holder, secretKey}  // secretKey: Uint8Array, the DID's 32-byte Ed25519
                                                                     // authentication key; or {alg, did, sign(input)} for a callback/HSM
 // ONE PROOF PER VERIFIER. A proof names its audience and burns a nonce that lives in that one
 // verifier, so where the policy draws a committee the others answer 401 "aud does not include this
 // verifier". Pass the function and each drawn verifier gets a fresh proof, on every request:
-const holderProof = holderProofPerVerifier({signer, audience: 'your-verifier-iss', credentials, slotId})
+const audience = 'your-verifier-iss'                                // the verifier's JAR client_id
+const holderProof = holderProofPerVerifier({signer, audience, credentials, slotId})
 // A single string — await createHolderProof(verifierUrl, {signer, audience, credentials, slotId}) —
 // is enough only where the deployment has one verifier.
 const kk = createCommitteeSlotClient({
@@ -74,26 +74,39 @@ const env = await kk.encrypt(slotId, messageBytes, {identity: new TextEncoder().
 // decrypt takes the envelope's parts, not the bytes: split them with fromBytes —
 // ciphertext is an opaque Ciphertext structure, identity the label bytes (Uint8Array), epoch a bigint
 const {ciphertext, identity, epoch} = fromBytes(env)
-const plaintext = await kk.decrypt(slotId, {                       // Uint8Array
-  ciphertext, identity,
-  ciphertextEpoch: epoch === null ? undefined : Number(epoch),
-  decryptingSet,   // number[]: k..n distinct BLS identifiers asked to run the ceremony
-  blsPeers,        // {id, peerId}[]: those keepers' libp2p peers — ceremony participants, not endpoints
+const slot = await chain.readers.keyRegistry.getKeySlot(slotId)
+if (epoch === null || epoch !== BigInt(slot.epoch)) throw new Error('Envelope is not for the current slot key epoch')
+const ciphertextEpoch = Number(slot.epoch)
+const threshold = slot.threshold.k
+// Verifying shares come from signed keeper reports checked against registered operator keys
+// (discoverBlsSharing), never from the decryption response itself.
+const keepers = await Promise.all((await chain.readers.keyRegistry.assignedNodes(slotId)).map(async operator => {
+  const node = await chain.readers.nodeRegistry.nodeOf(operator)
+  return {operator, nodeUrl: node.url, publicKey: hexToBytes(node.pubkey)}
+}))
+const {verifyingShares} = await discoverBlsSharing({
+  chainId, slotId, epoch: ciphertextEpoch, committeeVersion: Number(slot.committeeVersion), threshold, keepers,
 })
+// Keepers seal their partials to a client-held recipient; only this client combines them.
+// Create it BEFORE authorization and bind the token to this ciphertext, epoch and recipient.
+const recipient = await createDecryptionRecipient() // fresh per operation; its private key stays here
+const {payloadDigest} = decryptionBinding(kemContentDigest(ciphertext, identity), ciphertextEpoch, recipient)
+const binding = {chainId, action: 'decrypt' as const, payloadDigest, random: crypto.getRandomValues(new Uint8Array(32)), clientId: audience}
+const plaintext = await kk.decrypt(slotId, {ciphertext, identity, ciphertextEpoch, recipient, threshold, verifyingShares, binding}) // Uint8Array
 ```
 
 `encrypt` needs no holder or credentials (it only reads the public group key), so
 `createCommitteeSlotClient({chain})` alone is a valid encrypt-only client, built
 without any network call; `sign` and `decrypt` need `holder`, `credentials` and
 `holderProof`.
-`decryptingSet` and `blsPeers` are the one input you still supply: they name
-which keepers run the decryption ceremony — `k` to `n` distinct BLS identifiers,
-where `k` is `(await chain.readers.keyRegistry.getKeySlot(slotId)).threshold.k`.
-Take them from the slot's assigned keepers (`resolveSlotKeeperUrls`,
-`tasra-chain`) and each keeper's `/v1/info` (`node_identifier` → `id`,
-`peer_id` → `peerId`); both fields are optional in `NodeInfo`, so skip a keeper
-whose info lacks either. Those on-chain URLs are often in-cluster names, and
-`nodeApi.info` needs them reachable from where you run.
+`decrypt` requires the client recipient, the authorization `binding`, the canonical
+`ciphertextEpoch`, authenticated `verifyingShares` and `threshold` (the slot's `k`); it
+refuses before any request when the binding does not match the ciphertext and recipient,
+or when epoch, threshold or keeper quorum differ from the canonical slot. The historical
+`decryptingSet` and `blsPeers` inputs are still accepted but ignored by sealed delivery.
+`keepers` come from the slot's assigned operators and their `NodeRegistry` records. Those
+on-chain URLs are often in-cluster names and must be reachable from where you run.
+`examples/committee-slot.ts` in the installed SDK is a runnable version.
 `VERIFIER_TAG` is `keccak256("verifier")`, the `NodeRegistry` role tag the
 verifier set is discovered by.
 
