@@ -266,6 +266,25 @@ durable named wallet transaction. `rotateKey` refuses a locked slot before signi
 `RotationLocked()`; `decodeRotationLockRevert` names it, and `decodeKeyRotationLockedLogs`
 reads the event.
 
+**Bind a rotation to the epoch you decided at, so a retry is safe.** A plain
+`rotateKey(slotId, reason)` rotates whatever epoch is current when it executes, so a retry
+after a lost response, or a rotation that lands after someone else's, rotates the next epoch
+too. Pass the epoch you read and the call becomes `rotateKeyAtEpoch`:
+
+```ts
+const {epoch} = await chain.readers.keyRegistry.getKeySlot(slotId)
+await creator.rotateKey(slotId, 'compromised device', {expectedEpoch: epoch})
+// A retry after it landed throws StaleEpochError {expectedEpoch, currentEpoch}; nothing is sent.
+```
+
+Once the slot has left `expectedEpoch` the rotation is refused as a `StaleEpochError`
+(`code` `stale-epoch`, never retryable) naming the expected and current epoch: before
+signing when the read already shows it, or decoded from the chain's
+`StaleEpoch(expected, current)` revert, with `txHash` when the transaction mined. Read the
+slot again and decide whether its current epoch needs rotating. A receipt timeout is not
+classified, because the rotation may have landed; repeating the call with the same
+`expectedEpoch` resolves it.
+
 **Reshare a threshold-ECDSA slot by keeping at least `k` current members.** Only members
 that stay re-deal the key, so a roster that keeps fewer than the current `k` is refused by
 every keeper. `reshareKey` checks this before signing (`ReshareRosterError`, code
