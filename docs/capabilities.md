@@ -67,6 +67,19 @@ before choosing a direct committee route.
   it does not discover a faucet or fund an account automatically.
 - **Read & write on-chain + network-service state** — the [`@t3foundry/tasra-sdk/chain`](chain.md) subpath.
 
+## Operator operations
+
+These network writes have no SDK wrapper. They belong to network operators and their
+services, and none returns anything to a slot creator or application. Use the network's
+`tasra-cli` or service where one exists.
+
+| Contract call | Intended caller | Performed by |
+|---|---|---|
+| `KeyRegistry.sweepExpiredCommit` | Anyone; the forfeited deposit goes to the Treasury, not the creator | `tasra-cli slot sweep-commit` |
+| `Settlement.challengeBatch` | An active accountant that did not sign the batch; it pays the bond | The accountant service, automatically |
+| `Settlement.claimCumulative` | Anyone; earnings are credited only to the named operator | `tasra-cli consolidated claim` |
+| `Settlement.claimCumulativeMany` | The accountant on payout duty | The accountant service's automatic payout |
+
 ---
 
 Next: [choose a client](api.md#choose-a-client) ·

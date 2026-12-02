@@ -34,6 +34,7 @@ try {
 | `AuthDeniedError` | as above; 401/403 | **never** |
 | `SlotBalanceError` | as above; 402, `code: 'slot-balance'`: the slot's balance does not cover its unsettled metered work. Nothing ran; the slot's owner funds the slot (`fundSlot`) | **never** |
 | `RouteRetiredError` | as `TasraHttpError`; `code: 'route-retired'`, `route`, `replacement`: a legacy route is not served on this network: today `nodeApi.metering` (`GET /v1/metering/:id`) answering an unrouted 404 because the keeper does not keep `metering_bearer_route`. Use `replacement` (`GET /v1/metering/:id/signed`); a new credential does not help. `isRouteRetired(e)` | **never** |
+| `SlotCreationDepositError` (`/chain`) | `deposit`, `balance`, `creator`, `token`: the registry charges a slot creation deposit and the creator holds too little TSRA. Raised before anything is approved or committed; buy TSRA, then create again | **never** |
 | `NodeUnreachableError` | `url` — no HTTP answer at all | yes |
 | `ThresholdNotMetError` | `got`, `need`, `reasons[]` | yes, unless the thrower sets `retryable: false` |
 | `CommitteeAuthorizeError` | as `TasraHttpError` — a verifier refused to co-sign | 5xx / 429 |

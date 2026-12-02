@@ -26,6 +26,12 @@ never does.
 
 ### Added
 
+- `writer.slotCreationDeposit()` (`/chain`): the TSRA deposit a commit-reveal creation pays now (0 when
+  none). It is credited to the new slot's Settlement balance on reveal. `SlotCreationDepositError`
+  (`/chain`) is raised before anything is sent when the creator holds too little TSRA. The vendored
+  `keyRegistryAbi` gains the deposit reads, events and errors (`slotCreationDeposit`,
+  `depositSettlement`, `commitDeposit`, `sweepExpiredCommit`, `CommitDepositPaid`/`Credited`/`Forfeited`,
+  `DepositTransferFailed`, …), so these reverts and logs decode by name.
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
   an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
   returning a DPoP-bound access token and its signer, instead of `present`; the request and the
@@ -46,6 +52,14 @@ never does.
   it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- `/chain`: `rotateKey(slotId, reason, {expectedEpoch})` sends `KeyRegistry.rotateKeyAtEpoch`, so
+  a retried or late rotation cannot rotate the next epoch. Once the slot has left that epoch the
+  call throws the new `StaleEpochError` (`code` `stale-epoch`, not retryable) with
+  `expectedEpoch` and `currentEpoch`, before signing when the read already shows it. Without
+  `expectedEpoch`, `rotateKey` is unchanged. New type: `RotateKeyOptions`.
+- Documentation: "Operator operations" in the capability catalogue lists the network writes the
+  SDK deliberately does not wrap (`sweepExpiredCommit`, `challengeBatch`, `claimCumulative`,
+  `claimCumulativeMany`), with their intended caller and the network tool that sends them.
 
 ### Removed
 
@@ -91,9 +105,32 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
 - `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
 - `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
   `poll` (previously a full `RegisteredVerifierAgentSession`).
+- **Public ABI export changed.** `keyRegistryAbi` (and so `CONTRACT_ABIS`) is refreshed from the
+  network KeyRegistry artifact. `describeRevert` now names KeyRegistry and committee-draw reverts
+  such as `KeeperTagRequired()`, `DrawVetoed(…)`, `IneligibleOperator(…)`, `StaleDrawFreeze(…)`,
+  `FutureDrawBlock(…)` and `CommitNotExpired(…)`, which reached callers as an unknown reason.
+  `settlementAbi` is unchanged here.
+  - Removed from `keyRegistryAbi`: `BPS_DENOMINATOR`, `MAX_DUAL_APPROVERS`, `PK_ATTEST_DOMAIN`,
+    `RESHARE_ATTEST_DOMAIN`, `ROTATE_ATTEST_DOMAIN`, `RULE_ATTEST_DOMAIN` and the
+    `ECDSAInvalidSignature*` errors (still named by `describeRevert` through `tasraTokenAbi`).
+    `renounceOwnership` is now `pure`.
+  - `keyRegistryAbi`'s `slotCommits` now returns six values (adding `frozenAt` and `path`). A
+    registry from before reveal paths still returns four, which this six-output form cannot
+    decode; read only the first four words with your own four-output fragment when both
+    generations must work. The SDK's own reads already do.
 
 ### Fixed
 
+- Slot creation on a network that charges a slot creation deposit (AR-15). The registry's commit
+  pulls the deposit from the creator with `transferFrom`, and the SDK never approved it, so every
+  `createSlotCommitReveal` (and so `createPreparedSlot` and `slots.create`) reverted once the
+  deposit was nonzero. Creation now reads `KeyRegistry.slotCreationDeposit()` and, when the
+  creator's allowance falls short, approves the token the registry pulls (`NodeRegistry.token()`)
+  before the commit. The approval goes out under the creator's own key, never through a relay,
+  because TasraToken is not ERC-2771-aware. Approval and commit are serialized per owner, so
+  concurrent creations cannot consume each other's allowance. A resumed creation with a saved
+  commit pays nothing again, and a registry from before deposits is treated as charging none.
+  The result carries `depositApproveTx` when an approval was sent.
 - Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
   no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
   The clock stops for that step and the full deadline restarts once the voucher is in, so the

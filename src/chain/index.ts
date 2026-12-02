@@ -15,7 +15,7 @@ export type {AnchoredVerifierDraw, VerifierWitness} from './verifierSnapshot.js'
 export {readSlotSharing} from './slotSharing.js'
 export type {SlotSharing, SlotSharingOptions} from './slotSharing.js'
 export {followHeads, unfollowHeads, headFollowerOf, createHeadFollower, type HeadFollower, type HeadFollowerOptions, type FollowedHead} from './headFollower.js'
-export {SlotCommitmentExpiredError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
+export {SlotCommitmentExpiredError, SlotCreationDepositError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
 
 // Deployment address discovery.
 export {
@@ -89,7 +89,7 @@ export {readSlotHandoff, SlotHandoffError} from './slotHandoff.js'
 export type {SlotHandoffStatus, SlotHandoffErrorCode} from './slotHandoff.js'
 // ADR-0099: the rotation lock, the tECDSA reshare roster rule and the keepers' signed custody health.
 export {readRotationLock, isRotationLocked, decodeRotationLockRevert, decodeKeyRotationLockedLogs, RotationLockError,
-  ROTATION_LOCK_SENTINEL, ROTATION_LOCK_SELECTORS} from './rotationLock.js'
+  ROTATION_LOCK_SENTINEL, ROTATION_LOCK_SELECTORS, StaleEpochError} from './rotationLock.js'
 export type {RotationLockStatus, RotationLockErrorCode, RotationLockRevert, KeyRotationLockedEvent} from './rotationLock.js'
 export {checkTecdsaReshareRoster, ReshareRosterError, MAX_RESHARE_PARTIES} from './reshareRoster.js'
 export type {TecdsaReshareRosterInput, TecdsaReshareRosterPlan, ReshareRosterErrorCode} from './reshareRoster.js'
@@ -105,6 +105,7 @@ export type {
   ProposeRuleResult,
   SlotTransferProposal,
   RotationLockResult,
+  RotateKeyOptions,
   RelayConfig,
   RelayReceipt,
   TasraWriteClient,
