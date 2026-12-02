@@ -77,8 +77,12 @@ const holderProof = await createHolderProof(verifierUrl, {signer, audience: 'you
 involved:
 
 ```ts
-{alg: 'EdDSA', did, secretKey: Uint8Array, kid?}                       // the SDK signs
-{alg: 'EdDSA' | 'ES256', did, sign: (input: Uint8Array) => …, kid?}    // an HSM, wallet or agent signs
+import type {HolderSigner} from '@t3foundry/tasra-sdk'
+
+// the SDK signs (kid is optional)
+const local: HolderSigner = {alg: 'EdDSA', did, secretKey}             // secretKey: Uint8Array
+// an HSM, wallet or agent signs (kid is optional)
+const remote: HolderSigner = {alg: 'ES256', did, sign: async (input: Uint8Array) => hsm.sign(input)}
 ```
 
 `createHolderProof(verifierUrl, {signer, audience, credentials, slotId})` builds the

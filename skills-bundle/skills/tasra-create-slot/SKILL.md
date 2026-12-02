@@ -3,7 +3,7 @@ name: tasra-create-slot
 description: Create and provision a Tasra slot using a durable creation journal; resume known transactions and reconcile uncertain submissions. Also covers advanced funding, relay and lifecycle operations when requested.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/examples/encrypted-notes.ts, node_modules/@t3foundry/tasra-sdk/dist/app/creation.d.ts, node_modules/@t3foundry/tasra-sdk/dist/chain/write.d.ts"
 ---
 

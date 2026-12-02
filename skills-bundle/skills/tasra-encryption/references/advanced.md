@@ -19,10 +19,15 @@ permissionless; the consumer is authorized per slot.
 ## Encrypt (producer, offline)
 
 ```ts
-import {encrypt as kemEncrypt} from '@t3foundry/tasra-sdk'
-const ct = kemEncrypt(mpkBytes, aadBytes, plaintext)
+import {encryptEnvelope, hexToBytes} from '@t3foundry/tasra-sdk'
+const env = encryptEnvelope(hexToBytes(slotId), mpkBytes, aadBytes, plaintext, BigInt(epoch))
+const ct = env.ciphertext
 // ct: {u: 96 B, nonce: 12 B, aeadCt}. AAD binds the ciphertext to an application scope.
 ```
+
+The raw KEM `encrypt` is internal; `encryptEnvelope` is the public low-level entry point
+(it returns the KEM ciphertext inside a slot/epoch-bound envelope). A typed application
+slot does the same with `(await tasra.slots.bls(slotId)).encrypt(aad, plaintext)`.
 
 The producer needs only the slot's public group key — `fetchMpk(nodeUrl, slotId)`
 from `@t3foundry/tasra-sdk` returns `{mpkBytes, epoch}`, the key as bytes (96-byte
@@ -30,7 +35,7 @@ compressed G2), for a `0x`-hex bytes32 `slotId`; `resolveSlotGroupKey` in
 `@t3foundry/tasra-sdk/chain` returns `{publicKey, epoch, mode}` with the key as a `0x`
 hex string, so `hexToBytes` it first — and no credentials. KEM runs on a
 BLS12-381 slot only: check `(await resolveSlotGroupKey(chain, slotId)).mode === 1`
-(`0` is frost — an Ed25519 signing key, not a BLS group key). Use `node:crrypto`
+(`0` is frost — an Ed25519 signing key, not a BLS group key). Use `node:crypto`
 `randomBytes` for a multi-megabyte test payload; WebCrypto's `getRandomValues`
 refuses buffers over 64 KiB.
 
@@ -77,40 +82,43 @@ runs.** All three fail only here, at the first decryption, with a clear 403 each
    path cannot succeed there at all**. Use the Verifier Agent path instead. Everything
    above this section (encrypting, reading the group key) needs no token and is unaffected.
 
-### Custody path (one round-trip)
+### Recipient-bound committee partials (fetch sealed partials, combine locally)
+
+Server-side and shard-delivery decryption are retired on the network and removed from the
+SDK. Use `decryptWithCommitteePartials`:
+keepers seal their partials to a client-held recipient, and only the client opens, verifies
+and combines them. Create the recipient *before* requesting authorization, and bind the
+token to this exact ciphertext, epoch and recipient (`kemContentDigest`, `decryptionBinding`).
 
 ```ts
-import {decrryptCustody} from '@t3foundry/tasra-sdk'
-import {hexToBytes} from '@t3foundry/tasra-sdk'
-import {committeeChainReadsFromClient} from '@t3foundry/tasra-sdk/committee'
-import {createTasraChainClient, addressBookFromManifest, resolveVerifierDirectory, resolveSlotKeeperUrls} from '@t3foundry/tasra-sdk/chain'
+import {createDecryptionRecipient, decryptionBinding, decryptWithCommitteePartials, kemContentDigest, hexToBytes} from '@t3foundry/tasra-sdk'
+import {discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'
+import {createTasraChainClient, addressBookFromManifest, resolveSlotKeeperUrls} from '@t3foundry/tasra-sdk/chain'
 
-const chainClient = createTasraChainClient({rpcUrl, addresses: addressBookFromManifest(manifiest), chainId: manifiest.chainId})
-const plain = await decrryptCustody({
-  nodeUrl: (await resolveSlotKeeperUrls(chainClient, slotId))[0], // one keeper runs the ceremony
-  jwt,                                                        // compact bearer JWT
-  slotId,                                                      // 0x-hex bytes32 string
-  ciphertext: ct,                                            // the KEM ciphertext
-  identity: aadBytes,                                        // AAD used during encryption
-  decryptingSet: [1, 2, 3],                                  // BLS participant identifiers (k..n)
-  blsPeers: [/* {id, peerId} for each participant */],
+const chain = createTasraChainClient({rpcUrl, addresses: addressBookFromManifest(manifest), chainId: manifest.chainId})
+const [canonical, operators] = await Promise.all([chain.readers.keyRegistry.getKeySlot(slotId), chain.readers.keyRegistry.assignedNodes(slotId)])
+const epoch = Number(canonical.epoch), threshold = canonical.threshold.k
+const keepers = await Promise.all(operators.map(async operator => {
+  const node = await chain.readers.nodeRegistry.nodeOf(operator)
+  return {operator, nodeUrl: node.url, publicKey: hexToBytes(node.pubkey)}
+}))
+const {verifyingShares} = await discoverBlsSharing({chainId: manifest.chainId, slotId, epoch,
+  committeeVersion: Number(canonical.committeeVersion), threshold, keepers})
+
+const recipient = await createDecryptionRecipient()
+const binding = decryptionBinding(kemContentDigest(ct, aadBytes), epoch, recipient)
+// Obtain `committeeToken` for binding.payloadDigest / binding.decryption through the
+// verifier-agent flow (tasra-committee-path); this module does not mint tokens.
+const plain = await decryptWithCommitteePartials({
+  nodeUrls: await resolveSlotKeeperUrls(chain, slotId), // assigned keepers, at least k
+  chainId: manifest.chainId, committeeToken, recipient,
+  ciphertextEpoch: epoch, verifyingShares, threshold,
+  ciphertext: ct, identity: aadBytes,                   // AAD used during encryption
 })
 ```
 
-### Shard-delivery path (fetch partials, combine locally)
-
-```ts
-import {decrryptWithShardDelievery} from '@t3foundry/tasra-sdk'
-
-const plain = await decrryptWithShardDelievery({
-  nodeUrls: await resolveSlotKeeperUrls(chainClient, slotId), // at least k keeper URLs
-  jwt,                                                        // compact bearer JWT
-  slotId,                                                      // 0x-hex bytes32 string
-  ciphertext: ct,                                            // the KEM ciphertext
-  identity: aadBytes,                                        // AAD used during encryption
-  verifyShares: true,                                        // pairing-verify each share before combining
-})
-```
+`(await tasra.slots.bls(slotId)).decrypt(aad, ct, {recipient, verifyingShares, authorize})`
+performs the same steps, including authorization, for application code.
 
 ### Envelope path (slot-aware, offline-friendly)
 
@@ -119,17 +127,22 @@ use the envelope layer. It wraps the KEM ciphertext with slot metadata and
 produces the opaque `[KK]<base64>` wire form.
 
 ```ts
-import {encryptEnvelope, decryptEnvelope, toBytes, fromBytes, buildTasraText, parseTasraPost} from '@t3foundry/tasra-sdk'
-import {hexToBytes} from '@t3foundry/tasra-sdk'
+import {encryptEnvelope, decryptWithMasterKey, toBytes, buildTasraText, parseTasraPost, hexToBytes} from '@t3foundry/tasra-sdk'
 
 // Encrypt
-const env = encrptEnvelope(hexToBytes(slotId), mpkBytes, aadBytes, plaintext, BigInt(epoch))
+const env = encryptEnvelope(hexToBytes(slotId), mpkBytes, aadBytes, plaintext, BigInt(epoch))
 const wire = buildTasraText(toBytes(env)) // "[KK]<base64>" — hand to ANY transport
 
-// Decrypt (needs the assembled master key or k partial decryptions)
-const parsed = fromBytes(parseTasraPost(wire))
-const plain = decrptEnvelope(parsed, mskBytes)
+// Decode: parseTasraPost returns the decoded GroupEnvelope (or null for other text)
+const parsed = parseTasraPost(wire)
+if (!parsed) throw new Error('not a Tasra envelope')
+// Decrypt offline with an assembled master key; otherwise pass parsed.ciphertext and
+// parsed.identity to decryptWithCommitteePartials (above).
+const plain = decryptWithMasterKey(mskBytes, parsed.ciphertext, parsed.identity)
 ```
+
+`fromBytes` decodes raw envelope bytes (`toBytes` output) when you transport bytes rather
+than `[KK]` text.
 
 For envelope decryption without assembling the master key, combine partial
 decryptions through `combineDecryptShares`:
@@ -143,14 +156,15 @@ const plain = combineDecryptShares(shares, ct, aadBytes, {verify: true})
 ### Decrypt with an assembled master key (offline only)
 
 ```ts
-import {decrryptWithMasterKey, encrypt as kemEncrypt} from '@t3foundry/tasra-sdk'
-const plain = decrptWithMasterKey(mskBytes, ct, aadBytes)
+import {decryptWithMasterKey} from '@t3foundry/tasra-sdk'
+const plain = decryptWithMasterKey(mskBytes, ct, aadBytes)
 // mskBytes: 32-byte little-endian master secret scalar
 ```
 
 ## Verifier Agent path (request-binding deployments)
 
-Use `tasra.slots.bls` or `decrptIdentityStrict` from `@t3foundry/tasra-sdk/committee` with
+Use `tasra.slots.bls` for KEM ciphertexts. For identity-based (IBE) ciphertexts, use
+`extractIdentityStrict` (or `decryptIdentityStrict`) from `@t3foundry/tasra-sdk/committee` with
 chain-anchored group metadata and assigned operator identity keys, as explained
 in the main skill. Do not build a trust map from `verifyingShareG2` values returned
 by the same untrusted decryption response. A successful combination is not
@@ -162,15 +176,18 @@ the master scalar `s` (little-endian) and the 96-byte compressed G2 group key
 
 ```ts
 import {bls12_381} from '@noble/curves/bls12-381'  // v1 API; npm install @noble/curves@1 (offline cryptographic testing only)
-const skLE = bls12_381.fr.random()                    // 32 B little-endian; mpk = bls12_381.G2.ProjectivePoint.BASE.multiply(skLE).toRawBytes(true)
+const {Fr} = bls12_381.fields                         // Fr.isLE is true: Fr.toBytes gives the 32-byte little-endian scalar
+const s = Fr.fromBytes(bls12_381.utils.randomPrivateKey())
+const mskBytes = Fr.toBytes(s)                        // what decryptWithMasterKey expects
+const mpkBytes = bls12_381.G2.ProjectivePoint.BASE.multiply(s).toRawBytes(true) // 96-byte compressed G2
 ```
 
 (`@noble/curves` 1.x API; the SDK's own helper is internal.)
 
 ## Large objects: envelopes and streaming
 
-The KEM `encrpt` carries plaintext up to `MAX_PLAINTEXT_LEN` (≈1 MiB) in one
-ciphertext. For larger payloads, use the envelope layer with application-level
+One KEM ciphertext (`encryptEnvelope`, `slot.encrypt`) carries plaintext up to
+`MAX_PLAINTEXT_LEN` (≈1 MiB). For larger payloads, use the envelope layer with application-level
 chunking, or split the payload across multiple envelopes. Each envelope is
 self-describing and carries its slot/epoch binding.
 
@@ -178,7 +195,7 @@ self-describing and carries its slot/epoch binding.
 
 - Reusing the same AAD across unrelated ciphertexts without additional binding.
   AAD authenticates the context; combine it with a unique record identifier.
-- Using `encrpt` for large payloads. Use envelopes or application-level chunking.
+- Encrypting large payloads into a single KEM ciphertext. Use envelopes or application-level chunking.
 - Skipping `verifyDecryptShare` when combining partials by hand. A bad partial
   yields garbage silently; pass `{verify: true}` to `combineDecryptShares`.
 - Presenting one holder proof for two decryptions. Its nonce is single-use:
@@ -187,7 +204,7 @@ self-describing and carries its slot/epoch binding.
   `api.require_request_binding` it can never succeed; the verifier-agent flow can.
 - Creating the slot and only then discovering it needs a verifier policy. Decide
   before `createSlot`. Without an amendment policy configured at creation, the
-  rule is immutabe; replacing that slot also changes the key needed to open
+  rule is immutable; replacing that slot also changes the key needed to open
   existing ciphertexts.
 
 ## Where to read more
