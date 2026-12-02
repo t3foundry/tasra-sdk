@@ -52,6 +52,16 @@ never does.
   it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- `/chain`: `readCreatorMeteringStatements` and `readCreatorAuditRecords` let a slot's current
+  creator, or a key it delegated `read-metering` / `read-audit` to, read one page of the slot's
+  metering statements or audit records from an assigned keeper
+  (`POST /v1/metering/:id/statements/by-creator` and `POST /v1/audit/:id/by-creator`). Each page
+  is signed by the creator for one keeper and is single-use. The keeper's page signature and
+  every window statement are verified against the keeper key registered in NodeRegistry. Also
+  exported: `verifyMeteringStatement`, `verifyCreatorStatementPage`, `verifyCreatorAuditPage`,
+  `creatorReadRequestBytes`, `creatorReadRequestDigest`, `creatorReadTypedData`,
+  `creatorIdentityRef`, the domain and action constants, and `CreatorReadError`. See
+  [Check metered spend](docs/funding.md#check-metered-spend).
 - Agent skills (`@t3foundry/tasra-skills`): two new skills.
   - `tasra-sessions-and-delegation` covers who may open a decrypt session. Any key may sign the
     operation, and the slot's rule decides. It also covers open versus creator-delegated requests,
