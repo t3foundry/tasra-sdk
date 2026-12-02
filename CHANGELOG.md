@@ -52,6 +52,16 @@ never does.
   it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- Agent skills (`@t3foundry/tasra-skills`): two new skills.
+  - `tasra-sessions-and-delegation` covers who may open a decrypt session. Any key may sign the
+    operation, and the slot's rule decides. It also covers open versus creator-delegated requests,
+    how a `PresentationDelegation` is sent and checked (a delegation that is sent must verify),
+    per-signer quotas, and the phishing risk of open sessions.
+  - `tasra-ibe-extraction` covers encrypting to an identity, identity-scope rules, extraction
+    versus decryption, `ibe-extract` approval bundles and extraction receipts.
+
+  Both are listed in `bundle.json` and the bundle README, and the skills-bundle test type-checks
+  their code blocks. The SDK API is unchanged.
 - `/chain`: `rotateKey(slotId, reason, {expectedEpoch})` sends `KeyRegistry.rotateKeyAtEpoch`, so
   a retried or late rotation cannot rotate the next epoch. Once the slot has left that epoch the
   call throws the new `StaleEpochError` (`code` `stale-epoch`, not retryable) with
