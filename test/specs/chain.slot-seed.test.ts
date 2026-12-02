@@ -118,6 +118,8 @@ function writer(relay: boolean) {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.read.mockImplementation(async ({functionName}: {functionName: string}) => {
+    // AR-15: a registry charging no slot creation deposit (chain.commit-deposit covers a charging one).
+    if (functionName === 'slotCreationDeposit') return 0n
     if (functionName === 'computeCommitment') return COMMITMENT
     // ⚠ targetEpoch 9 against a beacon at 2: the epoch path CANNOT complete in these tests, so a
     //   passing seeded case is proof the seed was used and not merely that creation succeeded.
@@ -249,6 +251,8 @@ function pathRegistry(h: ReturnType<typeof writer>, pre: Record<string, {path: n
   const commits = new Map<string, {path: number; used: boolean; target?: bigint}>(Object.entries(pre).map(([k, v]) => [k, {path: v.path, used: v.used ?? false, target: v.target}]))
   const writes: Array<{functionName: string; args: readonly unknown[]}> = []
   mocks.read.mockImplementation(async ({functionName, args}: {functionName: string; args?: readonly unknown[]}) => {
+    // AR-15: a registry charging no slot creation deposit (chain.commit-deposit covers a charging one).
+    if (functionName === 'slotCreationDeposit') return 0n
     if (functionName === 'computeCommitment') return args?.[5] === h.args.salt ? COMMITMENT : args?.[5] === fallbackSalt(h.args.salt) ? FALLBACK : hash('ee')
     if (functionName === 'slotCommits') {
       const c = commits.get(String(args?.[0]))

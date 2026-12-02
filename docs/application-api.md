@@ -352,6 +352,9 @@ Handle `TasraApplicationError.code` for chain mismatch, absent/cancelled slot,
 wrong mode, unfinished DKG, changed slot, invalid grant or invalid result. Treat
 HTTP 401/403 as refusals. Do not log raw grant objects or HTTP request bodies.
 
-Task-context enforcement and native multi-approver IBE are not supported. Enforce
-application-specific task boundaries in your own application; do not infer an IBE
-approval quorum from the native FROST approval API.
+Task-context enforcement is not supported; enforce application-specific task boundaries
+in your own application. The native FROST approval requests cover FROST signing only and
+do not approve IBE operations. Dual-control IBE extraction is supported through operation
+approval bundles: `prepareOperationApproval` with the extraction's `payloadDigest` and
+`identity` (operation kind `ibe-extract`), then pass `dualControl` to `decryptForIdentity` or
+`extractIdentityKey` ([approval bundles](native-approvals.md#threshold-ecdsa-and-bls-operations-approval-bundles)).

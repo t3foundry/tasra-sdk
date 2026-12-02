@@ -19,20 +19,27 @@ agent-session reconciliation. Branch on exported types and fields, not `message`
 importable from `@t3foundry/tasra-sdk`.
 
 ```ts
-import {isAuthDenied, isRetryable, ThresholdNotMetError, SlotRotatedError, TasraError} from '@t3foundry/tasra-sdk'
+import {isAuthDenied, isRetryable, ThresholdNotMetError} from '@t3foundry/tasra-sdk'
 
-try {
-  return await readStatus() // An application read with no write effects.
-} catch (e) {
-  if (isAuthDenied(e)) return reclaimCredential() // 401/403: retrying is futile
-  if (e instanceof ThresholdNotMetError) {
-    log(`${e.got}/${e.need}`, e.reasons) // one reason per node
-    if (!e.retryable) return reclaimCredential() // retryable false ⇒ every node denied the JWT
+// Application callbacks: a read with no write effects, and its recovery paths.
+interface ReadRecovery<T> {
+  readStatus(): Promise<T>
+  reclaimCredential(): Promise<T>
+  scheduleBoundedReadRetry(): Promise<T>
+}
+
+async function readStatusOrRecover<T>(app: ReadRecovery<T>): Promise<T> {
+  try {
+    return await app.readStatus()
+  } catch (e) {
+    if (isAuthDenied(e)) return app.reclaimCredential() // 401/403: retrying is futile
+    if (e instanceof ThresholdNotMetError) {
+      console.warn(`${e.got}/${e.need}`, e.reasons) // one reason per node
+      if (!e.retryable) throw e // the thrower knows this cannot clear on its own
+    }
+    if (isRetryable(e)) return app.scheduleBoundedReadRetry()
+    throw e // programming error or non-retryable
   }
-  // Review a changed slot before deciding whether to continue.
-  if (e instanceof SlotRotatedError) throw e
-  if (isRetryable(e)) return scheduleBoundedReadRetry()
-  throw e // programming error or non-retryable
 }
 ```
 
@@ -40,13 +47,14 @@ For reads known to be safe to repeat, cap the attempts and the delay, jitter the
 re-claims separately, and rethrow the original error rather than a wrapper.
 
 ```ts
+import {isAuthDenied, isRetryable, ThresholdNotMetError} from '@t3foundry/tasra-sdk'
+
 async function withReadRetry<T>(op: () => Promise<T>, reclaim: () => Promise<boolean>): Promise<T> {
   let reclaims = 0
   for (let attempt = 1; ; attempt++) {
     try { return await op() } catch (e) {
-      const denied = isAuthDenied(e) || (e instanceof ThresholdNotMetError && !e.retryable)
-      if (denied && reclaims++ < 1 && await reclaim()) continue // a re-claim is not an attempt
-      if (e instanceof SlotRotatedError || !isRetryable(e) || attempt >= 4) throw e
+      if (isAuthDenied(e) && reclaims++ < 1 && await reclaim()) continue // a re-claim is not an attempt
+      if (!isRetryable(e) || attempt >= 4) throw e
       const delay = Math.min(200 * 2 ** (attempt - 1), 5_000) // double, then cap
       await new Promise(r => setTimeout(r, delay * (0.5 + Math.random() / 2))) // jitter
     }
@@ -61,9 +69,10 @@ async function withReadRetry<T>(op: () => Promise<T>, reclaim: () => Promise<boo
 | `TasraError` | base; `retryable`, optional `cause` | per subclass |
 | `TasraHttpError` | `status`, `url`, `body` (≤ 200 chars) | 5xx and 429 |
 | `AuthDeniedError` | extends `TasraHttpError`; HTTP 401/403 | never |
+| `SlotBalanceError` | extends `TasraHttpError`; HTTP 402, `code: 'slot-balance'`: the slot's balance does not cover its unsettled metered work. Nothing ran; the slot's owner funds the slot (`fundSlot`) | never |
 | `NodeUnreachableError` | `url`; no HTTP answer at all (DNS, refused, CORS, timeout) | yes |
-| `ThresholdNotMetError` | `got`, `need`, `reasons[]` | defaults to yes; the thrower passes `retryable: false` when every node denied |
-| `SlotRotatedError` | `expected`, `actual` epoch (both `number`) | yes, but see below |
+| `ThresholdNotMetError` | `got`, `need`, `reasons[]` | defaults to yes; a thrower may pass `retryable: false` |
+| `RouteRetiredError` | extends `TasraHttpError`; `code: 'route-retired'`, `route`, `replacement` — a keeper does not serve a legacy route (today `nodeApi.metering` without `metering_bearer_route`) | never |
 | `CommitteeAuthorizeError` | extends `TasraHttpError` (positional constructor: `status, message, {url?, body?}`); a verifier refused to co-sign — notably 403 when that verifier was not drawn for this request | 5xx and 429 |
 | `DcqlMalformedError` | the rule is not well-formed DCQL | never |
 | `VerifierAgentSessionError` | `kind`, `correlation`, `httpStatus?` | only `timeout` and `unavailable` |
@@ -80,21 +89,25 @@ is `false` for a `ThresholdNotMetError` even when every reason is a 401 — read
 `VerifierAgentSessionError`, which is not an HTTP error at all: a 401 from the
 verifier-agent arrives as `kind: 'protocol'` with `httpStatus: 401`.
 
-`SlotRotatedError` is thrown from exactly one place, `Session.decrypt`, and only
-after the session re-assembled at the slot's live epoch and retried the envelope
-once. Its `retryable: true` therefore overstates the case; treat the epoch
-mismatch as a result, not as a transient failure. The raw decrypt paths report a
-rotation differently: a `ciphertextEpoch` pinned to a rotated slot answers HTTP
-410, which arrives as a non-retryable `TasraHttpError`.
+A rotated slot is reported by the decrypt paths themselves: a `ciphertextEpoch` pinned to a
+rotated slot answers HTTP 410, which arrives as a non-retryable `TasraHttpError`.
 
 ## Constructing errors (tests, simulations)
 
 ```ts
+import {
+  TasraHttpError, AuthDeniedError, NodeUnreachableError, ThresholdNotMetError,
+  VerifierAgentSessionError, CommitteeAuthorizeError, DcqlMalformedError,
+} from '@t3foundry/tasra-sdk'
+
+const url = 'https://keeper.example/v1/decrypt', body = 'simulated reply'
+const cause = new Error('connect ECONNREFUSED'), reasons = ['keeper 2: HTTP 401', 'keeper 3: HTTP 401']
+const sessionId = 'session-123', httpStatus = 504
+
 new TasraHttpError({status: 503, url, body}) // 5xx/429 → retryable
 new AuthDeniedError({status: 403, url, body}) // never retryable
 new NodeUnreachableError({url, cause})
 new ThresholdNotMetError({got: 1, need: 3, reasons, retryable: false}) // retryable defaults to true
-new SlotRotatedError({expected: 4, actual: 5, slotId}) // epochs are numbers; slotId?: string, message only
 new VerifierAgentSessionError('timeout', sessionId, 'poll: gave up', httpStatus) // (kind, correlation, message, httpStatus?)
 new CommitteeAuthorizeError(403, 'verifier refused to co-sign', {url, body}) // positional too: (status, message, opts?)
 new DcqlMalformedError('rule is not an object')
@@ -105,10 +118,9 @@ new DcqlMalformedError('rule is not an object')
 `reasons` has one string per node that failed, so a DNS failure on one node and
 a cold DKG on another are distinguishable. Fewer than `k` answered; a restarting
 node or a DKG that has not finished clears on its own, which is why it defaults
-to retryable. The SDK does not inspect `reasons`: when every node denied, the
-throwing code path passes `retryable: false` explicitly. So `retryable === false`
-here means exactly "every node denied the JWT" — re-claim on it, and log
-`reasons` rather than matching on them.
+to retryable. The SDK does not inspect `reasons`; a thrower that knows the failure
+cannot clear passes `retryable: false` explicitly. Log `reasons` rather than
+matching on them.
 
 ## `VerifierAgentSessionError.kind`
 
@@ -138,13 +150,11 @@ wallet-side refusal by type alone.
 ## Common mistakes
 
 - Regexing `err.message`. Wording changes; types and fields do not.
-- Reading every 403 as "my credential is wrong". Some are about the *route*: a
-  production-posture keeper answers `legacy JWT eoa-digest cannot satisfy committee-only
-  or holder-bound operation authorization` to any bearer-JWT EOA signing request, however
-  good the token. No credential fixes it — the call has to move to the committee path
-  (`tasra-sign`).
+- Reading every refusal as "my credential is wrong". Some are about the *route*: a
+  `RouteRetiredError` names a route the keeper does not serve and its `replacement`.
+  No credential fixes it.
 - Retrying `AuthDeniedError`. The same credential will be refused again;
-  redeem a new one or re-open the session. A 403 from one verifier on the
+  obtain fresh authorization instead. A 403 from one verifier on the
   committee path is not always about the credential — that verifier may not have
   been drawn, and the gather tolerates it as long as the quorum co-signs.
 - Treating a non-empty `reasons` as fatal. Check whether any node succeeded

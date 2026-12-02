@@ -60,8 +60,9 @@ started but no durable result is available, `status()` returns `uncertain`, `app
 sends no approval, and `wait()` raises `OperationOutcomeUnknownError` with the same request
 ID. Preserve that ID and reconcile the work evidence before deciding how to proceed.
 
-This is separate from two detached signatures in a document workflow. It does
-not enable multi-approver IBE extraction.
+This is separate from two detached signatures in a document workflow. It covers
+FROST signing only; multi-approver IBE extraction uses an approval bundle instead
+([below](#threshold-ecdsa-and-bls-operations-approval-bundles)).
 
 Two complete examples exercise these behaviors:
 

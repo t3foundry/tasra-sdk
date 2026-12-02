@@ -11,6 +11,14 @@ const program = ts.createProgram(parsed.fileNames, parsed.options)
 const checker = program.getTypeChecker()
 const entries = {app: 'src/app/index.ts', 'app-node': 'src/app/node.ts', 'app-browser': 'src/app/browser.ts', main: 'src/index.ts', chain: 'src/chain/index.ts', committee: 'src/committee/index.ts',
   oid4vp: 'src/oid4vp/index.ts', 'verifier-agent': 'src/verifier-agent/index.ts', 'chain-node': 'src/chain/node.ts'}
+// Import specifiers come from the package manifest so the pages name what consumers
+// install: the scoped root and its exported subpaths (entry names map '-' to '/').
+const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {name: string; exports: Record<string, unknown>}
+const specifier = (name: string) => {
+  const subpath = name === 'main' ? '.' : `./${name.replace(/-(node|browser)$/, '/$1')}`
+  if (!(subpath in manifest.exports)) throw new Error(`Reference entry ${name} is not an exported subpath: ${subpath}`)
+  return subpath === '.' ? manifest.name : `${manifest.name}/${subpath.slice(2)}`
+}
 const flags = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
 const text = (parts: readonly ts.SymbolDisplayPart[] | undefined) => ts.displayPartsToString(parts ? [...parts] : undefined)
 // Use a delimiter longer than any backtick run in the type. Padding keeps a
@@ -139,7 +147,7 @@ for (const [name, file] of Object.entries(entries)) {
     anchors.set(title, base + (occurrence ? `-${occurrence}` : ''))
   }
   const documentation = (value: string) => value.replace(/\{@link(?:code|plain)?\s+([^\s|}]+)(?:[\s|]+([^}]*?))?\s*\}/g, (_match, target: string, label: string | undefined) => exportNames.has(target) ? `[${label?.trim() || target}](#${anchors.get(target)})` : inlineCode(label?.trim() || target))
-  const entry = name === 'main' ? '@t3foundry/tasra-sdk' : `tasra-sdk/${name === 'chain-node' ? 'chain/node' : name === 'app-node' ? 'app/node' : name === 'app-browser' ? 'app/browser' : name}`
+  const entry = specifier(name)
   let body = `# ${entry}\n\nGenerated from public TypeScript exports.\n\n[SDK reference](README.md) · [Task guides](../README.md) · [Errors](../errors.md)\n\n`
   const sections: {title: string; group: string; start: number}[] = []
   const values: string[] = []
@@ -286,7 +294,7 @@ for (const [name, file] of Object.entries(entries)) {
 const modules: Record<string, {label: string; purpose: string}> = {
   app: {label: 'Application client', purpose: 'Connect, create slots, manage identities and run application workflows.'},
   'app-node': {label: 'Local storage (Node.js)', purpose: 'Persist application state and coordinate local operations.'},
-  'app-browser': {label: 'Browser storage and transports', purpose: 'Durable IndexedDB state with cross-tab locks, and fetch transports for paid flows.'},
+  'app-browser': {label: 'Browser storage and transports', purpose: 'Durable IndexedDB state with cross-tab locks, and guarded fetch transports for service requests.'},
   main: {label: 'Core utilities', purpose: 'Signing, encryption, credentials and shared helpers.'},
   chain: {label: 'Chain access', purpose: 'Read contracts, submit transactions, discover services and fund slots.'},
   committee: {label: 'Committee operations', purpose: 'Threshold requests, approvals and operation receipts.'},
@@ -294,8 +302,8 @@ const modules: Record<string, {label: string; purpose: string}> = {
   'verifier-agent': {label: 'Verifier integration', purpose: 'Connect wallet and credential flows to a verifier agent.'},
   'chain-node': {label: 'Chain tools (Node.js)', purpose: 'Load chain configuration from Node.js files.'},
 }
-emit('README.md', `# SDK reference\n\nLook up the TypeScript classes, functions, options and return types you use in your code.\nStart with the [learning path](../README.md) if you are building your first TASRA app.\n\n## Choose a module\n\nMost applications start with **tasra-sdk/app**. Open a module, then choose Classes,\nFunctions, Types or Constants from its page navigation. Each group has its own lookup list.\n\n| Module | Import | What you will find |\n|---|---|---|\n${Object.entries(entries).map(([name]) => {
-  const entry = name === 'main' ? '@t3foundry/tasra-sdk' : `tasra-sdk/${name === 'chain-node' ? 'chain/node' : name === 'app-node' ? 'app/node' : name === 'app-browser' ? 'app/browser' : name}`
+emit('README.md', `# SDK reference\n\nLook up the TypeScript classes, functions, options and return types you use in your code.\nStart with the [learning path](../README.md) if you are building your first TASRA app.\n\n## Choose a module\n\nMost applications start with **${specifier('app')}**. Open a module, then choose Classes,\nFunctions, Types or Constants from its page navigation. Each group has its own lookup list.\n\n| Module | Import | What you will find |\n|---|---|---|\n${Object.entries(entries).map(([name]) => {
+  const entry = specifier(name)
   return `| [${modules[name]!.label}](${name}.md) | \`${entry}\` | ${modules[name]!.purpose} |`
 }).join('\n')}\n\n## Read a declaration\n\nFunctions show their import, parameters and return value. Classes show constructors,\nproperties and methods. Types describe the data you pass in or receive. Constants\nand contract ABIs link to their definitions. Follow **Source** for the implementation.\n\nThe declarations and descriptions are generated from the SDK source. They describe\nprogramming interfaces; use the [application guides](../README.md) for complete\nrunnable examples and [Errors](../errors.md) for recovery guidance.\n`)
 

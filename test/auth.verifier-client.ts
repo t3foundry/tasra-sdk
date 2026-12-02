@@ -2,14 +2,10 @@
 //
 // src/auth/verifier.ts is thin, which is exactly why it was worth covering: every function
 // is a hand-written camelCase ↔ snake_case mapping over an endpoint, and a mistyped field
-// name is a 400 or, worse, a silently ignored option. Five of its functions had never been
-// called at all.
+// name is a 400 or, worse, a silently ignored option.
 //
-// Three things here are more than field mapping:
+// Two things here are more than field mapping:
 //
-//   • `revokeRenewal` must NOT parse its response. Revoke answers 200/204 with an EMPTY
-//     body, so routing it through the shared `postJson` would throw on a successful
-//     revocation. The source says so in a comment; this asserts it.
 //   • `revokeSlotUser` validates the DID BEFORE any request. The verifier blocklists
 //     strictly by DID, so sending a handle would report success while revoking nobody.
 //   • `rotate` defaults to TRUE. Revoking without rotating leaves the revoked holder's JWT
@@ -19,17 +15,12 @@
 // Run: tsx test/auth.verifier-client.ts — exits non-zero on any failure.
 
 import {
-  createRenewal,
   decodeJwtClaims,
   isJwtExpiringSoon,
   issueAdminCredential,
   jwtExpMs,
   redeemCredential,
-  redeemRenewalToken,
-  revokeRenewal,
   revokeSlotUser,
-  verifyPresentation,
-  verifyVpJwt,
 } from '../src/auth/verifier.ts'
 
 let passed = 0
@@ -66,8 +57,6 @@ interface Sent {
 const sent: Sent[] = []
 /** Force the next response to this status (0 = serve normally). */
 let failStatus = 0
-/** Serve an EMPTY body (what revoke really answers with). */
-let emptyBody = false
 /** Which token field a redeem answers with. */
 let redeemField: 'jwt' | 'token' | 'none' = 'jwt'
 
@@ -86,20 +75,7 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const status = failStatus
     return {ok: false, status, text: async () => `refused with ${status}`} as unknown as Response
   }
-  if (emptyBody) {
-    return {
-      ok: true,
-      status: 204,
-      // A real empty body: json() rejects, which is what `postJson` would trip on.
-      json: () => Promise.reject(new SyntaxError('Unexpected end of JSON input')),
-      text: async () => '',
-    } as unknown as Response
-  }
   const json = (o: unknown): Response => ({ok: true, status: 200, json: async () => o} as unknown as Response)
-  if (u.includes('/v1/renewals/redeem')) return json({token: 'fresh.jwt.sig', exp: 1_800, holder: DID})
-  if (u.includes('/v1/renewals')) {
-    return json({renewal_token: 'renew-me', holder: DID, expires_at: 9_000, scopes: ['read', 'write']})
-  }
   if (u.includes('/v1/credentials/redeem')) {
     const base = {exp: 1_700, holder: DID}
     if (redeemField === 'jwt') return json({...base, jwt: 'from.jwt.field'})
@@ -108,64 +84,10 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   }
   if (u.includes('/v1/admin/credentials/issue')) return json({redemption_token: 'redeem-me', expires_at: 4_200})
   if (u.includes('/v1/admin/slots/revoke-user')) return json({})
-  if (u.includes('/v1/verify-vp-jwt')) return json({token: 'vp.jwt.sig', exp: 2_400, holder: DID})
-  if (u.includes('/v1/verify')) return json({token: 'presented.jwt.sig', exp: 2_100, holder: DID})
   return {ok: false, status: 404, text: async () => `no route ${u}`} as unknown as Response
 }) as typeof globalThis.fetch
 
 try {
-  // ─── renewals ─────────────────────────────────────────────────────────────
-  {
-    sent.length = 0
-    const grant = await createRenewal(`${VERIFIER}/`, {
-      dcql_rule: 'any',
-      presentation: {vp: 1},
-      credentials: ['vc-jwt'],
-      slot_ids: [`0x${'cd'.repeat(32)}`],
-    })
-    // snake_case in, camelCase out: every one of these is a hand-written mapping.
-    eq('createRenewal maps renewal_token → renewalToken', grant.renewalToken, 'renew-me')
-    eq('createRenewal maps expires_at → expiresAt', grant.expiresAt, 9_000)
-    eq('createRenewal returns the holder and scopes', [grant.holder, grant.scopes], [DID, ['read', 'write']])
-    const call = lastTo('/v1/renewals')
-    eq('createRenewal POSTs to /v1/renewals', [call?.method, call?.url], ['POST', `${VERIFIER}/v1/renewals`])
-    ok('a trailing slash on the verifier url is normalised away', !sent.some(s => s.url.includes('//v1')))
-    // The body passes through untouched, so the SDK stays agnostic to the credential format.
-    eq('the request body is forwarded as given', call?.body, {
-      dcql_rule: 'any',
-      presentation: {vp: 1},
-      credentials: ['vc-jwt'],
-      slot_ids: [`0x${'cd'.repeat(32)}`],
-    })
-  }
-  {
-    sent.length = 0
-    const issued = await redeemRenewalToken(VERIFIER, 'renew-me')
-    eq('redeemRenewalToken returns the fresh token', [issued.token, issued.exp, issued.holder], ['fresh.jwt.sig', 1_800, DID])
-    eq('redeemRenewalToken sends renewal_token', lastTo('/v1/renewals/redeem')?.body, {renewal_token: 'renew-me'})
-  }
-  {
-    // ⚠ Revoke answers with an EMPTY body. This must succeed anyway — routing it through
-    // the shared postJson would make a successful revocation look like a failure, and a
-    // caller who retried would be told again that revoking failed.
-    sent.length = 0
-    emptyBody = true
-    let threw = false
-    try {
-      await revokeRenewal(VERIFIER, 'renew-me')
-    } catch {
-      threw = true
-    }
-    ok('revokeRenewal succeeds on an empty 204 body', !threw)
-    eq('revokeRenewal sends renewal_token', lastTo('/v1/renewals/revoke')?.body, {renewal_token: 'renew-me'})
-    eq('revokeRenewal returns nothing', await revokeRenewal(VERIFIER, 'renew-me'), undefined)
-    emptyBody = false
-    // But a real failure still has to surface.
-    failStatus = 403
-    await rejectsWith('revokeRenewal still reports a refusal', /403/, () => revokeRenewal(VERIFIER, 'renew-me'))
-    failStatus = 0
-  }
-
   // ─── credential redemption ────────────────────────────────────────────────
   {
     // The verifier has answered with either field name across versions, so both are
@@ -179,6 +101,10 @@ try {
       redemption_token: 'tok',
       recipient_did: DID,
     })
+    sent.length = 0
+    await redeemCredential(`${VERIFIER}/`, 'tok', DID)
+    eq('redeemCredential POSTs to /v1/credentials/redeem', [lastTo('/v1/credentials/redeem')?.method, lastTo('/v1/credentials/redeem')?.url], ['POST', `${VERIFIER}/v1/credentials/redeem`])
+    ok('a trailing slash on the verifier url is normalised away', !sent.some(s => s.url.includes('//v1')))
     // Neither field is a protocol violation, not an empty token to pass along.
     redeemField = 'none'
     await rejectsWith('a response with no token at all is named as such', /no token in response/, () =>
@@ -244,38 +170,6 @@ try {
     failStatus = 0
   }
 
-  // ─── presentation endpoints ───────────────────────────────────────────────
-  {
-    sent.length = 0
-    // `VerifyBody` on the verifier declares exactly `dcql_rule` + `presentation` and refuses
-    // anything else (422 since 2026-10-03), so the type no longer admits a `credentials` key.
-    const issued = await verifyPresentation(VERIFIER, {dcql_rule: 'any', presentation: {vp: 1}})
-    eq('verifyPresentation returns the issued token', [issued.token, issued.exp], ['presented.jwt.sig', 2_100])
-    eq('verifyPresentation POSTs the body untouched', lastTo('/v1/verify')?.body, {
-      dcql_rule: 'any',
-      presentation: {vp: 1},
-    })
-
-    sent.length = 0
-    const vp = await verifyVpJwt(VERIFIER, {dcql_rule: 'any', holder: DID, credentials: ['c'], holder_proof: 'proof'})
-    eq('verifyVpJwt returns the issued token', [vp.token, vp.holder], ['vp.jwt.sig', DID])
-    ok('verifyVpJwt hits the vp-jwt endpoint', !!lastTo('/v1/verify-vp-jwt'))
-    // The holder proof is what stops a stolen credential being replayed, so an empty one
-    // is refused locally rather than sent for the verifier to reject.
-    sent.length = 0
-    await rejectsWith(
-      'verifyVpJwt refuses an empty holder_proof, saying what it is for',
-      /holder_proof is required to prove control of the holder DID/,
-      () => verifyVpJwt(VERIFIER, {dcql_rule: 'any', holder: DID, credentials: ['c'], holder_proof: ''}),
-    )
-    eq('and no request was made', sent.length, 0)
-
-    failStatus = 422
-    await rejectsWith('a rejected presentation surfaces the status', /422/, () =>
-      verifyPresentation(VERIFIER, {dcql_rule: 'any', presentation: {}}),
-    )
-    failStatus = 0
-  }
 } finally {
   globalThis.fetch = realFetch
 }

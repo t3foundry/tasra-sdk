@@ -1,9 +1,9 @@
 ---
 name: tasra-credentials-and-sessions
-description: Choose authorization for a Tasra application and manage credential/holder lifetime. Use for exact-operation grants, registered wallet authorization, token expiry, or maintaining existing JWT renewal/redemption sessions.
+description: Choose authorization for a Tasra application and manage credential/holder lifetime. Use for exact-operation grants, registered wallet authorization, token expiry, admin credentials or holder proofs.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/dist/app/authorization.d.ts, node_modules/@t3foundry/tasra-sdk/dist/app/client.d.ts"
 ---
 
@@ -69,12 +69,12 @@ the user's policy/credential problem, not retrying with admin credentials or a
 legacy JWT. An already extracted IBE identity key outlives grant expiry; token
 revocation cannot erase that capability.
 
-## Existing sessions and other credential formats
+## Admin credentials, holder proofs and other credential formats
 
-If maintaining `createTasraClient(...).openSession(...)`, read
-[JWT sessions, renewals and holder proofs](references/advanced.md). Those capabilities
-remain available for deployments that support them. They are not the default
-deployment route and are never a fallback after a request-bound refusal.
+For verifier admin credentials, client-side JWT inspection and holder proofs, read
+[admin credentials and holder proofs](references/advanced.md). The SDK has no JWT
+session client or JWT mint/renewal helpers; an admin JWT is never a fallback after a
+request-bound refusal.
 
-OAuth/DPoP is a separate verifier-agent integration, not a `SessionAuth` variant;
-read the wallet skill's advanced reference when that is the requested flow.
+OAuth/DPoP is a separate verifier-agent integration; read the wallet skill's
+advanced reference when that is the requested flow.

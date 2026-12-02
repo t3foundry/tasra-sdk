@@ -17,6 +17,7 @@ import {keccak_256} from '@noble/hashes/sha3'
 import {concatBytes, utf8ToBytes} from '@noble/hashes/utils'
 import {bytesToHex, getAddress, hexToBytes, isAddress, keccak256, toHex, type Address, type Hex} from 'viem'
 import {TasraError} from '../errors.js'
+import {keeperEndpoint, readBoundedText} from '../internal/keeperHttp.js'
 import {resolveKeeperMembers, withNetworkDeadline} from '../internal/network.js'
 import {viemErrorChainHas} from '../internal/viemErrors.js'
 import {keyRegistryAbi} from './abis/keyRegistry.js'
@@ -400,40 +401,6 @@ export interface CustodyHealthReport {
   refused: {operator: Address; error: CustodyHealthError}[]
 }
 
-async function readBounded(response: Response, signal: AbortSignal): Promise<string> {
-  if (Number(response.headers.get('content-length')) > MAX_REPLY_BYTES) {
-    void response.body?.cancel().catch(() => {})
-    throw new Error(`reply exceeds ${MAX_REPLY_BYTES} bytes`)
-  }
-  const reader = response.body?.getReader()
-  if (!reader) return ''
-  const chunks: Uint8Array[] = []
-  let size = 0
-  const cancel = () => { void reader.cancel().catch(() => {}) }
-  signal.addEventListener('abort', cancel, {once: true})
-  try {
-    for (;;) {
-      const {done, value} = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > MAX_REPLY_BYTES) { cancel(); throw new Error(`reply exceeds ${MAX_REPLY_BYTES} bytes`) }
-      chunks.push(value)
-    }
-  } finally {
-    signal.removeEventListener('abort', cancel)
-  }
-  return new TextDecoder('utf-8', {fatal: true}).decode(concatBytes(...chunks))
-}
-
-function endpoint(url: string, chainId: number, allowLocalHttp: boolean): string {
-  const u = new URL(url)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
-  if (u.username || u.password || u.search || u.hash || (u.protocol !== 'https:' && !(u.protocol === 'http:' && allowLocalHttp && chainId === 43112 && local))) {
-    throw new Error('keeper endpoint violates the transport policy (HTTPS only; loopback HTTP only on chain 43112 when allowed)')
-  }
-  return u.toString().replace(/\/$/, '')
-}
-
 /**
  * Poll every assigned keeper of a slot for its custody health and verify each reply against the
  * operator's registered identity key. The committee's liveness, margin, health and rotation lock
@@ -477,9 +444,9 @@ export async function readCustodyHealth(chain: TasraChainClient, slotId: Hex, op
     }
     let body: unknown
     try {
-      const base = endpoint(options.route ? options.route(node.url) : node.url, chainId, options.allowLocalHttp === true)
+      const base = keeperEndpoint(options.route ? options.route(node.url) : node.url, chainId, options.allowLocalHttp === true)
       const response = await fetchImpl(`${base}/v1/keys/${slotId}/custody-health`, {signal, redirect: 'error', credentials: 'omit'})
-      const text = await readBounded(response, signal)
+      const text = await readBoundedText(response, signal, MAX_REPLY_BYTES)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       body = JSON.parse(text)
     } catch (e) {

@@ -192,10 +192,10 @@ try {
     consumer,
     'mjs',
     `import * as m from '${pkg.name}'
-     if (typeof m.createTasraClient !== 'function') throw new Error('createTasraClient missing')
+     if (typeof m.encryptEnvelope !== 'function') throw new Error('encryptEnvelope missing')
      console.log(Object.keys(m).length)`,
   )
-  ok('ESM: import "@t3foundry/tasra-sdk" resolves and exports createTasraClient', esmMain !== null)
+  ok('ESM: import "@t3foundry/tasra-sdk" resolves and exports encryptEnvelope', esmMain !== null)
   if (esmMain !== null) {
     ok(`ESM: main entry exports ${esmMain} symbols`, Number(esmMain) > 0)
   }
@@ -254,7 +254,7 @@ try {
       consumer,
       'cjs',
       `const m = require('${pkg.name}')
-       if (typeof m.createTasraClient !== 'function') throw new Error('createTasraClient missing')
+       if (typeof m.encryptEnvelope !== 'function') throw new Error('encryptEnvelope missing')
        console.log('ok')`,
     )
     ok('CJS: require("@t3foundry/tasra-sdk") works on Node >= 22.12 (the `default` condition)', cjs === 'ok')
@@ -316,7 +316,7 @@ try {
       coreOnly,
       'mjs',
       `import * as m from '${pkg.name}'
-       if (typeof m.createTasraClient !== 'function') throw new Error('createTasraClient missing')
+       if (typeof m.encryptEnvelope !== 'function') throw new Error('encryptEnvelope missing')
        console.log('ok')`,
     )
     ok(

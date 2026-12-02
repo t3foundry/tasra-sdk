@@ -13,8 +13,7 @@ import {fileURLToPath} from 'node:url'
 import {ed25519} from '@noble/curves/ed25519'
 import {createPublicClient, http, keccak256, toHex} from 'viem'
 import {addressBookFromEnv, type AddressBook} from '../../src/chain/deployments.ts'
-import {verifyPresentation, verifyVpJwt, type IssuedToken} from '../../src/auth/verifier.ts'
-import {createHolderProof, ed25519DidKey, type HolderSigner} from '../../src/auth/holderProof.ts'
+import {ed25519DidKey, type HolderSigner} from '../../src/auth/holderProof.ts'
 import {nodeRegistryAbi} from '../../src/chain/abis/nodeRegistry.ts'
 import {createTasraWriteClient} from '../../src/chain/write.ts'
 import {b64urlDecode, signCompactJws} from '../../src/oid4vp/jose.ts'
@@ -300,25 +299,6 @@ export function engineeringPresentation(holder = 'did:demo:alice') {
 }
 
 /**
- * Mint a real, node-acceptable JWT by presenting an Engineering VP to a
- * verifier. A passing VP is issued correctly by every verifier (the demo's
- * byzantine verifier only mis-issues for FAILING VPs), so verifierUrls[0] is
- * fine. The returned token's scope satisfies the demo slot's rule, so nodes
- * accept it for shard fetch / metering.
- */
-export async function mintEngineeringJwt(
-  cfg: FleetConfig,
-  holder = 'did:demo:alice',
-): Promise<IssuedToken> {
-  const verifier = cfg.verifierUrls[0]
-  if (!verifier) throw new Error('no verifier configured')
-  return verifyPresentation(verifier, {
-    dcql_rule: ENGINEERING_RULE,
-    presentation: engineeringPresentation(holder),
-  })
-}
-
-/**
  * Issue a signed JWT-VC, in the flat body shape the verifier expects:
  * `{iss, sub, iat, exp, credential_type, claims}` signed EdDSA by the issuer seed.
  *
@@ -359,26 +339,6 @@ export function randomDidKeyHolder(): {holder: string; signer: HolderSigner} {
   const secretKey = ed25519.utils.randomPrivateKey()
   const holder = ed25519DidKey(ed25519.getPublicKey(secretKey))
   return {holder, signer: {alg: 'EdDSA', did: holder, secretKey}}
-}
-
-/**
- * PRODUCTION credential path: issue a signed Engineering VC to a holder DID,
- * prove live control of that DID's authentication key, and present both to
- * `/v1/verify-vp-jwt` for a node-acceptable JWT. Replaces mintEngineeringJwt on
- * a prod-profile fleet (unsigned `/v1/verify` is off).
- */
-export async function mintSignedEngineeringJwt(
-  cfg: FleetConfig,
-  opts: {holder: string; signer: HolderSigner; rule?: string},
-): Promise<IssuedToken> {
-  const verifier = cfg.verifierUrls[0]
-  if (!verifier) throw new Error('no verifier configured')
-  const rule = opts.rule ?? ENGINEERING_RULE
-  if (!cfg.jwtIss) throw new Error('no holder-proof audience: set TASRA_JWT_ISS to the verifier the deployment issues under')
-  const audience = cfg.jwtIss
-  const vc = issueVc(cfg, {holder: opts.holder, credentialType: 'EmployeeOf', claims: {dept: 'Engineering', employer: 'AcmeCorp'}})
-  const holderProof = await createHolderProof(verifier, {signer: opts.signer, audience, credentials: [vc]})
-  return verifyVpJwt(verifier, {dcql_rule: rule, holder: opts.holder, credentials: [vc], holder_proof: holderProof})
 }
 
 type LocalJwtOptions = {sub?: string; scope?: string | string[]; ttlSecs?: number; signingKey?: string; iss?: string; aud?: string}

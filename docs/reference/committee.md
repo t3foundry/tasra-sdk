@@ -1,4 +1,4 @@
-# tasra-sdk/committee
+# @t3foundry/tasra-sdk/committee
 
 Generated from public TypeScript exports.
 
@@ -29,7 +29,7 @@ verifiers and tolerates individual refusals as long as a quorum co-signs - see
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L78)
 
-Import: `import {CommitteeAuthorizeError} from 'tasra-sdk/committee'`
+Import: `import {CommitteeAuthorizeError} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare class CommitteeAuthorizeError {
@@ -64,7 +64,7 @@ A signing request may have been accepted despite a transport or response failure
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L15)
 
-Import: `import {OperationOutcomeUnknownError} from 'tasra-sdk/committee'`
+Import: `import {OperationOutcomeUnknownError} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare class OperationOutcomeUnknownError {
@@ -92,7 +92,7 @@ A refused grant, key or proof. `code` names the failed check.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L172)
 
-Import: `import {SessionGrantError} from 'tasra-sdk/committee'`
+Import: `import {SessionGrantError} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare class SessionGrantError {
@@ -227,7 +227,7 @@ original roster (the agent is not trusted). A non-200 answer becomes a typed
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L635)
 
-Import: `import {acceptStatusRefreshRelay} from 'tasra-sdk/committee'`
+Import: `import {acceptStatusRefreshRelay} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function acceptStatusRefreshRelay(grant: StatusRefreshGrant, response: StatusRefreshHttpResponse): StatusRefreshResult;
@@ -249,7 +249,7 @@ statement.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L245)
 
-Import: `import {approveDualOperation} from 'tasra-sdk/committee'`
+Import: `import {approveDualOperation} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function approveDualOperation(input: {
@@ -295,7 +295,7 @@ Encode a token payload and verifier signatures into the keeper JSON wire format.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L575)
 
-Import: `import {assembleCompoundToken} from 'tasra-sdk/committee'`
+Import: `import {assembleCompoundToken} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function assembleCompoundToken(p: CompoundTokenPayload, signatures: CommitteeSignature[], statusAttestations?: StatusAttestation[]): CompoundTokenWire;
@@ -318,7 +318,7 @@ against the on-chain policy).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L275)
 
-Import: `import {assembleDualOperation} from 'tasra-sdk/committee'`
+Import: `import {assembleDualOperation} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function assembleDualOperation(input: {
@@ -344,7 +344,7 @@ indexes. Returns a fresh copy (the value a keeper receives unchanged).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L865)
 
-Import: `import {assertStatusAttestationsWire} from 'tasra-sdk/committee'`
+Import: `import {assertStatusAttestationsWire} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function assertStatusAttestationsWire(raw: unknown, maxEntries?: number): StatusAttestationWire[];
@@ -363,7 +363,7 @@ Deterministic operation ID, matching keykeeper_committee::audit_op_id.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/receipts.ts#L49)
 
-Import: `import {auditOperationId} from 'tasra-sdk/committee'`
+Import: `import {auditOperationId} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function auditOperationId(slotId: Uint8Array, operation: 'sign' | 'decrypt' | 'ibe-extract', tokenHash: Uint8Array, payloadDigest: Uint8Array): Uint8Array;
@@ -387,7 +387,7 @@ degrades to the keeper's configured-set path rather than shipping a proof the ke
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L232)
 
-Import: `import {buildVerifierProofs} from 'tasra-sdk/committee'`
+Import: `import {buildVerifierProofs} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function buildVerifierProofs(verifiers: CommitteeVerifier[], registrySize: number, signerIndexes: number[], snapshotRoot?: Uint8Array): VerifierProof[] | undefined;
@@ -408,7 +408,7 @@ Refuse a jti outside 16..64 URL-safe characters.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L453)
 
-Import: `import {checkJti} from 'tasra-sdk/committee'`
+Import: `import {checkJti} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function checkJti(jti: string): void;
@@ -426,7 +426,7 @@ A client-side check that a proof would pass a keeper's freshness and key checks.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L519)
 
-Import: `import {checkProofWindow} from 'tasra-sdk/committee'`
+Import: `import {checkProofWindow} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function checkProofWindow(grant: VerifiedSessionGrant, jwk: SessionKeyJwk, proof: {
@@ -451,7 +451,7 @@ that does not belong to the status is ignored; an unclassified answer is `status
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L327)
 
-Import: `import {classifyStatusRefreshResponse} from 'tasra-sdk/committee'`
+Import: `import {classifyStatusRefreshResponse} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function classifyStatusRefreshResponse(status: number, body: string): StatusRefreshCode;
@@ -473,7 +473,7 @@ the keeper (hot path) and accountant (audit) verify the client signature over th
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L227)
 
-Import: `import {clientBindingHash} from 'tasra-sdk/committee'`
+Import: `import {clientBindingHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function clientBindingHash(slotId: Uint8Array, tokenHash: Uint8Array): Uint8Array;
@@ -494,7 +494,7 @@ invalid, duplicate and late contributions are cleared. The caller owns returned 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L88)
 
-Import: `import {collectSealedPartials} from 'tasra-sdk/committee'`
+Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function collectSealedPartials(opts: SealedRequestOpts, action: 'decrypt' | 'ibe-extract', identity: Uint8Array, ciphertext?: Ciphertext): Promise<SealedPartial[]>;
@@ -516,7 +516,7 @@ Ask one verifier to authorize the request. Throws CommitteeAuthorizeError
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L225)
 
-Import: `import {committeeAuthorize} from 'tasra-sdk/committee'`
+Import: `import {committeeAuthorize} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeAuthorize(verifierUrl: string, body: CommitteeAuthorizeBody): Promise<CommitteeAuthorizeReply>;
@@ -535,7 +535,7 @@ Adapt the SDK chain client's `readers` into [CommitteeChainReads](#committeechai
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L141)
 
-Import: `import {committeeChainReadsFromClient} from 'tasra-sdk/committee'`
+Import: `import {committeeChainReadsFromClient} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeChainReadsFromClient(readers: {
@@ -591,7 +591,7 @@ does not prove that the keeper performed no work and never triggers a retry.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L581)
 
-Import: `import {committeeDecrypt} from 'tasra-sdk/committee'`
+Import: `import {committeeDecrypt} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeDecrypt(opts: CommitteeDecryptOpts): Promise<Uint8Array>;
@@ -609,7 +609,7 @@ One-call committee-authorized threshold decrypt.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L450)
 
-Import: `import {committeeDecryptRequest} from 'tasra-sdk/committee'`
+Import: `import {committeeDecryptRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeDecryptRequest(opts: CommitteeDecryptRequestOpts): Promise<Uint8Array>;
@@ -629,7 +629,7 @@ is an uncertain outcome; reconcile the original operation before resubmitting.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L499)
 
-Import: `import {committeeSign} from 'tasra-sdk/committee'`
+Import: `import {committeeSign} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeSign(opts: CommitteeSignOpts): Promise<FrostSignResult>;
@@ -650,7 +650,7 @@ threshold-signs the original digest. This never falls back to JWT authorization.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/ecdsa.ts#L59)
 
-Import: `import {committeeSignEoaDigest} from 'tasra-sdk/committee'`
+Import: `import {committeeSignEoaDigest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeSignEoaDigest(opts: CommitteeEoaSignOpts): Promise<EoaSignature>;
@@ -678,7 +678,7 @@ anything else is refused.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/ecdsa.ts#L88)
 
-Import: `import {committeeSignP256Digest} from 'tasra-sdk/committee'`
+Import: `import {committeeSignP256Digest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeSignP256Digest(opts: CommitteeP256SignOpts): Promise<P256DigestSignature>;
@@ -700,7 +700,7 @@ One-call committee-authorized threshold sign: resolve token (+proofs) then POST 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L393)
 
-Import: `import {committeeSignRequest} from 'tasra-sdk/committee'`
+Import: `import {committeeSignRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function committeeSignRequest(opts: CommitteeSignRequestOpts): Promise<FrostSignResult>;
@@ -718,7 +718,7 @@ Canonical, domain-separated, length-prefixed byte encoding hashed for signing.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L159)
 
-Import: `import {compoundTokenCanonicalBytes} from 'tasra-sdk/committee'`
+Import: `import {compoundTokenCanonicalBytes} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function compoundTokenCanonicalBytes(p: CompoundTokenPayload): Uint8Array;
@@ -736,7 +736,7 @@ Returns: ` Uint8Array `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L191)
 
-Import: `import {compoundTokenHash} from 'tasra-sdk/committee'`
+Import: `import {compoundTokenHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function compoundTokenHash(p: CompoundTokenPayload): Uint8Array;
@@ -755,7 +755,7 @@ is never included in session or keeper requests. Generate a fresh instance per o
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L74)
 
-Import: `import {createDecryptionRecipient} from 'tasra-sdk/committee'`
+Import: `import {createDecryptionRecipient} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function createDecryptionRecipient(seed?: Uint8Array): Promise<ClientRecipient>;
@@ -775,7 +775,7 @@ original expected message, slot, public key and quorum, not server-selected valu
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L127)
 
-Import: `import {createDualSignClient} from 'tasra-sdk/committee'`
+Import: `import {createDualSignClient} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function createDualSignClient(input: DualSignConfig): {
@@ -808,7 +808,7 @@ header `jwk`, payload `{"refresh":"0x<hash>"}`).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L210)
 
-Import: `import {createStatusRefreshProof} from 'tasra-sdk/committee'`
+Import: `import {createStatusRefreshProof} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function createStatusRefreshProof(opts: CreateStatusRefreshProofOptions): Promise<StatusRefreshProofWire>;
@@ -826,7 +826,7 @@ Decode a wire compound token into the byte-level payload + signatures for verifi
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L608)
 
-Import: `import {decodeCompoundToken} from 'tasra-sdk/committee'`
+Import: `import {decodeCompoundToken} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decodeCompoundToken(w: CompoundTokenWire): CompoundTokenPayload & {
@@ -854,7 +854,7 @@ Decode the optional receipt tuple. Incomplete tuples are protocol errors.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/receipts.ts#L32)
 
-Import: `import {decodeOperationReceipt} from 'tasra-sdk/committee'`
+Import: `import {decodeOperationReceipt} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decodeOperationReceipt(reply: {
@@ -876,7 +876,7 @@ Decode a wire grant through the payload bounds. Refuses unknown fields and malfo
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L267)
 
-Import: `import {decodeSessionGrant} from 'tasra-sdk/committee'`
+Import: `import {decodeSessionGrant} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decodeSessionGrant(wire: SessionGrantWire): SessionGrant;
@@ -894,7 +894,7 @@ Decrypt an IBE ciphertext and clear the intermediate identity key on every exit.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/extraction.ts#L150)
 
-Import: `import {decryptIdentityStrict} from 'tasra-sdk/committee'`
+Import: `import {decryptIdentityStrict} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decryptIdentityStrict(opts: StrictExtractionOptions & {
@@ -922,7 +922,7 @@ Prepare the digest and public session metadata before requesting authorization.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L118)
 
-Import: `import {decryptionBinding} from 'tasra-sdk/committee'`
+Import: `import {decryptionBinding} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decryptionBinding(content: Uint8Array, epoch: number, client: ClientRecipient): {
@@ -954,7 +954,7 @@ The nonce is excluded because it is derived from `U`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/owner-signature.ts#L81)
 
-Import: `import {decryptUserSignatureFingerprint} from 'tasra-sdk/committee'`
+Import: `import {decryptUserSignatureFingerprint} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decryptUserSignatureFingerprint(ciphertext: Ciphertext, identity: Uint8Array): Uint8Array;
@@ -976,7 +976,7 @@ u64_LE(len requestId) ‖ requestId`, where `fingerprint` is
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/owner-signature.ts#L101)
 
-Import: `import {decryptUserSignaturePayload} from 'tasra-sdk/committee'`
+Import: `import {decryptUserSignaturePayload} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decryptUserSignaturePayload(slotId: string, ciphertext: Ciphertext, identity: Uint8Array, requestId: string): Uint8Array;
@@ -998,7 +998,7 @@ Servers receive only the authorized public recipient and never the recovered pla
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L248)
 
-Import: `import {decryptWithCommitteePartials} from 'tasra-sdk/committee'`
+Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function decryptWithCommitteePartials(opts: SealedRequestOpts & {
@@ -1022,7 +1022,7 @@ No secret share is fetched and no decryption work is started.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/blsSharing.ts#L70)
 
-Import: `import {discoverBlsSharing} from 'tasra-sdk/committee'`
+Import: `import {discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function discoverBlsSharing(input: BlsSharingOptions): Promise<BlsSharing>;
@@ -1051,7 +1051,7 @@ exactly as the verifiers refuse one.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L97)
 
-Import: `import {dpopHtu} from 'tasra-sdk/committee'`
+Import: `import {dpopHtu} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function dpopHtu(origin: string, sessionId: string): string;
@@ -1070,7 +1070,7 @@ Returns: ` string `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L163)
 
-Import: `import {dualOperationFromPayload} from 'tasra-sdk/committee'`
+Import: `import {dualOperationFromPayload} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function dualOperationFromPayload(bytes: Uint8Array): DualOperationStatement;
@@ -1088,7 +1088,7 @@ Returns: ` DualOperationStatement `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L150)
 
-Import: `import {dualOperationPayload} from 'tasra-sdk/committee'`
+Import: `import {dualOperationPayload} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function dualOperationPayload(s: DualOperationStatement): Uint8Array;
@@ -1108,7 +1108,7 @@ authorization is bound to. A keeper refuses a statement carrying any other value
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L39)
 
-Import: `import {dualOperationRequestId} from 'tasra-sdk/committee'`
+Import: `import {dualOperationRequestId} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function dualOperationRequestId(chainId: number | bigint, slot: Uint8Array, operation: DualOperationKind, payloadDigest: Uint8Array): string;
@@ -1129,7 +1129,7 @@ Exact existing Rust canonical_dual_sig_payload, including little-endian lengths.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L36)
 
-Import: `import {dualSignApprovalPayload} from 'tasra-sdk/committee'`
+Import: `import {dualSignApprovalPayload} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function dualSignApprovalPayload(slotId: string, message: Uint8Array, requestId: string): Uint8Array;
@@ -1149,7 +1149,7 @@ Encode a grant to its wire form (the inverse of [decodeSessionGrant](#decodesess
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L301)
 
-Import: `import {encodeSessionGrant} from 'tasra-sdk/committee'`
+Import: `import {encodeSessionGrant} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function encodeSessionGrant(grant: SessionGrant): SessionGrantWire;
@@ -1167,7 +1167,7 @@ Encode a proof for the wire.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L530)
 
-Import: `import {encodeSessionProof} from 'tasra-sdk/committee'`
+Import: `import {encodeSessionProof} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function encodeSessionProof(proof: {
@@ -1192,7 +1192,7 @@ verifier signs beside its token signature. Byte-identical to the Rust
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L492)
 
-Import: `import {evidenceBindingMessage} from 'tasra-sdk/committee'`
+Import: `import {evidenceBindingMessage} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function evidenceBindingMessage(tokenHash: Uint8Array, evidenceHash: Uint8Array, evidenceKeyId: Uint8Array): Uint8Array;
@@ -1215,7 +1215,7 @@ All temporary partials are cleared even on rejection. No master key is reconstru
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/extraction.ts#L83)
 
-Import: `import {extractIdentityStrict} from 'tasra-sdk/committee'`
+Import: `import {extractIdentityStrict} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function extractIdentityStrict(input: StrictExtractionOptions): Promise<StrictExtractionResult>;
@@ -1236,7 +1236,7 @@ encoding cross-check). Returns the wire token to POST to the keeper.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L343)
 
-Import: `import {gatherCommitteeToken} from 'tasra-sdk/committee'`
+Import: `import {gatherCommitteeToken} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function gatherCommitteeToken(opts: GatherCommitteeTokenOpts): Promise<CompoundTokenWire>;
@@ -1257,7 +1257,7 @@ helpers built on it).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L59)
 
-Import: `import {holderProofPerVerifier} from 'tasra-sdk/committee'`
+Import: `import {holderProofPerVerifier} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function holderProofPerVerifier(opts: {
@@ -1283,7 +1283,7 @@ to verify each partial to combine to decrypt. The intermediate `sk_ID` never sur
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L518)
 
-Import: `import {ibeDecryptRequest} from 'tasra-sdk/committee'`
+Import: `import {ibeDecryptRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function ibeDecryptRequest(opts: IbeExtractRequestOpts & {
@@ -1309,7 +1309,7 @@ decrypts and drops it. Zeroize the returned bytes when done.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L500)
 
-Import: `import {ibeExtractRequest} from 'tasra-sdk/committee'`
+Import: `import {ibeExtractRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function ibeExtractRequest(opts: IbeExtractRequestOpts): Promise<Uint8Array>;
@@ -1329,7 +1329,7 @@ signs these 32 bytes directly with Ed25519, and the signature is reusable for th
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/owner-signature.ts#L132)
 
-Import: `import {ibeExtractUserSignatureMarker} from 'tasra-sdk/committee'`
+Import: `import {ibeExtractUserSignatureMarker} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function ibeExtractUserSignatureMarker(identity: string | Uint8Array): Uint8Array;
@@ -1348,7 +1348,7 @@ Whether `sessionId` is one plain path segment: `[A-Za-z0-9_-]{1,128}`. Mirrors
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L37)
 
-Import: `import {isValidSessionId} from 'tasra-sdk/committee'`
+Import: `import {isValidSessionId} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function isValidSessionId(sessionId: string): boolean;
@@ -1366,7 +1366,7 @@ Hash the complete KEM content with unambiguous field lengths.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L99)
 
-Import: `import {kemContentDigest} from 'tasra-sdk/committee'`
+Import: `import {kemContentDigest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function kemContentDigest(ct: Ciphertext, identity: Uint8Array): Uint8Array;
@@ -1386,7 +1386,7 @@ A session that names its identity never accepts this target as a fallback.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L112)
 
-Import: `import {legacyDpopHtu} from 'tasra-sdk/committee'`
+Import: `import {legacyDpopHtu} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function legacyDpopHtu(origin: string): string;
@@ -1405,7 +1405,7 @@ is out of range. Mirrors the reference `merkle_proof`; pairs with [`verifyMerkle
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L293)
 
-Import: `import {merkleProof} from 'tasra-sdk/committee'`
+Import: `import {merkleProof} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function merkleProof(leaves: Uint8Array[], index: number): Uint8Array[] | null;
@@ -1426,7 +1426,7 @@ built here matches the on-chain `VerifierSetRegistry`/`Settlement` anchored root
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L279)
 
-Import: `import {merkleRoot} from 'tasra-sdk/committee'`
+Import: `import {merkleRoot} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function merkleRoot(leaves: Uint8Array[]): Uint8Array | null;
@@ -1449,7 +1449,7 @@ would silently rewrite an agent deployed under `/API`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L51)
 
-Import: `import {normalizeOrigin} from 'tasra-sdk/committee'`
+Import: `import {normalizeOrigin} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function normalizeOrigin(url: string): string;
@@ -1467,7 +1467,7 @@ The hash a keeper signs to attest it served `opId` on `slotId` under the token `
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L205)
 
-Import: `import {opAttestationHash} from 'tasra-sdk/committee'`
+Import: `import {opAttestationHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function opAttestationHash(chainId: number | bigint, opId: Uint8Array, slotId: Uint8Array, tokenHash: Uint8Array): Uint8Array;
@@ -1488,7 +1488,7 @@ Parse a public session JWK; any private member or unsupported curve is refused.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L414)
 
-Import: `import {parseSessionKeyJwk} from 'tasra-sdk/committee'`
+Import: `import {parseSessionKeyJwk} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function parseSessionKeyJwk(jwk: unknown): SessionKeyJwk;
@@ -1508,7 +1508,7 @@ the original roster by the refresh functions.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L275)
 
-Import: `import {parseStatusRefreshReply} from 'tasra-sdk/committee'`
+Import: `import {parseStatusRefreshReply} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function parseStatusRefreshReply(raw: unknown): StatusRefreshReplyWire;
@@ -1530,7 +1530,7 @@ cannot authorize on mainnet.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L76)
 
-Import: `import {platformAudience} from 'tasra-sdk/committee'`
+Import: `import {platformAudience} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function platformAudience(origin: string, chainId: number | bigint): string;
@@ -1549,7 +1549,7 @@ Returns: ` string `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L216)
 
-Import: `import {prepareDualOperation} from 'tasra-sdk/committee'`
+Import: `import {prepareDualOperation} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function prepareDualOperation(input: {
@@ -1591,7 +1591,7 @@ Bind a content digest to the ciphertext epoch and client recipient.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L108)
 
-Import: `import {recipientPayloadDigest} from 'tasra-sdk/committee'`
+Import: `import {recipientPayloadDigest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function recipientPayloadDigest(content: Uint8Array, epoch: number, recipient: RecipientWire): Uint8Array;
@@ -1613,7 +1613,7 @@ Sends the one proof once per original signer; never retries.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L585)
 
-Import: `import {refreshStatusDirect} from 'tasra-sdk/committee'`
+Import: `import {refreshStatusDirect} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function refreshStatusDirect(opts: RefreshStatusDirectOptions): Promise<StatusRefreshResult>;
@@ -1636,7 +1636,7 @@ original signers; its answer is re-verified here exactly as in [refreshStatusDir
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L697)
 
-Import: `import {refreshStatusViaAgent} from 'tasra-sdk/committee'`
+Import: `import {refreshStatusViaAgent} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function refreshStatusViaAgent(opts: RefreshStatusViaAgentOptions): Promise<StatusRefreshResult>;
@@ -1656,7 +1656,7 @@ Read the verifier committee draw, request authorization and assemble the quorum 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/request.ts#L287)
 
-Import: `import {requestCommitteeToken} from 'tasra-sdk/committee'`
+Import: `import {requestCommitteeToken} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requestCommitteeToken(opts: RequestCommitteeTokenOpts): Promise<CommitteeTokenResult>;
@@ -1677,7 +1677,7 @@ each partial (identifiable abort names the node via the identifier).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/client.ts#L742)
 
-Import: `import {requestIbeExtractionPartials} from 'tasra-sdk/committee'`
+Import: `import {requestIbeExtractionPartials} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requestIbeExtractionPartials(opts: IbeExtractOpts): Promise<IbeExtractionPartial[]>;
@@ -1695,7 +1695,7 @@ Returns: ` Promise<IbeExtractionPartial[]> `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L179)
 
-Import: `import {requireCurrentDualOperation} from 'tasra-sdk/committee'`
+Import: `import {requireCurrentDualOperation} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requireCurrentDualOperation(s: DualOperationStatement, nowSecs?: number): void;
@@ -1715,7 +1715,7 @@ the expected operation, and bound to this chain, slot, payload digest and reques
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L304)
 
-Import: `import {requireDualOperationProof} from 'tasra-sdk/committee'`
+Import: `import {requireDualOperationProof} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requireDualOperationProof(proof: DualOperationProof, expected: DualOperationExpectation): void;
@@ -1735,7 +1735,7 @@ request hash derived from them (the keeper's own check).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L204)
 
-Import: `import {requireDualOperationRequest} from 'tasra-sdk/committee'`
+Import: `import {requireDualOperationRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requireDualOperationRequest(s: DualOperationStatement, expected: DualOperationExpectation): void;
@@ -1757,7 +1757,7 @@ fresh counted attestations `revocation_status_stale`, a malformed or forged list
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L843)
 
-Import: `import {requireStatusAttestations} from 'tasra-sdk/committee'`
+Import: `import {requireStatusAttestations} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function requireStatusAttestations(opts: RequireStatusAttestationsOptions): StatusFreshness;
@@ -1778,7 +1778,7 @@ verifier selects and the keeper reconstructs.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L94)
 
-Import: `import {selectVerifierCommittee} from 'tasra-sdk/committee'`
+Import: `import {selectVerifierCommittee} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function selectVerifierCommittee(slotId: Uint8Array, epoch: number | bigint, seed: Uint8Array, registrySize: number, count: number): number[];
@@ -1800,7 +1800,7 @@ Returns: ` number[] `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L476)
 
-Import: `import {sessionBatchProofHash} from 'tasra-sdk/committee'`
+Import: `import {sessionBatchProofHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionBatchProofHash(grantHash: Uint8Array, requestHashes: Uint8Array[], iat: number, jti: string): Uint8Array;
@@ -1823,7 +1823,7 @@ Integer inputs are encoded big-endian as u64/i64, as in the rest of the session-
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L491)
 
-Import: `import {sessionControlHash} from 'tasra-sdk/committee'`
+Import: `import {sessionControlHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionControlHash(kind: 'refresh' | 'revoke', grantHash: Uint8Array, seq: number, issuedAt: number): Uint8Array;
@@ -1844,7 +1844,7 @@ The canonical grant bytes (reference module docs give the layout).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L248)
 
-Import: `import {sessionGrantCanonicalBytes} from 'tasra-sdk/committee'`
+Import: `import {sessionGrantCanonicalBytes} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionGrantCanonicalBytes(p: SessionGrantPayload): Uint8Array;
@@ -1862,7 +1862,7 @@ keccak256 of the canonical bytes: what each verifier signs and every session pro
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L259)
 
-Import: `import {sessionGrantHash} from 'tasra-sdk/committee'`
+Import: `import {sessionGrantHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionGrantHash(p: SessionGrantPayload): Uint8Array;
@@ -1881,7 +1881,7 @@ ascending slots, `0 < exp - iat <= 45`, `1 <= idle <= 1800`, `exp <= absoluteExp
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L227)
 
-Import: `import {sessionGrantPayload} from 'tasra-sdk/committee'`
+Import: `import {sessionGrantPayload} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionGrantPayload(p: SessionGrantPayload): SessionGrantPayload;
@@ -1899,7 +1899,7 @@ RFC 7638 thumbprint: SHA-256 of the required members in lexicographic order, no 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L437)
 
-Import: `import {sessionKeyThumbprint} from 'tasra-sdk/committee'`
+Import: `import {sessionKeyThumbprint} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionKeyThumbprint(jwk: SessionKeyJwk): Uint8Array;
@@ -1917,7 +1917,7 @@ Returns: ` Uint8Array `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L464)
 
-Import: `import {sessionProofHash} from 'tasra-sdk/committee'`
+Import: `import {sessionProofHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function sessionProofHash(grantHash: Uint8Array, requestHash: Uint8Array, iat: number, jti: string): Uint8Array;
@@ -1939,7 +1939,7 @@ as `userSignature` and send the same `requestId` as the request's `x-request-id`
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/owner-signature.ts#L121)
 
-Import: `import {signDecryptUserRequest} from 'tasra-sdk/committee'`
+Import: `import {signDecryptUserRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function signDecryptUserRequest(secretKey: Uint8Array, slotId: string, ciphertext: Ciphertext, identity: Uint8Array, requestId: string): Uint8Array;
@@ -1963,7 +1963,7 @@ lifetime or quorum check - only "which signatures are real", for counting status
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L800)
 
-Import: `import {signersThatVerify} from 'tasra-sdk/committee'`
+Import: `import {signersThatVerify} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function signersThatVerify(token: CompoundTokenPayload & {
@@ -1985,7 +1985,7 @@ result as `userSignature` on an extraction request for the same identity.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/owner-signature.ts#L143)
 
-Import: `import {signIbeExtractUserRequest} from 'tasra-sdk/committee'`
+Import: `import {signIbeExtractUserRequest} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function signIbeExtractUserRequest(secretKey: Uint8Array, identity: string | Uint8Array): Uint8Array;
@@ -2006,7 +2006,7 @@ Byte-identical to the reference `status_attestation_hash`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L723)
 
-Import: `import {statusAttestationHash} from 'tasra-sdk/committee'`
+Import: `import {statusAttestationHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function statusAttestationHash(tokenHash: Uint8Array, verifierIndex: number, statusUntil: number): Uint8Array;
@@ -2029,7 +2029,7 @@ the digest is unchanged.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L127)
 
-Import: `import {statusRefreshHash} from 'tasra-sdk/committee'`
+Import: `import {statusRefreshHash} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function statusRefreshHash(input: StatusRefreshHashInput): Uint8Array;
@@ -2048,7 +2048,7 @@ The returned signer keeps a reference to `holder.privateKey`; the caller owns it
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L161)
 
-Import: `import {statusRefreshHolderSigner} from 'tasra-sdk/committee'`
+Import: `import {statusRefreshHolderSigner} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function statusRefreshHolderSigner(holder: HolderKey): StatusRefreshHolderSigner;
@@ -2066,7 +2066,7 @@ The relay request body `{proof}` (for a caller-owned transport).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L721)
 
-Import: `import {statusRefreshRelayBody} from 'tasra-sdk/committee'`
+Import: `import {statusRefreshRelayBody} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function statusRefreshRelayBody(proof: StatusRefreshProofWire): Uint8Array;
@@ -2084,7 +2084,7 @@ The exact verifier request body `{chain_id, token_hash, proof}` (≤ 4096 bytes)
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L248)
 
-Import: `import {statusRefreshRequestBody} from 'tasra-sdk/committee'`
+Import: `import {statusRefreshRequestBody} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function statusRefreshRequestBody(chainId: number, tokenHash: Uint8Array, proof: StatusRefreshProofWire): Uint8Array;
@@ -2104,7 +2104,7 @@ Unpadded base64url (RFC 4648 §5), as JWK members and jtis use.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L207)
 
-Import: `import {toBase64Url} from 'tasra-sdk/committee'`
+Import: `import {toBase64Url} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function toBase64Url(bytes: Uint8Array): string;
@@ -2122,7 +2122,7 @@ Returns: ` string `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L128)
 
-Import: `import {validateDualOperationStatement} from 'tasra-sdk/committee'`
+Import: `import {validateDualOperationStatement} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function validateDualOperationStatement(s: unknown): asserts s is DualOperationStatement;
@@ -2140,7 +2140,7 @@ Returns: ` asserts s is DualOperationStatement `.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L240)
 
-Import: `import {verifierLeaf} from 'tasra-sdk/committee'`
+Import: `import {verifierLeaf} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifierLeaf(index: number, operator: Uint8Array, pubkey: Uint8Array): Uint8Array;
@@ -2160,7 +2160,7 @@ Verify rule binding, committee selection, token lifetime, Ed25519 signatures and
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L389)
 
-Import: `import {verifyCompoundToken} from 'tasra-sdk/committee'`
+Import: `import {verifyCompoundToken} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyCompoundToken(opts: VerifyCompoundTokenOptions): VerifiedToken;
@@ -2185,7 +2185,7 @@ Throws on any failure; returns the verified indexes.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L527)
 
-Import: `import {verifyEvidenceBinding} from 'tasra-sdk/committee'`
+Import: `import {verifyEvidenceBinding} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyEvidenceBinding(opts: VerifyEvidenceBindingOptions): number[];
@@ -2203,7 +2203,7 @@ Verify a sorted-pair keccak Merkle inclusion proof (leaf to root).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L255)
 
-Import: `import {verifyMerkleProof} from 'tasra-sdk/committee'`
+Import: `import {verifyMerkleProof} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyMerkleProof(leaf: Uint8Array, proof: Uint8Array[], root: Uint8Array): boolean;
@@ -2224,7 +2224,7 @@ Returns false for absent, malformed or mismatched evidence. Does not prove log c
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/receipts.ts#L75)
 
-Import: `import {verifyOperationReceipt} from 'tasra-sdk/committee'`
+Import: `import {verifyOperationReceipt} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyOperationReceipt(receipt: OperationReceipt | undefined, expected: ReceiptExpectation): boolean;
@@ -2248,7 +2248,7 @@ committee signed. Signatures from outside the draw are checked but do not count.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L367)
 
-Import: `import {verifySessionGrant} from 'tasra-sdk/committee'`
+Import: `import {verifySessionGrant} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifySessionGrant(o: VerifySessionGrantOptions): VerifiedSessionGrant;
@@ -2267,7 +2267,7 @@ strict, or ES256 (ECDSA over SHA-256 of the hash, `r ‖ s`; high-S accepted lik
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L503)
 
-Import: `import {verifySessionSignature} from 'tasra-sdk/committee'`
+Import: `import {verifySessionSignature} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifySessionSignature(jwk: SessionKeyJwk, hash: Uint8Array, signature: Uint8Array): boolean;
@@ -2288,7 +2288,7 @@ Verify ONE attestation's Ed25519 signature under the verifier's committee key ov
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L737)
 
-Import: `import {verifyStatusAttestation} from 'tasra-sdk/committee'`
+Import: `import {verifyStatusAttestation} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyStatusAttestation(pubkey: Uint8Array, tokenHash: Uint8Array, attestation: StatusAttestation): boolean;
@@ -2313,7 +2313,7 @@ fresh at `now` (`now <= status_until + STATUS_SKEW_SECS`; the token leeway is NO
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L771)
 
-Import: `import {verifyStatusAttestations} from 'tasra-sdk/committee'`
+Import: `import {verifyStatusAttestations} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function verifyStatusAttestations(opts: VerifyStatusAttestationsOptions): number;
@@ -2334,7 +2334,7 @@ or the proof replays). Transport, unknown or malformed outcomes withdraw nothing
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L373)
 
-Import: `import {withdrawsOriginal} from 'tasra-sdk/committee'`
+Import: `import {withdrawsOriginal} from '@t3foundry/tasra-sdk/committee'`
 
 ```ts
 declare function withdrawsOriginal(code: StatusRefreshCode): boolean;

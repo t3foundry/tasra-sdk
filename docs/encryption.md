@@ -201,13 +201,6 @@ the rule. Record the authorization denial separately from connectivity failures.
 If testing revocation, wait for the deployment's documented propagation/token-expiry
 window. Revocation cannot erase plaintext already received.
 
-### If you want an exportable personal vault
-
-Use [examples/personal-vault.ts](../examples/personal-vault.ts) with an explicitly
-exportable BLS slot and `createTasraSlotClient`. Its managed session assembles and
-caches the master key for local decryption. A holder can retain that key after
-revocation. Close sessions with `client.closeAll()` when finished.
-
 See [errors and retry decisions](errors.md) for failures, and
 [Advanced clients and OAuth](api.md) for other custody and encryption APIs.
 

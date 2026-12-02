@@ -50,6 +50,12 @@ never does.
   ERC-1271 creator with `creatorIsContract`), and returns the `delegation` value that
   `openVerifierAgentSession` takes. New `PRESENTATION_DELEGATION_TYPES`,
   `PRESENTATION_DELEGATION_TYPE`, `PRESENTATION_DELEGATION_MAX_SECS` and types.
+- `writer.slotCreationDeposit()` (`/chain`): the TSRA deposit a commit-reveal creation pays now (0 when
+  none). It is credited to the new slot's Settlement balance on reveal. `SlotCreationDepositError`
+  (`/chain`) is raised before anything is sent when the creator holds too little TSRA. The vendored
+  `keyRegistryAbi` gains the deposit reads, events and errors (`slotCreationDeposit`,
+  `depositSettlement`, `commitDeposit`, `sweepExpiredCommit`, `CommitDepositPaid`/`Credited`/`Forfeited`,
+  `DepositTransferFailed`, …), so these reverts and logs decode by name.
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
   an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
   returning a DPoP-bound access token and its signer, instead of `present`; the request and the
@@ -62,17 +68,121 @@ never does.
   `assertAnchoredOauthSession`, `submitRegisteredOauthResponse` and the
   `RegisteredOauthAgentSession` / `RegisteredVerifierAgentOauthSession` types: OAuth sessions at
   an approved registered verifier-agent.
+- `RouteRetiredError` (`TasraHttpError` subclass, `code: 'route-retired'`, `route`,
+  `replacement`) and `isRouteRetired`, from the root entry point. Raised by `nodeApi.metering`
+  (`GET /v1/metering/:id`) when the keeper answers an unrouted (empty-bodied) 404 because it does
+  not keep the operator-only `metering_bearer_route`; `replacement` names
+  `GET /v1/metering/:id/signed`. Previously a plain `TasraHttpError`. `isAuthDenied` is false for
+  it, and it is not retryable.
 - `submitOauthResponse` (`/verifier-agent`) accepts `fetchImpl`, and
   `followNonceChallenge: false` to refuse a DPoP nonce challenge instead of re-minting the proof.
+- `/chain`: `readCreatorMeteringStatements` and `readCreatorAuditRecords` let a slot's current
+  creator, or a key it delegated `read-metering` / `read-audit` to, read one page of the slot's
+  metering statements or audit records from an assigned keeper
+  (`POST /v1/metering/:id/statements/by-creator` and `POST /v1/audit/:id/by-creator`). Each page
+  is signed by the creator for one keeper and is single-use. The keeper's page signature and
+  every window statement are verified against the keeper key registered in NodeRegistry. Also
+  exported: `verifyMeteringStatement`, `verifyCreatorStatementPage`, `verifyCreatorAuditPage`,
+  `creatorReadRequestBytes`, `creatorReadRequestDigest`, `creatorReadTypedData`,
+  `creatorIdentityRef`, the domain and action constants, and `CreatorReadError`. See
+  [Check metered spend](docs/funding.md#check-metered-spend).
+- Agent skills (`@t3foundry/tasra-skills`): two new skills.
+  - `tasra-sessions-and-delegation` covers who may open a decrypt session. Any key may sign the
+    operation, and the slot's rule decides. It also covers open versus creator-delegated requests,
+    how a `PresentationDelegation` is sent and checked (a delegation that is sent must verify),
+    per-signer quotas, and the phishing risk of open sessions.
+  - `tasra-ibe-extraction` covers encrypting to an identity, identity-scope rules, extraction
+    versus decryption, `ibe-extract` approval bundles and extraction receipts.
+
+  Both are listed in `bundle.json` and the bundle README, and the skills-bundle test type-checks
+  their code blocks. The SDK API is unchanged.
+- `/chain`: `rotateKey(slotId, reason, {expectedEpoch})` sends `KeyRegistry.rotateKeyAtEpoch`, so
+  a retried or late rotation cannot rotate the next epoch. Once the slot has left that epoch the
+  call throws the new `StaleEpochError` (`code` `stale-epoch`, not retryable) with
+  `expectedEpoch` and `currentEpoch`, before signing when the read already shows it. Without
+  `expectedEpoch`, `rotateKey` is unchanged. New type: `RotateKeyOptions`.
+- Documentation: "Operator operations" in the capability catalogue lists the network writes the
+  SDK deliberately does not wrap (`sweepExpiredCommit`, `challengeBatch`, `claimCumulative`,
+  `claimCumulativeMany`), with their intended caller and the network tool that sends them.
+
+### Removed
+
+**Breaking.** Current networks do not serve the bearer-JWT routes these exports used, and both
+network services refuse to start outside production posture, so they could only fail. Keepers
+refuse `POST /v1/shards/key` (and `/v1/decrypt`, `/v1/shards/decrypt`) with a named 403, and
+refuse `POST /v1/sign`, `/v1/shards/sign/{commit,partial}` and `/v1/sign/eoa-digest` under the
+mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp-jwt`,
+`/v1/verify` or `/v1/renewals{,/redeem,/revoke}`.
+
+- Managed JWT client (root): `createTasraClient`, `TasraClient`, `TasraClientConfig`, `Session`,
+  `SessionAuth`, `VpJwtAuth`, `HolderProofAuth`, `OpenSessionOpts`, `SignOpts`. Use
+  `openDecryptSession` + `decryptInSession`, `tasra.slots` and `tasra.credentials.authorize`
+  (`/app`). `TasraClient` from `/app` is unaffected.
+- Slot-driven JWT client (`/chain`): `createTasraSlotClient`, `TasraSlotClient`,
+  `TasraSlotClientConfig`, `ResolvedEndpoints`. Use `createCommitteeSlotClient` (`/chain`) or
+  the `/app` client.
+- `fetchAndAssembleKey`: use `openDecryptSession` + `decryptInSession` (`/app`) or
+  `decryptWithCommitteePartials`.
+- `signCustody`, `signWithShardDelivery`, `SignCustodyOpts`, `ShardSignOpts`: use
+  `tasra.slots.frost(slotId).sign` (`/app`) or `committeeSign` (`/committee`).
+- The JWT-bearer `signEoaDigest` and `EoaSignOpts` (root): use `tasra.slots.ecdsa(slotId)` /
+  `tasra.wallets.fromSlot` (`/app`) or `committeeSignEoaDigest` (`/committee`).
+  `EoaSignature`, `ethSignatureV` and `addressFromEoaPubkey` remain.
+- `verifyVpJwt`, `verifyPresentation`, `createRenewal`, `redeemRenewalToken`, `revokeRenewal`,
+  `RenewalGrant`: use the verifier-agent flow (`tasra.credentials.authorize`,
+  `registeredWalletAuthorization`, `openDecryptSession`). `redeemCredential`,
+  `issueAdminCredential`, `revokeSlotUser` and the JWT inspection helpers remain.
+- `decryptCustody`, `decryptWithShardDelivery`, `DecryptCustodyOpts`, `ShardDecryptOpts` (they
+  already refused locally): use `openDecryptSession` + `decryptInSession` (`/app`) or
+  `decryptWithCommitteePartials`. `BlsPeer` remains.
+- `SlotRotatedError`: only the removed `Session.decrypt` raised it. A decrypt pinned to a
+  rotated slot's old epoch answers HTTP 410 as a `TasraHttpError`.
+- `examples/ethers-signer.ts`, `examples/viem-account.ts` (and `npm run example:ethers` /
+  `example:viem`): use `toViemAccount` (`/app`) for viem. There is no replacement ethers
+  `Signer` adapter; an ethers project can wrap `committeeSignEoaDigest`. `docs/signing.md`
+  documents the viem adapter instead of the JWT adapters.
+- `examples/personal-vault.ts` and the exportable personal-vault guide sections: the SDK has no
+  call that assembles a slot key.
 
 ### Changed
 
 - `DecryptSessionConfig` now extends `DecryptSessionCommonConfig`; its members are unchanged.
 - `awaitRegisteredVerifierAgentResult` accepts any session with `sessionId`, `requestHash` and
   `poll` (previously a full `RegisteredVerifierAgentSession`).
+- **Public ABI export changed.** `keyRegistryAbi` (and so `CONTRACT_ABIS`) is refreshed from the
+  network KeyRegistry artifact. `describeRevert` now names KeyRegistry and committee-draw reverts
+  such as `KeeperTagRequired()`, `DrawVetoed(…)`, `IneligibleOperator(…)`, `StaleDrawFreeze(…)`,
+  `FutureDrawBlock(…)` and `CommitNotExpired(…)`, which reached callers as an unknown reason.
+  `settlementAbi` is unchanged here.
+  - Removed from `keyRegistryAbi`: `BPS_DENOMINATOR`, `MAX_DUAL_APPROVERS`, `PK_ATTEST_DOMAIN`,
+    `RESHARE_ATTEST_DOMAIN`, `ROTATE_ATTEST_DOMAIN`, `RULE_ATTEST_DOMAIN` and the
+    `ECDSAInvalidSignature*` errors (still named by `describeRevert` through `tasraTokenAbi`).
+    `renounceOwnership` is now `pure`.
+  - `keyRegistryAbi`'s `slotCommits` now returns six values (adding `frozenAt` and `path`). A
+    registry from before reveal paths still returns four, which this six-output form cannot
+    decode; read only the first four words with your own four-output fragment when both
+    generations must work. The SDK's own reads already do.
 
 ### Fixed
 
+- Documentation: the generated API reference now names the published package in every import
+  (`@t3foundry/tasra-sdk/chain`, not `tasra-sdk/chain`), and the reference index no longer
+  describes the browser transports as being for paid flows. The committee `decrypt` example in
+  the chain guide now passes the required `recipient`, `binding`, `ciphertextEpoch`,
+  `verifyingShares` and `threshold`. The ethers and viem adapter imports in the signing guide
+  carry the `.js` extension that NodeNext requires. The error-handling snippets (and the
+  `tasra-handle-errors` skill reference) are self-contained functions with their imports. The
+  documentation check now fails on any SDK import specifier that the package does not export.
+- Slot creation on a network that charges a slot creation deposit (AR-15). The registry's commit
+  pulls the deposit from the creator with `transferFrom`, and the SDK never approved it, so every
+  `createSlotCommitReveal` (and so `createPreparedSlot` and `slots.create`) reverted once the
+  deposit was nonzero. Creation now reads `KeyRegistry.slotCreationDeposit()` and, when the
+  creator's allowance falls short, approves the token the registry pulls (`NodeRegistry.token()`)
+  before the commit. The approval goes out under the creator's own key, never through a relay,
+  because TasraToken is not ERC-2771-aware. Approval and commit are serialized per owner, so
+  concurrent creations cannot consume each other's allowance. A resumed creation with a saved
+  commit pays nothing again, and a registry from before deposits is treated as charging none.
+  The result carries `depositApproveTx` when an approval was sent.
 - Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
   no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
   The clock stops for that step and the full deadline restarts once the voucher is in, so the
@@ -81,6 +191,21 @@ never does.
   before the relay deadline"). Authorization is now bounded by the signed forward request
   instead: its `signal` aborts 60 s before the request's own deadline, which leaves time to
   forward and verify it, and nothing is forwarded after that.
+- Agent skills (`@t3foundry/tasra-skills`): every `SKILL.md` frontmatter is valid YAML again
+  (`metadata.package` is quoted; a plain scalar cannot start with `@`). The bundle README links
+  to `skills/<name>/SKILL.md`, no longer claims the SDK package ships the skills (install them
+  with `npx @t3foundry/tasra-skills`), and `bundle.json` reports the package version. Code
+  blocks use real exports: the `tasra-encryption` example uses `TasraClient` and the recipient-bound
+  decrypt path, its reference replaces misspelled or nonexistent APIs and documents that
+  `decryptCustody`/`decryptWithShardDelivery` are retired in favour of
+  `decryptWithCommitteePartials`, and the committee-path `kk.decrypt` example passes the
+  required recipient, binding, epoch, verifying shares and threshold. The skills now describe
+  dual-control IBE extraction (operation approval bundles) and `SlotBalanceError` (HTTP 402).
+  A new hermetic test (`test/specs/skills-bundle.test.ts`) parses the frontmatter, resolves links
+  and type-checks every TypeScript block against the SDK's public entry points.
+- `docs/application-api.md` and `docs/native-approvals.md` no longer say multi-approver IBE is
+  unsupported: native FROST approval requests cover FROST signing, and dual-control IBE
+  extraction uses an approval bundle (`dualControl`, kind `ibe-extract`).
 
 ## [0.5.0] — 2026-11-24
 

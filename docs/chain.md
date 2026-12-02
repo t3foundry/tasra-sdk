@@ -122,11 +122,6 @@ loaded when you need it):
 - **Sovereign write client** — `createTasraWriteClient` / `generateClientKey`:
   a client signs its own slot creation (incl. commit-reveal) + settlement funding,
   no relayer.
-- **Slot-driven JWT client** — `createTasraSlotClient`: same surface as
-  `createTasraClient`, but endpoints come from the registry — the keeper nodes from the
-  slot's on-chain committee (`assignedNodes`) and the **verifier chosen from the on-chain
-  verifier set** (`keccak256("verifier")`). That chosen verifier mints the session JWT, so
-  the verifier participates in session authorization (`onResolve` surfaces which one).
 - **Slot-driven committee client** — `createCommitteeSlotClient`: the committee path
   from just a **slot id**, with **no static fallback**. It resolves the slot's keeper node
   and the active verifier set **only from chain** (`resolveSlotKeeperUrls`,
@@ -183,26 +178,53 @@ The committee path derives its keeper node and verifier set from the slot id and
 **no static list at all** — a slot is bound to its keeper committee on-chain at creation, and
 verifiers are discovered network-wide by their `keccak256("verifier")` tag. "Random verifier
 selection" is the beacon-seeded, verifiable on-chain committee draw, not a client
-coin-flip. And unlike the JWT-path `Session` — whose `decrypt` reconstructs the master key
-client-side — committee `sign`/`decrypt` are **node-coordinated: the key is never
+coin-flip. Committee `sign`/`decrypt` are **node-coordinated: the key is never
 reassembled**. Keepers enforce authorization; metering and audit behavior depend
 on deployment configuration. The flow
 refuses to proceed unless the trustless on-chain verifier-set proofs are derivable, so it
 never degrades to a keeper's statically-configured set.
 
 ```ts
-import {createHolderProof} from '@t3foundry/tasra-sdk'
+import {createHolderProof, createDecryptionRecipient, decryptionBinding, fromBytes, hexToBytes, kemContentDigest} from '@t3foundry/tasra-sdk'
 import {createTasraChainClient, createCommitteeSlotClient, addressBookFromManifest} from '@t3foundry/tasra-sdk/chain'
+import {discoverBlsSharing} from '@t3foundry/tasra-sdk/committee'
 
 const chain = createTasraChainClient({rpcUrl, addresses: addressBookFromManifest(manifest)})
 const audience = 'your-verifier-iss'
 const holderProof = await createHolderProof(verifierUrl, {signer: holderSigner, audience, credentials, slotId})
-const kk = createCommitteeSlotClient({chain, holder, credentials, holderProof, dcqlRule})
+const kk = createCommitteeSlotClient({chain, holder, credentials, holderProof})
 
 const sig = await kk.sign(slotId, message) // keeper + verifiers resolved from chain
 const env = await kk.encrypt(slotId, plaintext) // local; group key read from KeyRegistry
-const text = await kk.decrypt(slotId, {ciphertext, identity, decryptingSet, blsPeers})
+
+// Decryption is bound to a client recipient, the slot's key epoch and its authenticated sharing.
+const {ciphertext, identity, epoch} = fromBytes(env)
+const slot = await chain.readers.keyRegistry.getKeySlot(slotId)
+if (epoch === null || epoch !== BigInt(slot.epoch)) throw new Error('Envelope is not for the current slot key epoch')
+const ciphertextEpoch = Number(slot.epoch)
+const threshold = slot.threshold.k
+const chainId = await chain.client.getChainId()
+const keepers = await Promise.all((await chain.readers.keyRegistry.assignedNodes(slotId)).map(async operator => {
+  const node = await chain.readers.nodeRegistry.nodeOf(operator)
+  return {operator, nodeUrl: node.url, publicKey: hexToBytes(node.pubkey)}
+}))
+const {verifyingShares} = await discoverBlsSharing({
+  chainId, slotId, epoch: ciphertextEpoch, committeeVersion: Number(slot.committeeVersion), threshold, keepers,
+})
+const recipient = await createDecryptionRecipient() // fresh per operation; its private key stays here
+const {payloadDigest} = decryptionBinding(kemContentDigest(ciphertext, identity), ciphertextEpoch, recipient)
+const binding = {chainId, action: 'decrypt' as const, payloadDigest, random: crypto.getRandomValues(new Uint8Array(32)), clientId: audience}
+const text = await kk.decrypt(slotId, {ciphertext, identity, ciphertextEpoch, recipient, threshold, verifyingShares, binding})
 ```
+
+`decrypt` takes the envelope's parts rather than its bytes, and refuses to request
+authorization until it has the client recipient, the recipient-bound `binding`, the
+`ciphertextEpoch` and an authenticated sharing quorum (`verifyingShares` and `threshold`).
+Create the recipient before authorization: keepers seal their contributions to its public key,
+so no keeper or verifier ever holds the plaintext. `binding.payloadDigest` must commit to
+exactly this ciphertext, identity, epoch and recipient, and `binding.chainId` must match the
+chain; `decrypt` checks both and compares the epoch and threshold with the canonical slot.
+`decryptingSet` and `blsPeers` are historical fields that client-sealed delivery ignores.
 
 `examples/committee-slot.ts` in the installed package is a runnable version.
 
@@ -243,6 +265,25 @@ durable named wallet transaction. `rotateKey` refuses a locked slot before signi
 (`RotationLockError`, code `locked`). On chain the refusal is the final revert
 `RotationLocked()`; `decodeRotationLockRevert` names it, and `decodeKeyRotationLockedLogs`
 reads the event.
+
+**Bind a rotation to the epoch you decided at, so a retry is safe.** A plain
+`rotateKey(slotId, reason)` rotates whatever epoch is current when it executes, so a retry
+after a lost response, or a rotation that lands after someone else's, rotates the next epoch
+too. Pass the epoch you read and the call becomes `rotateKeyAtEpoch`:
+
+```ts
+const {epoch} = await chain.readers.keyRegistry.getKeySlot(slotId)
+await creator.rotateKey(slotId, 'compromised device', {expectedEpoch: epoch})
+// A retry after it landed throws StaleEpochError {expectedEpoch, currentEpoch}; nothing is sent.
+```
+
+Once the slot has left `expectedEpoch` the rotation is refused as a `StaleEpochError`
+(`code` `stale-epoch`, never retryable) naming the expected and current epoch: before
+signing when the read already shows it, or decoded from the chain's
+`StaleEpoch(expected, current)` revert, with `txHash` when the transaction mined. Read the
+slot again and decide whether its current epoch needs rotating. A receipt timeout is not
+classified, because the rotation may have landed; repeating the call with the same
+`expectedEpoch` resolves it.
 
 **Reshare a threshold-ECDSA slot by keeping at least `k` current members.** Only members
 that stay re-deal the key, so a roster that keeps fewer than the current `k` is refused by
