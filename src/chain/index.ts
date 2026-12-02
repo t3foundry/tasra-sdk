@@ -15,7 +15,7 @@ export type {AnchoredVerifierDraw, VerifierWitness} from './verifierSnapshot.js'
 export {readSlotSharing} from './slotSharing.js'
 export type {SlotSharing, SlotSharingOptions} from './slotSharing.js'
 export {followHeads, unfollowHeads, headFollowerOf, createHeadFollower, type HeadFollower, type HeadFollowerOptions, type FollowedHead} from './headFollower.js'
-export {SlotCommitmentExpiredError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
+export {SlotCommitmentExpiredError, SlotCreationDepositError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
 
 // Deployment address discovery.
 export {

@@ -9,7 +9,7 @@ Generated from public TypeScript exports.
 Clients, adapters and error classes.
 
 <details>
-<summary>Browse 10 classes</summary>
+<summary>Browse 11 classes</summary>
 
 - [AgentSessionCreationUnknownError](#agentsessioncreationunknownerror)
 - [CustodyHealthError](#custodyhealtherror)
@@ -18,6 +18,7 @@ Clients, adapters and error classes.
 - [RotationLockError](#rotationlockerror)
 - [RuleAmendmentError](#ruleamendmenterror)
 - [SlotCommitmentExpiredError](#slotcommitmentexpirederror)
+- [SlotCreationDepositError](#slotcreationdepositerror)
 - [SlotHandoffError](#slothandofferror)
 - [SlotRevealNotYetError](#slotrevealnotyeterror)
 - [SlotSeedUnavailableError](#slotseedunavailableerror)
@@ -247,6 +248,41 @@ declare class SlotCommitmentExpiredError {
 
 - ` cause?: unknown; `
 
+### SlotCreationDepositError
+
+The registry charges a slot creation deposit (AR-15) and the creator holds less TSRA than it.
+Raised before anything is approved or committed, so retrying after acquiring TSRA is free. The
+deposit is credited to the new slot's Settlement balance on the reveal; a commitment left to
+expire forfeits it.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L53)
+
+Import: `import {SlotCreationDepositError} from 'tasra-sdk/chain'`
+
+```ts
+declare class SlotCreationDepositError {
+    constructor(deposit: bigint, balance: bigint, creator: Address, token: Address);
+}
+```
+
+- ` readonly deposit: bigint; ` — Deposit the commit would pull, in TSRA base units.
+
+- ` readonly balance: bigint; ` — The creator's TSRA balance.
+
+- ` readonly creator: Address; ` — Account that would pay the deposit.
+
+- ` readonly token: Address; ` — Token the registry pulls (`NodeRegistry.token()`).
+
+- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
+
+- ` name: string; `
+
+- ` message: string; `
+
+- ` stack?: string; `
+
+- ` cause?: unknown; `
+
 ### SlotHandoffError
 
 A hand-off refused before signing, or one that did not reach the state the caller asked for.
@@ -282,7 +318,7 @@ declare class SlotHandoffError {
 An existing beacon-epoch commitment (made by an older SDK) cannot be revealed yet. The check is made
 once; the SDK never waits for the epoch. Resume the same creation once the beacon reaches `targetEpoch`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L51)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L64)
 
 Import: `import {SlotRevealNotYetError} from 'tasra-sdk/chain'`
 
@@ -671,7 +707,7 @@ Returns: ` void `.
 
 Read-only recovery gate. The caller must also reconcile every outstanding signed request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L64)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L77)
 
 Import: `import {assertExpiredSlotCommitment} from 'tasra-sdk/chain'`
 
@@ -1039,7 +1075,7 @@ Return details: Client that opens and tracks managed slot sessions.
 
 Create an account-bound client for slot lifecycle, settlement and token transactions. Use deployed addresses and the chain ID from a tasra-releases network manifest.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L647)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L663)
 
 Import: `import {createTasraWriteClient} from 'tasra-sdk/chain'`
 
@@ -1379,7 +1415,7 @@ Returns: ` string `.
 
 Fresh 0x-prefixed 32-byte private key for a new sovereign client account.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L614)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L630)
 
 Import: `import {generateClientKey} from 'tasra-sdk/chain'`
 
@@ -2243,7 +2279,7 @@ Return details: Verifier endpoints, public keys and snapshot indices.
 
 Compute the salted rule commitment. OID4VP queries and `kk_oauth` policy envelopes use canonical JSON; other rule formats retain their exact bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L588)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L604)
 
 Import: `import {ruleCommitment} from 'tasra-sdk/chain'`
 
@@ -2494,7 +2530,7 @@ Returns: ` boolean `.
 
 Return whether the disclosed rule and salt reproduce the on-chain commitment. Invalid inputs and mismatches return false.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L601)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L617)
 
 Import: `import {verifyRuleCommitment} from 'tasra-sdk/chain'`
 
@@ -3033,7 +3069,7 @@ Fields:
 
 Recovery and timing controls for commit-reveal creation. Creation uses only the accountant-seeded path: the seed is asked for concurrently, retried within a bounded window, and its absence is a typed error ([SlotSeedUnavailableError](#slotseedunavailableerror)); there is no beacon-epoch wait.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L202)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L203)
 
 ```ts
 export interface CommitRevealOptions {
@@ -3244,7 +3280,7 @@ Fields:
 
 Slot key mode, keeper threshold, private authorization rule and creation policies.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L238)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L239)
 
 ```ts
 export interface CreateSlotArgs extends RuleInput {
@@ -3282,7 +3318,7 @@ Slot creation from an authored Rego policy instead of a rule string. The SDK pac
 it when a keeper would not store it, and commits the envelope. Requires `authType: 'oauth'`.
 The packed envelope is returned as `rule`: provision exactly that string.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L290)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L291)
 
 ```ts
 export type CreateSlotFromPolicyArgs = Omit<CreateSlotArgs, 'rule'> & {
@@ -3900,7 +3936,7 @@ Fields:
 A rule amendment: the new rule (a clear rule string, or an authored Rego policy the SDK packs
 into a `kk_oauth` envelope) for an existing slot, committed with the slot's saved rule salt.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L394)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L410)
 
 ```ts
 export type ProposeRuleArgs = ({
@@ -3922,7 +3958,7 @@ Fields:
 
 A confirmed `proposeRuleUpdate`, decoded from its `RuleUpdateProposed` event.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L450)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L466)
 
 ```ts
 export interface ProposeRuleResult {
@@ -4227,7 +4263,7 @@ Fields:
 
 Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. ERC-20 approvals still require direct transactions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L161)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L162)
 
 ```ts
 export type RelayConfig = RegisteredRelayConfig;
@@ -4511,7 +4547,7 @@ export type RotationLockErrorCode = 'no-slot' | 'cancelled' | 'unsupported' | 'n
 Outcome of ` TasraWriteClient.lockKeyRotation `: the lock was sent and confirmed, or the
 slot was already locked and nothing was sent.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L405)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L421)
 
 ```ts
 export type RotationLockResult = {
@@ -4949,7 +4985,7 @@ Fields:
 
 Authorization family recorded at creation. The default unspecified value declares no family. This label is not included in the committee-selection commitment.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L129)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L130)
 
 ```ts
 export type SlotAuthType = 'unspecified' | 'oid4vp' | 'oauth' | 'governance';
@@ -5144,7 +5180,7 @@ The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
 `bls-bn254`, and `tecdsa-p256` (ES256). A deployment need not run keepers for
 every mode; creating a slot the network cannot key leaves it without a group key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L116)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L117)
 
 ```ts
 export type SlotMode = 'frost' | 'bls' | 'tecdsa' | 'bls-bn254' | 'tecdsa-p256';
@@ -5290,7 +5326,7 @@ Fields:
 
 Outcome of ` TasraWriteClient.proposeSlotTransfer `.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L430)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L446)
 
 ```ts
 export interface SlotTransferProposal {
@@ -5431,7 +5467,7 @@ Fields:
 
 Account-bound operations for slot creation, lifecycle management, settlement funding and token transactions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L1578)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L1640)
 
 <details>
 <summary>Full declaration</summary>
@@ -5457,7 +5493,9 @@ export interface TasraWriteClient {
         ruleSalt: Hex;
         rule: string;
         seeded: boolean;
+        depositApproveTx?: Hex;
     }>;
+    slotCreationDeposit(): Promise<bigint>;
     fundSlot(slotId: Hex, amount: bigint): Promise<{
         approveTx: Hex;
         fundTx: Hex;
@@ -5521,7 +5559,8 @@ Fields:
 - **` wallet `**: The underlying wallet client.
 - **` pub `**: A read client on the same RPC, used for receipts and balance reads.
 - **` createSlot `**: Create a slot directly. Persist the generated slot ID and rule salt; provisioning requires the saved salt. Use prepared creation to persist the intent before submission. A `kk_oauth` policy envelope (as `rule`, or authored as `oauthPolicy`) requires `authType: 'oauth'` and must pass the network's gate; both are checked before any chain call. `rule` in the result is the exact string committed.
-- **` createSlotCommitReveal `**: Create a slot using commit-reveal with an accountant seed; never waits for a beacon epoch (throws `SlotSeedUnavailableError` without a seed). Persist the slot ID and rule salt; prepared creation preserves them before submission. Policy envelopes are checked as for `createSlot`; `rule` in the result is the exact string committed.
+- **` createSlotCommitReveal `**: Create a slot using commit-reveal with an accountant seed; never waits for a beacon epoch (throws `SlotSeedUnavailableError` without a seed). Persist the slot ID and rule salt; prepared creation preserves them before submission. Policy envelopes are checked as for `createSlot`; `rule` in the result is the exact string committed. When the registry charges a slot creation deposit, the creator's TSRA allowance to KeyRegistry is raised to cover it before the commit, under the creator's own key (never relayed); `depositApproveTx` is that approval when one was sent. The deposit is credited to the slot's Settlement balance on reveal and forfeited if the commitment expires. Throws `SlotCreationDepositError`, before anything is sent, when the creator holds too little TSRA.
+- **` slotCreationDeposit `**: The slot creation deposit a commit-reveal creation pays now, in TSRA base units: 0 when the registry charges none, including a registry from before deposits. It is credited to the new slot's Settlement balance on reveal.
 - **` fundSlot `**: Approve TSRA and fund the slot settlement balance in token base units.
 - **` sendEth `**: Send native currency in base units and wait for a successful receipt.
 - **` transferTsra `**: Transfer TSRA in token base units and wait for confirmation.
@@ -5704,7 +5743,7 @@ Fields:
 
 Either a private-key signer or an account-bound wallet with network write configuration.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L197)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L198)
 
 ```ts
 export type WriteClientConfig = WriteClientKeyConfig | WriteClientWalletConfig;
@@ -5723,7 +5762,7 @@ Fields:
 
 Sovereign-key variant: the SDK owns the account and signs with `privateKey`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L177)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L178)
 
 ```ts
 export interface WriteClientKeyConfig extends WriteClientConfigBase {
@@ -5745,7 +5784,7 @@ Fields:
 
 Account-bound and chain-bound viem wallet used for signing without exposing its private key. Reads and receipt polling use the separately configured RPC.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L187)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L188)
 
 ```ts
 export interface WriteClientWalletConfig extends WriteClientConfigBase {

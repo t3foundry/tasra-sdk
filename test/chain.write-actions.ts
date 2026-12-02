@@ -132,6 +132,8 @@ const callResults: Record<string, unknown> = {
   'KeyRegistry.MIN_RULE_TIMELOCK': 3600n,
   'KeyRegistry.randomBeacon': BEACON,
   'KeyRegistry.computeCommitment': `0x${'ab'.repeat(32)}`,
+  // AR-15: no slot creation deposit; chain.commit-deposit covers a registry that charges one.
+  'KeyRegistry.slotCreationDeposit': 0n,
   'ThresholdRandomBeacon.epoch': 5n,
   'TasraToken.balanceOf': 1000n,
   'MockEurc.balanceOf': 500n,

@@ -26,6 +26,12 @@ never does.
 
 ### Added
 
+- `writer.slotCreationDeposit()` (`/chain`): the TSRA deposit a commit-reveal creation pays now (0 when
+  none). It is credited to the new slot's Settlement balance on reveal. `SlotCreationDepositError`
+  (`/chain`) is raised before anything is sent when the creator holds too little TSRA. The vendored
+  `keyRegistryAbi` gains the deposit reads, events and errors (`slotCreationDeposit`,
+  `depositSettlement`, `commitDeposit`, `sweepExpiredCommit`, `CommitDepositPaid`/`Credited`/`Forfeited`,
+  `DepositTransferFailed`, …), so these reverts and logs decode by name.
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
   an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
   returning a DPoP-bound access token and its signer, instead of `present`; the request and the
@@ -49,6 +55,16 @@ never does.
 
 ### Fixed
 
+- Slot creation on a network that charges a slot creation deposit (AR-15). The registry's commit
+  pulls the deposit from the creator with `transferFrom`, and the SDK never approved it, so every
+  `createSlotCommitReveal` (and so `createPreparedSlot` and `slots.create`) reverted once the
+  deposit was nonzero. Creation now reads `KeyRegistry.slotCreationDeposit()` and, when the
+  creator's allowance falls short, approves the token the registry pulls (`NodeRegistry.token()`)
+  before the commit. The approval goes out under the creator's own key, never through a relay,
+  because TasraToken is not ERC-2771-aware. Approval and commit are serialized per owner, so
+  concurrent creations cannot consume each other's allowance. A resumed creation with a saved
+  commit pays nothing again, and a registry from before deposits is treated as charging none.
+  The result carries `depositApproveTx` when an approval was sent.
 - Sponsored relay writes: the relay deadline (`RegisteredRelayConfig.timeoutMs`, at most 120 s)
   no longer runs while `sponsorship.authorize` asks the user and completes the voucher session.
   The clock stops for that step and the full deadline restarts once the voucher is in, so the

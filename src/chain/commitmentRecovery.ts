@@ -45,6 +45,19 @@ export class SlotSeedUnavailableError extends TasraError {
 }
 
 /**
+ * The registry charges a slot creation deposit (AR-15) and the creator holds less TSRA than it.
+ * Raised before anything is approved or committed, so retrying after acquiring TSRA is free. The
+ * deposit is credited to the new slot's Settlement balance on the reveal; a commitment left to
+ * expire forfeits it.
+ */
+export class SlotCreationDepositError extends TasraError {
+  constructor(/** Deposit the commit would pull, in TSRA base units. */ readonly deposit: bigint, /** The creator's TSRA balance. */ readonly balance: bigint,
+    /** Account that would pay the deposit. */ readonly creator: Address, /** Token the registry pulls (`NodeRegistry.token()`). */ readonly token: Address) {
+    super(`This KeyRegistry charges a slot creation deposit of ${deposit} TSRA base units (credited to the slot on reveal); ${creator} holds ${balance}. Nothing was approved or committed.`)
+  }
+}
+
+/**
  * An existing beacon-epoch commitment (made by an older SDK) cannot be revealed yet. The check is made
  * once; the SDK never waits for the epoch. Resume the same creation once the beacon reaches `targetEpoch`.
  */

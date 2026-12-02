@@ -34,6 +34,7 @@ try {
 | `TasraHttpError` | `status`, `url`, `body` (200 chars), `retryAfterMs?` | 5xx / 429 / 425; 409/410/422 with `Retry-After` |
 | `AuthDeniedError` | as above; 401/403 | **never** |
 | `SlotBalanceError` | as above; 402, `code: 'slot-balance'`: the slot's balance does not cover its unsettled metered work. Nothing ran; the slot's owner funds the slot (`fundSlot`) | **never** |
+| `SlotCreationDepositError` (`/chain`) | `deposit`, `balance`, `creator`, `token`: the registry charges a slot creation deposit and the creator holds too little TSRA. Raised before anything is approved or committed; buy TSRA, then create again | **never** |
 | `NodeUnreachableError` | `url` — no HTTP answer at all | yes |
 | `ThresholdNotMetError` | `got`, `need`, `reasons[]` | yes, unless every node denied |
 | `SlotRotatedError` | `expected`, `actual` epoch | yes |
