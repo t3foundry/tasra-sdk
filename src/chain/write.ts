@@ -1,6 +1,6 @@
 import {requireRule, type RuleInput} from './ruleInput.js'
 import {networkNameForChain, resolveNetworkProfile, assertEurcFaucetAllowed} from './networks.js'
-import {SlotCommitmentExpiredError, SlotRevealNotYetError, SlotSeedUnavailableError} from './commitmentRecovery.js'
+import {SlotCommitmentExpiredError, SlotCreationDepositError, SlotRevealNotYetError, SlotSeedUnavailableError} from './commitmentRecovery.js'
 import {DEFAULT_SLOT_SEED_HEDGE_MS, DEFAULT_SLOT_SEED_RETRY_MS, requestSlotSeed, type SlotSeed, type SlotSeedFailure} from './slotSeed.js'
 import {resolveAccountantUrls} from './discovery.js'
 // Client-side ON-CHAIN WRITE path: the client is a sovereign actor with its own
@@ -44,6 +44,7 @@ export type {RelayReceipt} from './registeredRelay.js'
 import {canonicalize, isOid4vpRule} from '../auth/oid4vp.js'
 import {isOauthEnvelope, loadRego, type OauthPolicyInput} from '../auth/rego.js'
 import {TasraError} from '../errors.js'
+import {viemErrorChainHas} from '../internal/viemErrors.js'
 import {keyRegistryAbi} from './abis/keyRegistry.js'
 import {
   RuleAmendmentError,
@@ -63,7 +64,7 @@ import {
   type SlotHandoffStatus,
 } from './slotHandoff.js'
 import {nodeRegistryAbi} from './abis/nodeRegistry.js'
-import {RotationLockError, assertRotationAllowed, readRotationLockOnChain} from './rotationLock.js'
+import {RotationLockError, StaleEpochError, assertRotationAllowed, readRotationLockOnChain, staleEpochRevert} from './rotationLock.js'
 import {checkReshareOnChain} from './reshareRoster.js'
 
 /**
@@ -91,6 +92,7 @@ export function filteredDrawCannotSeat(candidates: bigint, n: number): boolean {
   return candidates < BigInt(n)
 }
 import {settlementAbi} from './abis/settlement.js'
+import {slotCommitsAbi, slotCommitsWithPathAbi} from './slotCommitsAbi.js'
 import {tasraTokenAbi} from './abis/tasraToken.js'
 import {thresholdRandomBeaconAbi} from './abis/thresholdRandomBeacon.js'
 import {bondingCurveAbi} from './abis/bondingCurve.js'
@@ -336,23 +338,6 @@ export interface RulePolicyArgs {
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address
 
-/**
- * `slotCommits` as a path-recording registry returns it: the four historical words plus
- * `frozenAt` and the reveal path. Kept beside the generated ABI rather than in it, because the
- * generated four-output form is what every other reader decodes - and decodes on BOTH registry
- * generations - while this six-output form fails to decode on an older one, which is exactly the
- * signal [`readCommitPath`] needs.
- */
-const slotCommitsWithPathAbi = [{
-  type: 'function', name: 'slotCommits', stateMutability: 'view',
-  inputs: [{name: 'commitment', type: 'bytes32'}],
-  outputs: [
-    {name: 'targetEpoch', type: 'uint64'}, {name: 'expiryEpoch', type: 'uint64'},
-    {name: 'creator', type: 'address'}, {name: 'used', type: 'bool'},
-    {name: 'frozenAt', type: 'uint48'}, {name: 'path', type: 'uint8'},
-  ],
-}] as const
-
 /** Which reveal a commitment admits: `legacy` = a registry from before reveal paths (both). */
 type CommitPath = 'legacy' | 'unbound' | 'epoch' | 'seeded'
 
@@ -376,6 +361,21 @@ async function readCommitPath(pub: PublicClient, keyRegistry: Address, commitmen
   if (!Array.isArray(r) || r.length < 6) return 'legacy'
   const path = Number(r[5])
   return path === 1 ? 'epoch' : path === 2 ? 'seeded' : 'unbound'
+}
+
+/**
+ * AR-15: the deposit a slot commit pulls from its creator, in TSRA base units. 0 when the registry
+ * charges none, including a registry from before deposits, whose missing selector reverts with no
+ * data. Any other failure is thrown: an unknown deposit must not be read as none.
+ */
+async function readSlotCreationDeposit(pub: PublicClient, keyRegistry: Address): Promise<bigint> {
+  try {
+    return await pub.readContract({address: keyRegistry, abi: keyRegistryAbi, functionName: 'slotCreationDeposit'})
+  } catch (e) {
+    // By name: the read comes through the caller's client, whose viem copy may not be this package's.
+    if (viemErrorChainHas(e, ['ContractFunctionRevertedError', 'ContractFunctionZeroDataError'])) return 0n
+    throw e
+  }
 }
 
 /** A return too short for the six-word ABI: what a pre-reveal-path registry's four words decode as. */
@@ -471,6 +471,25 @@ function requireBytes32(value: unknown, field: string, what: string): void {
   if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
     throw new TasraError(`${what}: ${field} must be 0x-prefixed 32-byte hex`)
   }
+}
+
+/** A `uint64` as a bigint, from a bigint or a non-negative safe integer; refused before any chain call. */
+function requireUint64(value: unknown, field: string, what: string): bigint {
+  const n = typeof value === 'number' && Number.isSafeInteger(value) ? BigInt(value) : value
+  if (typeof n !== 'bigint' || n < 0n || n >= 1n << 64n) {
+    throw new TasraError(`${what}: ${field} must be a uint64 (a bigint or a non-negative safe integer)`)
+  }
+  return n
+}
+
+/** Options of {@link TasraWriteClient.rotateKey}. */
+export interface RotateKeyOptions {
+  /**
+   * Epoch the caller decided to rotate, as read from `getKeySlot(slotId).epoch`. When given, the
+   * call is `rotateKeyAtEpoch`: a retry after the rotation landed, or a rotation sent after someone
+   * else rotated the slot, is refused with a `StaleEpochError` instead of rotating the next epoch.
+   */
+  expectedEpoch?: bigint | number
 }
 
 /**
@@ -925,7 +944,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
    */
   async function createSlotCommitReveal(
     args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions,
-  ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean}> {
+  ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean; depositApproveTx?: Hex}> {
     args.signal?.throwIfAborted()
     // ⚠ The beacon-epoch path is gone. An untyped caller still passing `slotSeed: false` asked for
     //   the wait explicitly; refusing says so, where ignoring it would silently change the path.
@@ -963,7 +982,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       args: [slotId, ruleCommitmentHash, args.k, args.n, mode, s, tags, account.address],
     })
     const commitment = await commitmentFor(salt)
-    const readCommit = async (c: Hex) => (await pub.readContract({address: keyReg, abi: keyRegistryAbi, functionName: 'slotCommits', args: [c]})) as readonly [bigint, bigint, string, boolean]
+    // Four words: `slotCommitsAbi` decodes both registry generations (see slotCommitsAbi.ts).
+    const readCommit = async (c: Hex): Promise<readonly [bigint, bigint, string, boolean]> => await pub.readContract({address: keyReg, abi: slotCommitsAbi, functionName: 'slotCommits', args: [c]})
     const seedChain = () => createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id})
 
     const transact = async (step: 'commit' | 'reveal', name: string, values: readonly unknown[], seeded?: boolean): Promise<Hex> => {
@@ -1010,8 +1030,35 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     }
     const seededCommit = commitPath === 'seeded'
     const commitName = seededCommit ? 'commitKeySlotSeeded' : 'commitKeySlot'
-    const commitTx = args.recovery?.commitTx ?? await transact('commit', commitName, [commitment], seededCommit)
-    await confirmed(pub, commitTx, commitName)
+    const sendCommit = async (): Promise<Hex> => {
+      const tx = await transact('commit', commitName, [commitment], seededCommit)
+      await confirmed(pub, tx, commitName)
+      return tx
+    }
+    let commitTx: Hex
+    let depositApproveTx: Hex | undefined
+    if (args.recovery?.commitTx) {
+      // A saved commit already paid whatever deposit it owed: nothing is read or approved again.
+      commitTx = args.recovery.commitTx
+      await confirmed(pub, commitTx, commitName)
+    } else {
+      // AR-15: the commit pulls the deposit from the creator (`transferFrom(_msgSender(), ...)`), so
+      // the creator's allowance to KeyRegistry must cover it first. The approve and the commit that
+      // consumes it share one lock per (chain, token, owner, registry): `approve` SETS the allowance,
+      // so two creations racing would otherwise both approve and the second commit would revert.
+      const deposit = await readSlotCreationDeposit(pub, keyReg)
+      if (deposit === 0n) {
+        commitTx = await sendCommit()
+      } else {
+        // The token the registry pulls, not the address book's: a stale book must not approve the wrong token.
+        const nodes = await pub.readContract({address: keyReg, abi: keyRegistryAbi, functionName: 'nodeRegistry'})
+        const token = await pub.readContract({address: nodes, abi: nodeRegistryAbi, functionName: 'token'})
+        ;({commitTx, depositApproveTx} = await oneFundingAtATime(`${chain.id}|${token}|${account.address}|${keyReg}`.toLowerCase(), async () => {
+          const approveTx = await ensureCommitDeposit(token, keyReg, deposit, args.signal)
+          return {commitTx: await sendCommit(), depositApproveTx: approveTx}
+        }))
+      }
+    }
     await args.recovery?.onTransaction({step: 'commit', phase: 'confirmed', hash: commitTx, seeded: seededCommit})
 
     // slotCommits -> (targetEpoch, expiryEpoch, creator, used).
@@ -1059,7 +1106,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
         : await transact('reveal', 'revealKeySlot', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, epochCommit.salt, tags], false)
       await confirmed(pub, revealTx, 'revealKeySlot')
       await args.recovery?.onTransaction({step: 'reveal', phase: 'confirmed', hash: revealTx, seeded: false})
-      return {slotId, commitTx, revealTx, targetEpoch: target, ruleSalt, rule, seeded: false}
+      return {slotId, commitTx, revealTx, targetEpoch: target, ruleSalt, rule, seeded: false, ...(depositApproveTx ? {depositApproveTx} : {})}
     }
 
     // A RESUMED commitment may have outlived its reveal window (a fresh one was committed a moment
@@ -1104,7 +1151,25 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       : await transact('reveal', 'revealKeySlotWithSeed', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, seed.signature], true)
     await confirmed(pub, seededTx, 'revealKeySlotWithSeed')
     await args.recovery?.onTransaction({step: 'reveal', phase: 'confirmed', hash: seededTx, seeded: true})
-    return {slotId, commitTx, revealTx: seededTx, targetEpoch, ruleSalt, rule, seeded: true}
+    return {slotId, commitTx, revealTx: seededTx, targetEpoch, ruleSalt, rule, seeded: true, ...(depositApproveTx ? {depositApproveTx} : {})}
+  }
+
+  /**
+   * AR-15: make the creator's allowance to KeyRegistry cover the commit deposit. Refuses, before
+   * sending anything, when the balance cannot pay it. The approve goes out under the creator's own
+   * key: TasraToken is not ERC-2771-aware, so a relayed approve would set the FORWARDER's allowance.
+   */
+  async function ensureCommitDeposit(token: Address, keyReg: Address, deposit: bigint, signal?: AbortSignal): Promise<Hex | undefined> {
+    const [balance, allowance] = await Promise.all([
+      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'balanceOf', args: [account.address]}),
+      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'allowance', args: [account.address, keyReg]}),
+    ])
+    if (balance < deposit) throw new SlotCreationDepositError(deposit, balance, account.address, token)
+    if (allowance >= deposit) return undefined
+    signal?.throwIfAborted()
+    const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [keyReg, deposit]})
+    await confirmed(pub, approveTx, 'approve')
+    return approveTx
   }
 
   /** Prepay a slot's metered usage: approve TSRA then Settlement.fund(slot, amount). */
@@ -1156,11 +1221,45 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   }
   //  slot lifecycle (KeyRegistry; gated to the slot's creator/owner)
   /** Rotate a slot's key - re-DKG under a new epoch. A locked slot is refused before signing. */
-  async function rotateKey(slotId: Hex, reason = ''): Promise<Hex> {
+  async function rotateKey(slotId: Hex, reason = '', opts: RotateKeyOptions = {}): Promise<Hex> {
+    if (opts.expectedEpoch !== undefined) return rotateKeyAtEpoch(slotId, reason, opts.expectedEpoch)
     requireBytes32(slotId, 'slotId', 'rotateKey')
     await assertRotationAllowed(pub.readContract, requireAddress(addr, 'KeyRegistry'), slotId, 'rotateKey')
     const h = await wallet.writeContract({address: requireAddress(addr, 'KeyRegistry'), abi: keyRegistryAbi, functionName: 'rotateKey', args: [slotId, reason]})
     await confirmed(pub, h, 'rotateKey')
+    return h
+  }
+  /**
+   * `rotateKeyAtEpoch`: the rotation counts only while the slot is still at `expectedEpoch`. A
+   * stale epoch is refused before signing when the read already shows it, and decoded from the
+   * revert (estimation or receipt) when another rotation lands in between.
+   */
+  async function rotateKeyAtEpoch(slotId: Hex, reason: string, expectedEpoch: unknown): Promise<Hex> {
+    const what = 'rotateKeyAtEpoch'
+    requireBytes32(slotId, 'slotId', what)
+    const expected = requireUint64(expectedEpoch, 'expectedEpoch', what)
+    const keyRegistry = requireAddress(addr, 'KeyRegistry')
+    await assertRotationAllowed(pub.readContract, keyRegistry, slotId, what)
+    const slotEpoch = async () => (await pub.readContract({address: keyRegistry, abi: keyRegistryAbi, functionName: 'getKeySlot', args: [slotId]})).epoch
+    const before = await slotEpoch()
+    if (before !== expected) throw new StaleEpochError(slotId, expected, before)
+    let h: Hex
+    try {
+      h = await wallet.writeContract({address: keyRegistry, abi: keyRegistryAbi, functionName: what, args: [slotId, expected, reason]})
+    } catch (e) {
+      const stale = staleEpochRevert(e)
+      if (stale) throw new StaleEpochError(slotId, stale.submitted, stale.current, {cause: e})
+      throw e
+    }
+    // Only a mined REVERT is classified by re-reading: on a receipt timeout the outcome is unknown,
+    // and an epoch past `expected` could be this very rotation. Retry with the same expectedEpoch.
+    const receipt = await pollTransactionReceipt(pub, h, {confirmations: 1, timeoutMs: WRITE_RECEIPT_TIMEOUT_MS})
+    if (receipt.status !== 'success') {
+      const reverted = new Error(`${what} REVERTED on chain (tx ${h}) — the call did not take effect`)
+      const now = await slotEpoch()
+      if (now !== expected) throw new StaleEpochError(slotId, expected, now, {txHash: h, cause: reverted})
+      throw reverted
+    }
     return h
   }
   /** Reshare a slot to a new operator set / threshold; a tECDSA roster is checked before signing. */
@@ -1516,6 +1615,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     address: account.address,
     createSlot,
     createSlotCommitReveal,
+    slotCreationDeposit: () => readSlotCreationDeposit(pub, requireAddress(addr, 'KeyRegistry')),
     fundSlot,
     sendEth,
     transferTsra,
@@ -1593,10 +1693,19 @@ export interface TasraWriteClient {
   /**
    * Create a slot using commit-reveal with an accountant seed; never waits for a beacon epoch (throws `SlotSeedUnavailableError` without a seed). Persist the slot ID and rule salt; prepared creation preserves them before submission.
    * Policy envelopes are checked as for `createSlot`; `rule` in the result is the exact string committed.
+   * When the registry charges a slot creation deposit, the creator's TSRA allowance to KeyRegistry is raised to cover it
+   * before the commit, under the creator's own key (never relayed); `depositApproveTx` is that approval when one was sent.
+   * The deposit is credited to the slot's Settlement balance on reveal and forfeited if the commitment expires.
+   * Throws `SlotCreationDepositError`, before anything is sent, when the creator holds too little TSRA.
    */
   createSlotCommitReveal(
     args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions,
-  ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean}>
+  ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean; depositApproveTx?: Hex}>
+  /**
+   * The slot creation deposit a commit-reveal creation pays now, in TSRA base units: 0 when the registry charges none,
+   * including a registry from before deposits. It is credited to the new slot's Settlement balance on reveal.
+   */
+  slotCreationDeposit(): Promise<bigint>
   /**
    * Approve TSRA and fund the slot settlement balance in token base units.
    */
@@ -1612,8 +1721,10 @@ export interface TasraWriteClient {
   /**
    * Request a new distributed key generation epoch for the slot.
    * A slot whose rotation is locked (by its creator, or a threshold-ECDSA slot by its mode) is refused before signing as a `RotationLockError` with code `locked`; the chain would revert `RotationLocked()`, which is final.
+   * Without `expectedEpoch` the call is not idempotent: a retry after it landed rotates the next epoch too.
+   * With `options.expectedEpoch` it sends `rotateKeyAtEpoch`, so retrying is safe: once the slot has left that epoch the call is refused as a `StaleEpochError` (never retryable) naming the expected and current epoch, before signing when the read shows it.
    */
-  rotateKey(slotId: Hex, reason?: string): Promise<Hex>
+  rotateKey(slotId: Hex, reason?: string, options?: RotateKeyOptions): Promise<Hex>
   /**
    * Redistribute the slot key among the supplied operators using the new threshold.
    * On a threshold-ECDSA slot the roster must keep at least the current `k` members (only staying members re-deal the key) and `k` must be at least 2; otherwise it is refused before signing as a `ReshareRosterError`.
