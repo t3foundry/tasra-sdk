@@ -1,4 +1,4 @@
-# tasra-sdk/chain
+# @t3foundry/tasra-sdk/chain
 
 Generated from public TypeScript exports.
 
@@ -32,7 +32,7 @@ Session creation may have reached the provider, so automatic retry is unsafe.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L105)
 
-Import: `import {AgentSessionCreationUnknownError} from 'tasra-sdk/chain'`
+Import: `import {AgentSessionCreationUnknownError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class AgentSessionCreationUnknownError {
@@ -56,7 +56,7 @@ A custody-health reply that was not counted, or a slot that could not be read.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L98)
 
-Import: `import {CustodyHealthError} from 'tasra-sdk/chain'`
+Import: `import {CustodyHealthError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class CustodyHealthError {
@@ -87,7 +87,7 @@ A relay request has no verified terminal result and must be reconciled before re
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L168)
 
-Import: `import {RelayOutcomeUnknownError} from 'tasra-sdk/chain'`
+Import: `import {RelayOutcomeUnknownError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class RelayOutcomeUnknownError {
@@ -111,7 +111,7 @@ A reshare roster refused before any vote was signed.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/reshareRoster.ts#L25)
 
-Import: `import {ReshareRosterError} from 'tasra-sdk/chain'`
+Import: `import {ReshareRosterError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class ReshareRosterError {
@@ -144,7 +144,7 @@ A lock or rotation refused before signing, or a lock the chain did not show afte
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L52)
 
-Import: `import {RotationLockError} from 'tasra-sdk/chain'`
+Import: `import {RotationLockError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class RotationLockError {
@@ -175,7 +175,7 @@ caller asked for. Retryable only for `timelock`, `below-threshold` and `timeout`
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/ruleAmendmentCore.ts#L70)
 
-Import: `import {RuleAmendmentError} from 'tasra-sdk/chain'`
+Import: `import {RuleAmendmentError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class RuleAmendmentError {
@@ -221,7 +221,7 @@ A creation may keep its slot/rule inputs, but needs a durably saved new commit s
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L10)
 
-Import: `import {SlotCommitmentExpiredError} from 'tasra-sdk/chain'`
+Import: `import {SlotCommitmentExpiredError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class SlotCommitmentExpiredError {
@@ -258,7 +258,7 @@ expire forfeits it.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L54)
 
-Import: `import {SlotCreationDepositError} from 'tasra-sdk/chain'`
+Import: `import {SlotCreationDepositError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class SlotCreationDepositError {
@@ -290,7 +290,7 @@ A hand-off refused before signing, or one that did not reach the state the calle
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotHandoff.ts#L40)
 
-Import: `import {SlotHandoffError} from 'tasra-sdk/chain'`
+Import: `import {SlotHandoffError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class SlotHandoffError {
@@ -321,7 +321,7 @@ once; the SDK never waits for the epoch. Resume the same creation once the beaco
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L65)
 
-Import: `import {SlotRevealNotYetError} from 'tasra-sdk/chain'`
+Import: `import {SlotRevealNotYetError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class SlotRevealNotYetError {
@@ -357,7 +357,7 @@ only up to two hours. `committed` says whether a commitment is already on chain.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L24)
 
-Import: `import {SlotSeedUnavailableError} from 'tasra-sdk/chain'`
+Import: `import {SlotSeedUnavailableError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class SlotSeedUnavailableError {
@@ -405,7 +405,7 @@ of your own rotation, `currentEpoch` above `expectedEpoch` usually means the fir
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L238)
 
-Import: `import {StaleEpochError} from 'tasra-sdk/chain'`
+Import: `import {StaleEpochError} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare class StaleEpochError {
@@ -544,7 +544,7 @@ callers must actually talk to.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L160)
 
-Import: `import {addressBookFromBroadcast} from 'tasra-sdk/chain'`
+Import: `import {addressBookFromBroadcast} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function addressBookFromBroadcast(json: unknown): AddressBook;
@@ -562,7 +562,7 @@ Parse supported deployment environment keys or a KEY=VALUE text blob into contra
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L264)
 
-Import: `import {addressBookFromEnv} from 'tasra-sdk/chain'`
+Import: `import {addressBookFromEnv} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function addressBookFromEnv(src: string | Record<string, string | undefined>): AddressBook;
@@ -582,7 +582,7 @@ Planned and retired records can be displayed, but cannot configure a live client
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/manifest.ts#L159)
 
-Import: `import {addressBookFromManifest} from 'tasra-sdk/chain'`
+Import: `import {addressBookFromManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function addressBookFromManifest(manifest: NetworkManifest): AddressBook;
@@ -600,7 +600,7 @@ Normalise an explicit object into an AddressBook (validates addresses).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L288)
 
-Import: `import {addressBookFromObject} from 'tasra-sdk/chain'`
+Import: `import {addressBookFromObject} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function addressBookFromObject(obj: Record<string, string>): AddressBook;
@@ -629,7 +629,7 @@ become amendable.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/ruleAmendment.ts#L131)
 
-Import: `import {amendSlotRule} from 'tasra-sdk/chain'`
+Import: `import {amendSlotRule} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function amendSlotRule(writer: TasraWriteClient, chain: TasraChainClient, a: AmendSlotRuleArgs): Promise<AmendSlotRuleResult>;
@@ -649,7 +649,7 @@ Publish only public approvals, with no runtime transport or private key material
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceProfiles.ts#L86)
 
-Import: `import {applicationServiceProfilesDocument} from 'tasra-sdk/chain'`
+Import: `import {applicationServiceProfilesDocument} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function applicationServiceProfilesDocument(profiles: ApplicationServiceProfiles): Record<string, unknown>;
@@ -677,7 +677,7 @@ Returns the verified nonce.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L293)
 
-Import: `import {assertAnchoredOauthSession} from 'tasra-sdk/chain'`
+Import: `import {assertAnchoredOauthSession} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertAnchoredOauthSession(session: RegisteredVerifierAgentOauthSession, status: SessionStatusResult, trust: SlotDrawTrust): string;
@@ -709,7 +709,7 @@ about its draw is taken on trust:
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L212)
 
-Import: `import {assertAnchoredWalletRequest} from 'tasra-sdk/chain'`
+Import: `import {assertAnchoredWalletRequest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertAnchoredWalletRequest(session: RegisteredVerifierAgentSession, ro: VerifiedRequestObject, status: SessionStatusResult, trust: SlotDrawTrust): void;
@@ -730,7 +730,7 @@ Recheck the actual RPC chain immediately before any faucet transaction.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L89)
 
-Import: `import {assertEurcFaucetAllowed} from 'tasra-sdk/chain'`
+Import: `import {assertEurcFaucetAllowed} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertEurcFaucetAllowed(profile: ResolvedNetworkProfile, actualChainId: number, actualEurcAddress: string): void;
@@ -750,7 +750,7 @@ Read-only recovery gate. The caller must also reconcile every outstanding signed
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/commitmentRecovery.ts#L78)
 
-Import: `import {assertExpiredSlotCommitment} from 'tasra-sdk/chain'`
+Import: `import {assertExpiredSlotCommitment} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertExpiredSlotCommitment(chain: TasraChainClient, error: SlotCommitmentExpiredError): Promise<void>;
@@ -769,7 +769,7 @@ Bind the wallet's signed request to the operation and authenticated session befo
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L157)
 
-Import: `import {assertRegisteredWalletRequest} from 'tasra-sdk/chain'`
+Import: `import {assertRegisteredWalletRequest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertRegisteredWalletRequest(session: RegisteredVerifierAgentSession, ro: VerifiedRequestObject, status: SessionStatusResult): void;
@@ -789,7 +789,7 @@ Validate voucher shape/binding before submission; signature, standing and status
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayVoucher.ts#L81)
 
-Import: `import {assertRelayVoucher} from 'tasra-sdk/chain'`
+Import: `import {assertRelayVoucher} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertRelayVoucher(raw: unknown, attempt: RelayAttempt, slotId: Hex): asserts raw is RelayVoucher;
@@ -809,7 +809,7 @@ Validate intent shape and exact request/chain/slot binding; creator authority is
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayVoucher.ts#L60)
 
-Import: `import {assertRelayVoucherIntent} from 'tasra-sdk/chain'`
+Import: `import {assertRelayVoucherIntent} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assertRelayVoucherIntent(raw: unknown, attempt: RelayAttempt, slotId: Hex): asserts raw is RelayVoucherIntent;
@@ -830,7 +830,7 @@ than one above `k`, `at_risk` otherwise. The keepers' reshare monitor rule with 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L329)
 
-Import: `import {assessCustodyHealth} from 'tasra-sdk/chain'`
+Import: `import {assessCustodyHealth} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function assessCustodyHealth(live: number, k: number, n: number): CustodyHealthLevel;
@@ -850,7 +850,7 @@ Uncached, bounded discovery only. A result is a short-lived observation, not ver
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L260)
 
-Import: `import {authenticateApprovedService} from 'tasra-sdk/chain'`
+Import: `import {authenticateApprovedService} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function authenticateApprovedService(chain: TasraChainClient, approved: ServiceApproval, transport: ServiceDiscoveryTransport): Promise<AuthenticatedService>;
@@ -870,7 +870,7 @@ Poll the original authenticated session only; no URL reconstruction or provider 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L71)
 
-Import: `import {awaitRegisteredVerifierAgentResult} from 'tasra-sdk/chain'`
+Import: `import {awaitRegisteredVerifierAgentResult} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function awaitRegisteredVerifierAgentResult(session: Pick<RegisteredVerifierAgentSession, 'sessionId' | 'requestHash' | 'poll'>, opts?: {
@@ -892,7 +892,7 @@ Choose the event category, including event-specific overrides for a contract.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/events.ts#L69)
 
-Import: `import {categoryFor} from 'tasra-sdk/chain'`
+Import: `import {categoryFor} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function categoryFor(contract: ContractName, eventName: string): EventCategory;
@@ -914,7 +914,7 @@ least two signers) that keeps at least the current `k` members. Refuses `invalid
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/reshareRoster.ts#L79)
 
-Import: `import {checkTecdsaReshareRoster} from 'tasra-sdk/chain'`
+Import: `import {checkTecdsaReshareRoster} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function checkTecdsaReshareRoster(input: TecdsaReshareRosterInput): TecdsaReshareRosterPlan;
@@ -932,7 +932,7 @@ Create registry-discovered threshold signing, encryption and decryption operatio
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/committeeClient.ts#L146)
 
-Import: `import {createCommitteeSlotClient} from 'tasra-sdk/chain'`
+Import: `import {createCommitteeSlotClient} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createCommitteeSlotClient(cfg: CommitteeSlotClientConfig): CommitteeSlotClient;
@@ -952,7 +952,7 @@ Create a head follower for `client`. It does nothing until started or fed.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/headFollower.ts#L95)
 
-Import: `import {createHeadFollower} from 'tasra-sdk/chain'`
+Import: `import {createHeadFollower} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createHeadFollower(client: PublicClient, options?: HeadFollowerOptions): HeadFollower;
@@ -971,7 +971,7 @@ Selection authenticates public metadata first. Once POSTed, never silently switc
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredAgent.ts#L218)
 
-Import: `import {createRegisteredAgentClient} from 'tasra-sdk/chain'`
+Import: `import {createRegisteredAgentClient} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createRegisteredAgentClient(chain: TasraChainClient, config: {
@@ -1021,7 +1021,7 @@ One signer per instance. Serializes nonces and blocks new signatures after an un
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L312)
 
-Import: `import {createRegisteredRelaySubmitter} from 'tasra-sdk/chain'`
+Import: `import {createRegisteredRelaySubmitter} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createRegisteredRelaySubmitter(chain: TasraChainClient, config: RegisteredRelayConfig, wallet: WalletClient<Transport, Chain, Account>, options?: {
@@ -1060,7 +1060,7 @@ never kept.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/sessionDraw.ts#L240)
 
-Import: `import {createSlotDrawReader} from 'tasra-sdk/chain'`
+Import: `import {createSlotDrawReader} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createSlotDrawReader(config: SlotDrawReaderConfig): (slot: Hex, epoch: bigint, signal?: AbortSignal) => Promise<SlotDrawTrust>;
@@ -1078,7 +1078,7 @@ Create a read-only chain client with typed contract readers and windowed event q
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/client.ts#L350)
 
-Import: `import {createTasraChainClient} from 'tasra-sdk/chain'`
+Import: `import {createTasraChainClient} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createTasraChainClient(cfg: ChainClientConfig): TasraChainClient;
@@ -1098,7 +1098,7 @@ Create an account-bound client for slot lifecycle, settlement and token transact
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L666)
 
-Import: `import {createTasraWriteClient} from 'tasra-sdk/chain'`
+Import: `import {createTasraWriteClient} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient;
@@ -1117,7 +1117,7 @@ field tagged: the 32 bytes a keeper signs. Identical to the network's `custody_s
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L128)
 
-Import: `import {custodyStatementHash} from 'tasra-sdk/chain'`
+Import: `import {custodyStatementHash} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function custodyStatementHash(s: CustodyStatement): Uint8Array;
@@ -1137,7 +1137,7 @@ apply before retiring old shares.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L314)
 
-Import: `import {custodyStatementIsCurrent} from 'tasra-sdk/chain'`
+Import: `import {custodyStatementIsCurrent} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function custodyStatementIsCurrent(s: CustodyStatement, chain: {
@@ -1161,7 +1161,7 @@ whose indexed topics can't be fully decoded.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/events.ts#L131)
 
-Import: `import {decodeContractLogs} from 'tasra-sdk/chain'`
+Import: `import {decodeContractLogs} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function decodeContractLogs(contract: ContractName, address: Address, logs: Log[]): DecodedEvent[];
@@ -1182,7 +1182,7 @@ A tECDSA slot is locked by its mode and may never emit one; use `isRotationLocke
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L225)
 
-Import: `import {decodeKeyRotationLockedLogs} from 'tasra-sdk/chain'`
+Import: `import {decodeKeyRotationLockedLogs} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function decodeKeyRotationLockedLogs(logs: readonly Log[], keyRegistry?: Address): KeyRotationLockedEvent[];
@@ -1202,7 +1202,7 @@ data; `undefined` for anything else. Both are final: the identical call reverts 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L194)
 
-Import: `import {decodeRotationLockRevert} from 'tasra-sdk/chain'`
+Import: `import {decodeRotationLockRevert} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function decodeRotationLockRevert(error: unknown): RotationLockRevert | undefined;
@@ -1220,7 +1220,7 @@ Matches serviceIdFor on the proxy. Provider transfer does not change this ID.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/services.ts#L120)
 
-Import: `import {deriveServiceId} from 'tasra-sdk/chain'`
+Import: `import {deriveServiceId} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function deriveServiceId(chainId: bigint, registry: Address, creator: Address, salt: Hex): Hex;
@@ -1243,7 +1243,7 @@ ordered and keys distinct; the draw is recomputed locally from the anchored seed
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/verifierSnapshot.ts#L84)
 
-Import: `import {drawnVerifierWitnesses} from 'tasra-sdk/chain'`
+Import: `import {drawnVerifierWitnesses} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function drawnVerifierWitnesses(value: unknown, original: AnchoredVerifierDraw, registry: Address): VerifierWitness[];
@@ -1263,7 +1263,7 @@ Canonical wire encoding accepted by both responder implementations.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L175)
 
-Import: `import {encodeServiceChallenge} from 'tasra-sdk/chain'`
+Import: `import {encodeServiceChallenge} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function encodeServiceChallenge(challenge: ServiceChallenge): Uint8Array;
@@ -1281,7 +1281,7 @@ Canonical v1 bytes: fixed field order, compact ASCII JSON, one LF. No optional/u
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L106)
 
-Import: `import {encodeServiceManifest} from 'tasra-sdk/chain'`
+Import: `import {encodeServiceManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function encodeServiceManifest(manifest: ServiceManifest): Uint8Array;
@@ -1299,7 +1299,7 @@ The set of event names declared by a contract's ABI.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/events.ts#L83)
 
-Import: `import {eventNamesOf} from 'tasra-sdk/chain'`
+Import: `import {eventNamesOf} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function eventNamesOf(contract: ContractName): string[];
@@ -1322,7 +1322,7 @@ policy captured at entry. Invalid artifacts and other failures are not retried.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/verifierSnapshot.ts#L132)
 
-Import: `import {fetchDrawnVerifierWitnesses} from 'tasra-sdk/chain'`
+Import: `import {fetchDrawnVerifierWitnesses} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function fetchDrawnVerifierWitnesses(hosts: readonly string[], original: AnchoredVerifierDraw, registry: Address, options?: {
@@ -1362,7 +1362,7 @@ Replaces (and stops) a follower attached before. Returns the started follower.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/headFollower.ts#L240)
 
-Import: `import {followHeads} from 'tasra-sdk/chain'`
+Import: `import {followHeads} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function followHeads(client: PublicClient, options?: HeadFollowerOptions): HeadFollower;
@@ -1381,7 +1381,7 @@ Format a basis-points integer (e.g. 1000) as a percentage string ("10%").
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/format.ts#L45)
 
-Import: `import {formatBps} from 'tasra-sdk/chain'`
+Import: `import {formatBps} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function formatBps(bps: number | bigint): string;
@@ -1399,7 +1399,7 @@ Format a token amount with thousands separators and truncated fractional digits.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/format.ts#L22)
 
-Import: `import {formatUnits} from 'tasra-sdk/chain'`
+Import: `import {formatUnits} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function formatUnits(value: bigint, decimals?: number, maxFractionDigits?: number): string;
@@ -1419,7 +1419,7 @@ WAD (1e18 fixed-point) value to a decimal string, e.g. a price.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/format.ts#L55)
 
-Import: `import {formatWad} from 'tasra-sdk/chain'`
+Import: `import {formatWad} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function formatWad(wad: bigint, maxFractionDigits?: number): string;
@@ -1438,7 +1438,7 @@ Fresh 0x-prefixed 32-byte private key for a new sovereign client account.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L633)
 
-Import: `import {generateClientKey} from 'tasra-sdk/chain'`
+Import: `import {generateClientKey} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function generateClientKey(): Hex;
@@ -1452,7 +1452,7 @@ Hash the exact downloaded/published bytes; never parse and re-serialize before c
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/services.ts#L145)
 
-Import: `import {hashServiceManifest} from 'tasra-sdk/chain'`
+Import: `import {hashServiceManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function hashServiceManifest(bytes: Uint8Array): Hex;
@@ -1470,7 +1470,7 @@ The follower attached to `client`, if any.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/headFollower.ts#L229)
 
-Import: `import {headFollowerOf} from 'tasra-sdk/chain'`
+Import: `import {headFollowerOf} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function headFollowerOf(client: PublicClient): HeadFollower | undefined;
@@ -1491,7 +1491,7 @@ policy refusals are not busy.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L84)
 
-Import: `import {isRelayBusyReason} from 'tasra-sdk/chain'`
+Import: `import {isRelayBusyReason} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function isRelayBusyReason(reason: unknown): boolean;
@@ -1510,7 +1510,7 @@ ECDSA slot (locked by its mode). Refuses `no-slot` and `unsupported` as a `Rotat
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L134)
 
-Import: `import {isRotationLocked} from 'tasra-sdk/chain'`
+Import: `import {isRotationLocked} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function isRotationLocked(chain: TasraChainClient, slotId: Hex): Promise<boolean>;
@@ -1530,7 +1530,7 @@ serialized / stored. Leaves everything else intact.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/events.ts#L167)
 
-Import: `import {jsonSafe} from 'tasra-sdk/chain'`
+Import: `import {jsonSafe} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function jsonSafe<T>(value: T): unknown;
@@ -1548,7 +1548,7 @@ Map a supported EVM chain ID to its network profile; reject unknown chains.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L49)
 
-Import: `import {networkNameForChain} from 'tasra-sdk/chain'`
+Import: `import {networkNameForChain} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function networkNameForChain(chainId: number): NetworkName;
@@ -1566,7 +1566,7 @@ Observe a single finalized block. This verifies code identity, not business wiri
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/manifest.ts#L208)
 
-Import: `import {observeNetworkManifest} from 'tasra-sdk/chain'`
+Import: `import {observeNetworkManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function observeNetworkManifest(manifest: NetworkManifest, rpcUrl: string): Promise<{
@@ -1605,7 +1605,7 @@ Check the session with [assertAnchoredOauthSession](#assertanchoredoauthsession)
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L260)
 
-Import: `import {openRegisteredOauthSession} from 'tasra-sdk/chain'`
+Import: `import {openRegisteredOauthSession} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function openRegisteredOauthSession(client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createOauthSession'>, opts: Parameters<typeof openRegisteredVerifierAgentSession>[1]): Promise<RegisteredVerifierAgentOauthSession>;
@@ -1624,7 +1624,7 @@ Sign once, authenticate an explicitly approved provider, and retain its pinned p
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L37)
 
-Import: `import {openRegisteredVerifierAgentSession} from 'tasra-sdk/chain'`
+Import: `import {openRegisteredVerifierAgentSession} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function openRegisteredVerifierAgentSession(client: Pick<ReturnType<typeof createRegisteredAgentClient>, 'createSession'>, opts: OperationInput & {
@@ -1661,7 +1661,7 @@ Parse the public, JSON-safe deployment approval file. Decimal revisions preserve
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceProfiles.ts#L50)
 
-Import: `import {parseApplicationServiceProfiles} from 'tasra-sdk/chain'`
+Import: `import {parseApplicationServiceProfiles} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parseApplicationServiceProfiles(value: unknown): ApplicationServiceProfiles;
@@ -1680,7 +1680,7 @@ not be covered by the signature. Throws `CustodyHealthError` with code `malforme
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L192)
 
-Import: `import {parseCustodyStatement} from 'tasra-sdk/chain'`
+Import: `import {parseCustodyStatement} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parseCustodyStatement(raw: unknown): CustodyStatement;
@@ -1698,7 +1698,7 @@ Validate data only. Authenticity requires a trusted digest or signature separate
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/manifest.ts#L104)
 
-Import: `import {parseNetworkManifest} from 'tasra-sdk/chain'`
+Import: `import {parseNetworkManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parseNetworkManifest(value: unknown): NetworkManifest;
@@ -1716,7 +1716,7 @@ The digest must come from a verified release checksum file or application pin.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/manifest.ts#L148)
 
-Import: `import {parsePinnedNetworkManifest} from 'tasra-sdk/chain'`
+Import: `import {parsePinnedNetworkManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parsePinnedNetworkManifest(text: string, expectedSha256: string): NetworkManifest;
@@ -1735,7 +1735,7 @@ Parse finite numeric Prometheus samples into a map keyed by metric name and labe
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L209)
 
-Import: `import {parsePrometheus} from 'tasra-sdk/chain'`
+Import: `import {parsePrometheus} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parsePrometheus(text: string): Record<string, number>;
@@ -1753,7 +1753,7 @@ Call only after enforcing the same limit while receiving the HTTP body.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L190)
 
-Import: `import {parseServiceChallenge} from 'tasra-sdk/chain'`
+Import: `import {parseServiceChallenge} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function parseServiceChallenge(bytes: Uint8Array): ServiceChallenge;
@@ -1771,7 +1771,7 @@ Deliver the clear rule and its salt to every assigned keeper using creator autho
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/provisionRule.ts#L207)
 
-Import: `import {provisionRule} from 'tasra-sdk/chain'`
+Import: `import {provisionRule} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function provisionRule(chain: TasraChainClient, args: ProvisionRuleArgs): Promise<ProvisionRuleResult>;
@@ -1792,7 +1792,7 @@ Build the EIP-712 authorization a keeper verifies against the slot creator. The 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/provisionRule.ts#L144)
 
-Import: `import {provisionRuleTypedData} from 'tasra-sdk/chain'`
+Import: `import {provisionRuleTypedData} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function provisionRuleTypedData(input: {
@@ -1913,7 +1913,7 @@ origin. Those checks must precede sending any credentials, session secrets or tr
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/services.ts#L190)
 
-Import: `import {readApprovedServiceRecord} from 'tasra-sdk/chain'`
+Import: `import {readApprovedServiceRecord} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readApprovedServiceRecord(chain: ServiceRegistryChainReader, approval: ServiceApproval): Promise<{
@@ -1944,7 +1944,7 @@ snapshot is read only while the latest one is not anchored. Performs no transact
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/sessionDraw.ts#L117)
 
-Import: `import {readBeaconDrawState} from 'tasra-sdk/chain'`
+Import: `import {readBeaconDrawState} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readBeaconDrawState(client: PublicClient, deployment: BeaconDeployment): Promise<BeaconDrawState>;
@@ -1964,7 +1964,7 @@ through a block-pinned read. Performs no transaction.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/sessionDraw.ts#L89)
 
-Import: `import {readCurrentBeaconEpoch} from 'tasra-sdk/chain'`
+Import: `import {readCurrentBeaconEpoch} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readCurrentBeaconEpoch(client: PublicClient, deployment: BeaconDeployment, options?: {
@@ -1989,7 +1989,7 @@ A keeper whose reply is refused is listed in `refused` and never counted. Refuse
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L446)
 
-Import: `import {readCustodyHealth} from 'tasra-sdk/chain'`
+Import: `import {readCustodyHealth} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readCustodyHealth(chain: TasraChainClient, slotId: Hex, options?: ReadCustodyHealthOptions): Promise<CustodyHealthReport>;
@@ -2010,7 +2010,7 @@ effective lock. Refuses `no-slot` and `unsupported` as a `RotationLockError`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/rotationLock.ts#L124)
 
-Import: `import {readRotationLock} from 'tasra-sdk/chain'`
+Import: `import {readRotationLock} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readRotationLock(chain: TasraChainClient, slotId: Hex): Promise<RotationLockStatus>;
@@ -2030,7 +2030,7 @@ keeper adoption votes and the votes activation needs.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/ruleAmendment.ts#L61)
 
-Import: `import {readRuleAmendment} from 'tasra-sdk/chain'`
+Import: `import {readRuleAmendment} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readRuleAmendment(chain: TasraChainClient, slotId: Hex): Promise<RuleAmendmentStatus>;
@@ -2049,7 +2049,7 @@ Read a slot's creator, rule admin, guardian and any pending hand-off of either r
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotHandoff.ts#L129)
 
-Import: `import {readSlotHandoff} from 'tasra-sdk/chain'`
+Import: `import {readSlotHandoff} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readSlotHandoff(chain: TasraChainClient, slotId: Hex): Promise<SlotHandoffStatus>;
@@ -2071,7 +2071,7 @@ beside its authorization. Performs no transaction; fetches no secret.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotSharing.ts#L45)
 
-Import: `import {readSlotSharing} from 'tasra-sdk/chain'`
+Import: `import {readSlotSharing} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readSlotSharing(chain: TasraChainClient, slotId: Hex, options?: SlotSharingOptions): Promise<SlotSharing>;
@@ -2094,7 +2094,7 @@ snapshot anchored, and the registries must point at this beacon. Performs no tra
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/sessionDraw.ts#L152)
 
-Import: `import {readSlotVerifierDraw} from 'tasra-sdk/chain'`
+Import: `import {readSlotVerifierDraw} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function readSlotVerifierDraw(client: PublicClient, deployment: SessionDrawDeployment, slot: Hex, epoch: bigint, options?: SlotVerifierDrawOptions): Promise<AnchoredVerifierDraw>;
@@ -2116,7 +2116,7 @@ Recover from a lost HTTP response or process restart using the trusted RPC, with
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L299)
 
-Import: `import {reconcileRelayAttempt} from 'tasra-sdk/chain'`
+Import: `import {reconcileRelayAttempt} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function reconcileRelayAttempt(chain: TasraChainClient, attempt: RelayAttempt, timeoutMs?: number): Promise<RelayReconciliation>;
@@ -2136,7 +2136,7 @@ Request a committee draw seed and compare its digest with the registry. Checks s
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/slotSeed.ts#L226)
 
-Import: `import {requestSlotSeed} from 'tasra-sdk/chain'`
+Import: `import {requestSlotSeed} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function requestSlotSeed(chain: TasraChainClient, keyRegistry: `0x${string}`, commitment: Hex, opts?: SlotSeedOptions): Promise<SlotSeed | null>;
@@ -2159,7 +2159,7 @@ Resolve a contract address, throwing a clear error if missing.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L325)
 
-Import: `import {requireAddress} from 'tasra-sdk/chain'`
+Import: `import {requireAddress} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function requireAddress(book: AddressBook, name: ContractName): Address;
@@ -2178,7 +2178,7 @@ Resolve the named vesting allocation. The unqualified vault address is accepted 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L305)
 
-Import: `import {requireVaultAddress} from 'tasra-sdk/chain'`
+Import: `import {requireVaultAddress} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function requireVaultAddress(book: AddressBook, tranche: VaultTranche): Address;
@@ -2199,7 +2199,7 @@ Read active accountant HTTP endpoints through the registry role index, preservin
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/discovery.ts#L146)
 
-Import: `import {resolveAccountantUrls} from 'tasra-sdk/chain'`
+Import: `import {resolveAccountantUrls} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function resolveAccountantUrls(chain: TasraChainClient): Promise<string[]>;
@@ -2217,7 +2217,7 @@ Validate network overrides and resolve the required EURC token address.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L61)
 
-Import: `import {resolveNetworkProfile} from 'tasra-sdk/chain'`
+Import: `import {resolveNetworkProfile} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function resolveNetworkProfile(environment: NetworkName, options?: {
@@ -2242,7 +2242,7 @@ you hold the key).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/discovery.ts#L124)
 
-Import: `import {resolveSlotGroupKey} from 'tasra-sdk/chain'`
+Import: `import {resolveSlotGroupKey} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function resolveSlotGroupKey(chain: TasraChainClient, slotId: `0x${string}`): Promise<SlotGroupKey>;
@@ -2263,7 +2263,7 @@ follows `assignedNodes`; url-less operators are skipped.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/discovery.ts#L47)
 
-Import: `import {resolveSlotKeeperUrls} from 'tasra-sdk/chain'`
+Import: `import {resolveSlotKeeperUrls} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function resolveSlotKeeperUrls(chain: TasraChainClient, slotId: `0x${string}`): Promise<string[]>;
@@ -2282,7 +2282,7 @@ Read active verifier records in ascending operator-address order. Stable indices
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/discovery.ts#L68)
 
-Import: `import {resolveVerifierDirectory} from 'tasra-sdk/chain'`
+Import: `import {resolveVerifierDirectory} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function resolveVerifierDirectory(chain: TasraChainClient): Promise<CommitteeVerifier[]>;
@@ -2302,7 +2302,7 @@ Compute the salted rule commitment. OID4VP queries and `kk_oauth` policy envelop
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L607)
 
-Import: `import {ruleCommitment} from 'tasra-sdk/chain'`
+Import: `import {ruleCommitment} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function ruleCommitment(ruleSalt: Hex, rule: string): Hex;
@@ -2321,7 +2321,7 @@ Build validated EIP-712 data binding a challenge to the approved service revisio
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L149)
 
-Import: `import {serviceChallengeTypedData} from 'tasra-sdk/chain'`
+Import: `import {serviceChallengeTypedData} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function serviceChallengeTypedData(challenge: ServiceChallenge): {
@@ -2390,7 +2390,7 @@ The request is sent without following redirects or carrying ambient credentials.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredOperation.ts#L308)
 
-Import: `import {submitRegisteredOauthResponse} from 'tasra-sdk/chain'`
+Import: `import {submitRegisteredOauthResponse} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function submitRegisteredOauthResponse(session: RegisteredVerifierAgentOauthSession, args: {
@@ -2415,7 +2415,7 @@ Abbreviate an address or hash by retaining its leading and trailing digits.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/format.ts#L9)
 
-Import: `import {truncateHex} from 'tasra-sdk/chain'`
+Import: `import {truncateHex} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function truncateHex(hex: string, lead?: number, tail?: number): string;
@@ -2435,7 +2435,7 @@ Detach and stop the follower of `client`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/headFollower.ts#L252)
 
-Import: `import {unfollowHeads} from 'tasra-sdk/chain'`
+Import: `import {unfollowHeads} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function unfollowHeads(client: PublicClient): void;
@@ -2453,7 +2453,7 @@ Responder must validate against its own configured profile before asking its ded
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L206)
 
-Import: `import {validateServiceChallenge} from 'tasra-sdk/chain'`
+Import: `import {validateServiceChallenge} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function validateServiceChallenge(challenge: ServiceChallenge, approval: ServiceApproval, endpoint: string, now: number): void;
@@ -2474,7 +2474,7 @@ Reject aliases instead of signing a URL which another implementation normalizes 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L90)
 
-Import: `import {validateServiceEndpoint} from 'tasra-sdk/chain'`
+Import: `import {validateServiceEndpoint} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function validateServiceEndpoint(endpoint: string): URL;
@@ -2492,7 +2492,7 @@ Address-book key for one vesting tranche, e.g. TasraVestingVault_team.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/deployments.ts#L77)
 
-Import: `import {vaultKey} from 'tasra-sdk/chain'`
+Import: `import {vaultKey} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function vaultKey(tranche: VaultTranche): string;
@@ -2513,7 +2513,7 @@ signed statement), `bad-signature`, and `stale` (older or newer than the allowed
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L269)
 
-Import: `import {verifyCustodyHealthReply} from 'tasra-sdk/chain'`
+Import: `import {verifyCustodyHealthReply} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function verifyCustodyHealthReply(reply: unknown, expected: ExpectedCustodyReply): VerifiedCustodyReport;
@@ -2533,7 +2533,7 @@ from NodeRegistry for `statement.operator`, never from the reply.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/custodyHealth.ts#L149)
 
-Import: `import {verifyCustodyStatement} from 'tasra-sdk/chain'`
+Import: `import {verifyCustodyStatement} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function verifyCustodyStatement(statement: CustodyStatement, publicKey: Uint8Array, signature: Uint8Array): boolean;
@@ -2553,7 +2553,7 @@ Return whether the disclosed rule and salt reproduce the on-chain commitment. In
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L620)
 
-Import: `import {verifyRuleCommitment} from 'tasra-sdk/chain'`
+Import: `import {verifyRuleCommitment} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function verifyRuleCommitment(rule: string, ruleSalt: Hex, onChainRuleCommitment: Hex): boolean;
@@ -2573,7 +2573,7 @@ Verify the challenge response against the registry authentication key and expect
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L221)
 
-Import: `import {verifyServiceIdentity} from 'tasra-sdk/chain'`
+Import: `import {verifyServiceIdentity} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function verifyServiceIdentity(challenge: ServiceChallenge, signature: Hex, authKey: Address, now: number): Promise<void>;
@@ -2594,7 +2594,7 @@ Verify exact manifest bytes against the approved hash, canonical encoding and re
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/serviceIdentity.ts#L131)
 
-Import: `import {verifyServiceManifest} from 'tasra-sdk/chain'`
+Import: `import {verifyServiceManifest} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
 declare function verifyServiceManifest(bytes: Uint8Array, approval: ServiceApproval, record: ServiceRecord): ServiceManifest;

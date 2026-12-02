@@ -19,18 +19,27 @@ agent-session reconciliation. Branch on exported types and fields, not `message`
 importable from `@t3foundry/tasra-sdk`.
 
 ```ts
-import {isAuthDenied, isRetryable, ThresholdNotMetError, TasraError} from '@t3foundry/tasra-sdk'
+import {isAuthDenied, isRetryable, ThresholdNotMetError} from '@t3foundry/tasra-sdk'
 
-try {
-  return await readStatus() // An application read with no write effects.
-} catch (e) {
-  if (isAuthDenied(e)) return reclaimCredential() // 401/403: retrying is futile
-  if (e instanceof ThresholdNotMetError) {
-    log(`${e.got}/${e.need}`, e.reasons) // one reason per node
-    if (!e.retryable) throw e // the thrower knows this cannot clear on its own
+// Application callbacks: a read with no write effects, and its recovery paths.
+interface ReadRecovery<T> {
+  readStatus(): Promise<T>
+  reclaimCredential(): Promise<T>
+  scheduleBoundedReadRetry(): Promise<T>
+}
+
+async function readStatusOrRecover<T>(app: ReadRecovery<T>): Promise<T> {
+  try {
+    return await app.readStatus()
+  } catch (e) {
+    if (isAuthDenied(e)) return app.reclaimCredential() // 401/403: retrying is futile
+    if (e instanceof ThresholdNotMetError) {
+      console.warn(`${e.got}/${e.need}`, e.reasons) // one reason per node
+      if (!e.retryable) throw e // the thrower knows this cannot clear on its own
+    }
+    if (isRetryable(e)) return app.scheduleBoundedReadRetry()
+    throw e // programming error or non-retryable
   }
-  if (isRetryable(e)) return scheduleBoundedReadRetry()
-  throw e // programming error or non-retryable
 }
 ```
 
@@ -38,6 +47,8 @@ For reads known to be safe to repeat, cap the attempts and the delay, jitter the
 re-claims separately, and rethrow the original error rather than a wrapper.
 
 ```ts
+import {isAuthDenied, isRetryable, ThresholdNotMetError} from '@t3foundry/tasra-sdk'
+
 async function withReadRetry<T>(op: () => Promise<T>, reclaim: () => Promise<boolean>): Promise<T> {
   let reclaims = 0
   for (let attempt = 1; ; attempt++) {
@@ -83,6 +94,15 @@ rotated slot answers HTTP 410, which arrives as a non-retryable `TasraHttpError`
 ## Constructing errors (tests, simulations)
 
 ```ts
+import {
+  TasraHttpError, AuthDeniedError, NodeUnreachableError, ThresholdNotMetError,
+  VerifierAgentSessionError, CommitteeAuthorizeError, DcqlMalformedError,
+} from '@t3foundry/tasra-sdk'
+
+const url = 'https://keeper.example/v1/decrypt', body = 'simulated reply'
+const cause = new Error('connect ECONNREFUSED'), reasons = ['keeper 2: HTTP 401', 'keeper 3: HTTP 401']
+const sessionId = 'session-123', httpStatus = 504
+
 new TasraHttpError({status: 503, url, body}) // 5xx/429 → retryable
 new AuthDeniedError({status: 403, url, body}) // never retryable
 new NodeUnreachableError({url, cause})

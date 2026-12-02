@@ -14,16 +14,24 @@ import {
   isAuthDenied, isRetryable, ThresholdNotMetError,
 } from '@t3foundry/tasra-sdk'
 
-try {
-  await readStatus() // An application read with no write effects.
-} catch (e) {
-  if (isAuthDenied(e)) return reclaimCredential() // 401/403 — retrying is futile
-  if (e instanceof ThresholdNotMetError) {
-    // One reason per participant that failed.
-    console.warn(`only ${e.got}/${e.need} answered:`, e.reasons)
+interface ReadRecovery {
+  readStatus(): Promise<void> // An application read with no write effects.
+  reclaimCredential(): Promise<void>
+  scheduleBoundedReadRetry(): Promise<void>
+}
+
+async function readStatusOrRecover(app: ReadRecovery): Promise<void> {
+  try {
+    await app.readStatus()
+  } catch (e) {
+    if (isAuthDenied(e)) return app.reclaimCredential() // 401/403 — retrying is futile
+    if (e instanceof ThresholdNotMetError) {
+      // One reason per participant that failed.
+      console.warn(`only ${e.got}/${e.need} answered:`, e.reasons)
+    }
+    if (isRetryable(e)) return app.scheduleBoundedReadRetry()
+    throw e
   }
-  if (isRetryable(e)) return scheduleBoundedReadRetry()
-  throw e
 }
 ```
 
