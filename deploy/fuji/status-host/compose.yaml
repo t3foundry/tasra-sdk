@@ -1,0 +1,51 @@
+# The hosted StatusList2021 service on web-server. Its own compose project (see ../compose.yaml for
+# why nothing here extends the generated keykeeper compose file).
+#
+# ⚠ No build: section. The image arrives by `docker save | docker load` (build.sh ship).
+# ⚠⚠ This stack HOLDS STATE in ./data (bind mount). `up.sh` offers no `down`; back up with
+#    `up.sh backup`. Losing it fails closed: verifiers refuse credentials naming a lost list until
+#    each issuer re-publishes.
+name: tasra-status-host
+
+services:
+
+  status:
+    image: tasra-status-host:fuji
+    container_name: tasra-status-host
+    restart: unless-stopped
+    environment:
+      # ⚠⚠ Must equal deployment.json .service.fqdn and the SDK's testnet `statusHostUrl`.
+      STATUS_HOST_PUBLIC_URL: https://status.t3-foundry.fuji.tasra.network
+      STATUS_HOST_DATA_DIR: /data
+      STATUS_HOST_PORT: "8080"
+      # NPM sets X-Real-IP to the client address. Safe ONLY because nothing is published to the
+      # host, so the proxy network is the only way in.
+      STATUS_HOST_TRUST_PROXY: "true"
+      STATUS_HOST_MAX_BODY_BYTES: "262144"
+      STATUS_HOST_MAX_VALIDITY_SECS: "604800"
+      STATUS_HOST_MAX_LISTS: "10000"
+      STATUS_HOST_MAX_LISTS_PER_ISSUER: "16"
+      STATUS_HOST_NEW_ISSUERS_PER_IP_PER_DAY: "20"
+      STATUS_HOST_PUTS_PER_MINUTE: "60"
+      STATUS_HOST_GETS_PER_MINUTE: "1200"
+    volumes:
+      # Created by `up.sh sync`, owned by uid/gid 1000 (the image's `node` user).
+      - ./data:/data
+    # Documentation of the contract the NPM host depends on: forward to tasra-status-host:8080.
+    expose:
+      - "8080"
+    # ⚠⚠ NO HOST PORT IS PUBLISHED: the proxy is the only way in (and the only X-Real-IP writer).
+    networks: [default, proxy]
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+networks:
+  proxy:
+    external: true   # Nginx Proxy Manager owns it; this stack never creates it
