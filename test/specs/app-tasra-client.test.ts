@@ -22,6 +22,12 @@ function chain(mode: number): NonNullable<TasraClientOptions['chain']> {
 afterEach(() => {vi.restoreAllMocks(); mocks.create.mockReset()})
 
 describe('manifest-first TasraClient', () => {
+  it('selects the network status service, or an explicit one, for statusLists.host', () => {
+    expect(() => new TasraClient({manifest}).statusLists.host()).toThrow(/No hosted status service/)
+    expect(new TasraClient({manifest}).statusLists.host('https://status.example/').baseUrl).toBe('https://status.example')
+    expect(new TasraClient({manifest: {...manifest, chainId: 43113}}).statusLists.host().baseUrl).toBe('https://status.t3-foundry.fuji.tasra.network')
+    expect(typeof new TasraClient({manifest}).statusLists.open).toBe('function')
+  })
   it('constructs and creates a local wallet and identity without network requests', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'))
     const client = new TasraClient({manifest})

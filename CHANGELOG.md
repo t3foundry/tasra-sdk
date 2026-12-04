@@ -26,6 +26,20 @@ never does.
 
 ### Added
 
+- **Issuer revocation lists (`tasra.statusLists`, `/app`; primitives in `/oid4vp`).** A
+  production-posture network such as Fuji refuses every credential without a revocation
+  `credentialStatus`, and `credentials.issue` could not add one. `statusLists.open({issuer, url,
+  store})` keeps a durable index ledger (allocate never reuses an index; revoke/unrevoke; `sign`
+  emits a StatusList2021 VC-JWT with a strictly increasing `iat`); `statusLists.host()` publishes
+  it to the network's hosted status service (`listUrl` is deterministic, so a credential names
+  its URL before the first publication). `credentials.issue({..., status})` writes the entry as a
+  plain, always-disclosed claim; `status` is optional and omitting it changes nothing. The testnet
+  network profile gains `statusHostUrl`. The tutorials now reuse one issuer and its ledger from
+  `.tasra/issuer` and issue every credential with a status on the hosted service.
+- `services/status-host`: the hosted StatusList2021 service (signature-authenticated uploads,
+  rollback refusal, bounded storage) and its Fuji deployment set in `deploy/fuji/status-host`.
+  Not part of the npm package.
+
 - `openOauthDecryptSession` (`/app`): the `openDecryptSession` flow for users who sign in with
   an OAuth identity provider. The config takes `credential({platformAudience, dpopHtu, nonce})`,
   returning a DPoP-bound access token and its signer, instead of `present`; the request and the

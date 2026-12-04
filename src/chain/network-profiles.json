@@ -43,7 +43,8 @@
         "delaySecs": 120,
         "floorSecs": 120
       },
-      "productionPosture": true
+      "productionPosture": true,
+      "statusHostUrl": "https://status.t3-foundry.fuji.tasra.network"
     },
     "mainnet": {
       "chainId": 43114,

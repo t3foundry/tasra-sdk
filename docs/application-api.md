@@ -193,6 +193,39 @@ handle SD-JWT credentials and OID4VP presentations. Local credential verificatio
 checks signatures, lifetime and supplied pins; it does not check revocation or
 establish trust in an issuer.
 
+### Revocation status (required on Fuji)
+
+A production-posture network, Fuji included, refuses every credential that carries no
+revocation status: the verifier answers 403 `no revocation credentialStatus but policy
+requires one`. Give each credential a bit of an issuer-signed StatusList2021 list and
+publish that list where verifiers can fetch it:
+
+```ts
+const host = tasra.statusLists.host()       // this network's hosted status service
+const list = await tasra.statusLists.open({ // durable ledger: never reuses an index
+  issuer, url: host.listUrl(issuer, 'members'), store,
+})
+const status = await list.allocate(alice.did)
+const credential = tasra.credentials.issue({
+  issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'}, status,
+})
+await host.publish(await list.sign())       // before the credential is presented
+// Later: await list.revoke(Number(status.statusListIndex)); await host.publish(await list.sign())
+```
+
+- The list is signed by the credential's own issuer; the hosted service accepts an upload
+  only when it verifies under that issuer DID (`did:jwk` or `did:key`), names exactly its
+  URL, and is newer than the stored version. Nothing else authenticates an upload.
+- A list expires (default one day, at most seven): re-sign and publish before then, or
+  verifiers refuse every credential naming it. `sign` always issues a later `iat`.
+- Keep the issuer key and the ledger store (`createFileStore`, `createIndexedDbStore`):
+  every verifier keeps a permanent record per issuer list, so do not mint a new issuer
+  per run, and a lost ledger cannot prove which indices were used or revoked.
+- `credentialStatus` is written as a plain claim, always disclosed. `status` is optional
+  in the SDK; networks that do not require it accept credentials without one.
+- `statusLists.host(baseUrl)` targets another StatusList2021 host; any HTTPS location that
+  serves the signed JWT works, because verifiers check the signature, not the host.
+
 Passing credentials to `authorize` permits their presentation for each exact
 operation. Supply its `approve` callback to show your own consent screen. The SDK
 creates the session, presents the credential, polls the result and checks the

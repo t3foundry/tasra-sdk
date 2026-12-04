@@ -1,8 +1,8 @@
-import {ed25519} from '@noble/curves/ed25519'
-import {p256} from '@noble/curves/p256'
 import {equalBytes} from '@noble/curves/utils.js'
 import {validate, type CredentialQuery, type ScopeNamespace} from '../auth/oid4vp.js'
-import {b64url, b64urlDecode, didJwk, ed25519HolderKey, holderSigner, jwkFromDid, p256HolderKey, randomHolderKey, verifyCompactJws, type HolderKey, type Jwk} from '../oid4vp/jose.js'
+import {didJwk, ed25519HolderKey, holderSigner, jwkFromDid, p256HolderKey, randomHolderKey, verifyCompactJws, type HolderKey} from '../oid4vp/jose.js'
+import {validatePublicKey} from '../internal/didKey.js'
+import {statusListEntry, type CredentialStatusEntry} from '../oid4vp/status-list.js'
 import {holderCnf, issueSdJwtVc, parseSdJwt, sdJwtClaims, type SdJwtIssuer} from '../oid4vp/sd-jwt.js'
 import {parseOpenid4vpUri} from '../oid4vp/request-object.js'
 import {presentToRequestUri, type PresentOpts} from '../oid4vp/wallet.js'
@@ -97,21 +97,6 @@ function issuerDid(issuer: string | Pick<TasraIdentity, 'did'>): string {
   return did
 }
 
-function validatePublicKey(key: Jwk): void {
-  function coordinate(encoded: string) {
-    if (typeof encoded !== 'string') throw new Error('Invalid credential public key')
-    const bytes = b64urlDecode(encoded)
-    if (bytes.length !== 32 || b64url(bytes) !== encoded) throw new Error('Invalid credential public key coordinate')
-    return bytes
-  }
-  if (key.kty === 'OKP' && key.crv === 'Ed25519') {
-    const point = ed25519.ExtendedPoint.fromHex(coordinate(key.x))
-    if (point.isSmallOrder() || !point.isTorsionFree()) throw new Error('Invalid Ed25519 credential public key')
-  } else if (key.kty === 'EC' && key.crv === 'P-256') {
-    p256.ProjectivePoint.fromHex(new Uint8Array([4, ...coordinate(key.x), ...coordinate(key.y)]))
-  } else throw new Error('Unsupported credential public key curve')
-}
-
 /**
  * Issuer, holder and claims for a signed, expiring SD-JWT credential.
  */
@@ -140,6 +125,23 @@ export interface IssueCredentialOptions {
    * Issuance time in Unix seconds; defaults to the current clock.
    */
   nowSecs?: number
+  /**
+   * Revocation status: a list URL and index (or an entry from `statusLists.open(...).allocate()`).
+   * Written as a plain, always-disclosed `credentialStatus` claim. Optional in the SDK, but a
+   * production-posture network (Fuji) refuses a credential without one. The list must be signed
+   * by this same issuer and published at the URL before the credential is presented.
+   */
+  status?: {listUrl: string; index: number} | CredentialStatusEntry
+}
+
+function credentialStatus(status: NonNullable<IssueCredentialOptions['status']>): CredentialStatusEntry {
+  if (!status || typeof status !== 'object') throw new Error('Credential status must be an object')
+  if ('statusListCredential' in status) {
+    const entry = statusListEntry(status.statusListCredential, Number(status.statusListIndex))
+    if (status.statusListIndex !== entry.statusListIndex || status.id !== entry.id || status.type !== entry.type || status.statusPurpose !== entry.statusPurpose) throw new Error('Credential status entry is not a canonical revocation entry')
+    return entry
+  }
+  return statusListEntry(status.listUrl, status.index)
 }
 
 /**
@@ -159,9 +161,16 @@ export function issueCredential(options: IssueCredentialOptions): string {
   if (!Number.isSafeInteger(ttl) || ttl <= 0 || !Number.isSafeInteger(now + ttl)) throw new Error('Credential ttlSecs must be a positive integer')
   const subject = options.subject ?? options.holder.did
   text(subject, 'Credential subject')
+  let claims = options.claims, plain: string[] | undefined
+  if (options.status !== undefined) {
+    if (Object.hasOwn(claims, 'credentialStatus')) throw new Error('Pass the revocation status as the status option, not as a claim')
+    // Plain, never a selective disclosure: the verifier must always see the status to check it.
+    claims = {...claims, credentialStatus: credentialStatus(options.status)}
+    plain = ['credentialStatus']
+  }
   // Reading the adapters checks that neither identity has already been destroyed.
   return issueSdJwtVc({issuer: options.issuer.issuer, cnf: holderCnf(options.holder.holder), vct: options.type,
-    sub: subject, claims: options.claims, nowSecs: now, ttlSecs: ttl})
+    sub: subject, claims, ...(plain ? {plain} : {}), nowSecs: now, ttlSecs: ttl})
 }
 
 /**

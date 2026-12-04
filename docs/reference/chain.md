@@ -651,7 +651,7 @@ Returns: ` void `.
 
 Recheck the actual RPC chain immediately before any faucet transaction.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L89)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L94)
 
 Import: `import {assertEurcFaucetAllowed} from 'tasra-sdk/chain'`
 
@@ -1489,7 +1489,7 @@ Returns: ` unknown `.
 
 Map a supported EVM chain ID to its network profile; reject unknown chains.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L49)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L54)
 
 Import: `import {networkNameForChain} from 'tasra-sdk/chain'`
 
@@ -2158,7 +2158,7 @@ Returns: ` Promise<string[]> `.
 
 Validate network overrides and resolve the required EURC token address.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L61)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L66)
 
 Import: `import {resolveNetworkProfile} from 'tasra-sdk/chain'`
 
@@ -3850,6 +3850,7 @@ export interface NetworkPreset {
         floorSecs: number;
     }>;
     readonly productionPosture: boolean;
+    readonly statusHostUrl?: string;
 }
 ```
 
@@ -3861,6 +3862,7 @@ Fields:
 - **` eurc `**: EURC token policy, metadata and faucet eligibility; address may require deployment resolution.
 - **` governance `**: Configured governance delay and minimum delay, both in seconds.
 - **` productionPosture `**: Deployment-policy flag carried by the profile; the SDK does not use it to establish network readiness.
+- **` statusHostUrl `**: Hosted StatusList2021 service for credential issuers, when the profile has one (testnet). Absent for local networks, which host their own lists.
 
 ### NodeInfo
 
@@ -4474,7 +4476,7 @@ Fields:
 
 Validated network profile with a concrete EURC contract address.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L28)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L33)
 
 ```ts
 export interface ResolvedNetworkProfile extends NetworkPreset {
@@ -4494,6 +4496,7 @@ Fields:
 - **` nativeCurrency `**: Native gas-token name, symbol and decimal precision.
 - **` governance `**: Configured governance delay and minimum delay, both in seconds.
 - **` productionPosture `**: Deployment-policy flag carried by the profile; the SDK does not use it to establish network readiness.
+- **` statusHostUrl `**: Hosted StatusList2021 service for credential issuers, when the profile has one (testnet). Absent for local networks, which host their own lists.
 
 ### RotationLockErrorCode
 
@@ -5788,7 +5791,7 @@ Shared values and contract definitions.
 | `livenessRegistryAbi` | LivenessRegistry contract interface for registered operator liveness observations. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/livenessRegistry.ts#L5) |
 | `MAX_RESHARE_PARTIES` | Largest committee the network deals a key to (`KeyRegistry.MAX_N`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/reshareRoster.ts#L16) |
 | `mockEurcAbi` | MockEurc contract interface for test-token balances, transfers, approvals and minting. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/mockEurc.ts#L5) |
-| `NETWORKS` | Built-in network defaults; use a tasra-releases manifest for deployed contract addresses. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L39) |
+| `NETWORKS` | Built-in network defaults; use a tasra-releases manifest for deployed contract addresses. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/networks.ts#L44) |
 | `nodeApi` | Direct keeper HTTP reads for status, keys, public keys, heartbeats and metering. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/offchain.ts#L145) |
 | `nodeRegistryAbi` | NodeRegistry contract interface for operator registration, role tags, stake and activity. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/nodeRegistry.ts#L5) |
 | `platformExecutorAbi` | PlatformExecutor contract interface for platform-authorized contract execution. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/abis/platformExecutor.ts#L5) |
