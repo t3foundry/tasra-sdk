@@ -9,8 +9,19 @@ const alice = await store.withLock('alice', async () => {
   await store.save('alice-key', identity.exportPrivateKey())
   return identity
 })
+// Production-posture networks (Fuji) refuse a credential without a revocation status. Where the
+// network has a hosted status service, name a bit of this issuer's list and publish the signed list.
+let status
+try {
+  const host = tasra.statusLists.host()
+  const list = await tasra.statusLists.open({issuer, url: host.listUrl(issuer, 'lessons'), store})
+  status = await list.allocate(alice.did)
+  await host.publish(await list.sign())
+} catch (error) {
+  if (!(error instanceof Error && error.message.startsWith('No hosted status service'))) throw error
+}
 const credential = tasra.credentials.issue({
-  issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'},
+  issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'}, status,
 })
 const creator = await savedCreator()
 if (!tasra.verifierAgentUrl) throw new Error('The network manifest must advertise a verifier agent')
