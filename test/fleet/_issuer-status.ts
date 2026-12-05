@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {gzipSync} from 'node:zlib'
 import {signCompactJws, type JwsAlg} from '../../src/oid4vp/jose.ts'
 import {p256DidKeyIssuer} from '../../src/oid4vp/sd-jwt.ts'
+import {statusListBits, statusListCredentialClaims, statusListEntry} from '../../src/oid4vp/status-list.ts'
 import type {FleetConfig} from './_fleet.ts'
 import {localFleetSettings} from './_wallet-settings.ts'
 
@@ -85,20 +86,17 @@ function publishStatus(cfg: FleetConfig, member: string, revoke: boolean, public
     if (revoke && !ledger.revoked.includes(index)) ledger.revoked.push(index)
     // Allocation/revocation is durable before any credential or replacement list.
     atomic(ledgerFile, join(lock, 'indices.json'), JSON.stringify(ledger) + '\n', 0o600)
-    const bits = Buffer.alloc(capacity / 8)
-    for (const revoked of ledger.revoked) bits[Math.floor(revoked / 8)]! |= 1 << (7 - revoked % 8)
+    // The ledger and file publication are this helper's; the bitstring and claims are the SDK's
+    // public StatusList2021 builder (src/oid4vp/status-list.ts), compressed here synchronously.
+    const bits = statusListBits(capacity, ledger.revoked)
     const now = Math.floor(Date.now() / 1000), ttl = Number(cfg.raw.KK_STATUS_LIST_TTL_SECS ?? '86400')
     assert(Number.isSafeInteger(ttl) && ttl > 0 && ttl <= 86400, 'Issuer status freshness must be bounded')
-    const jwt = signCompactJws({typ: 'JWT', kid: publication.kid}, {
-      iss: publication.issuer, sub: rawUrl, jti: rawUrl, iat: now, nbf: now, exp: now + ttl,
-      vc: {'@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/vc/status-list/2021/v1'], id: rawUrl,
-        type: ['VerifiableCredential', 'StatusList2021Credential'], issuer: publication.issuer,
-        credentialSubject: {id: rawUrl + '#list', type: 'StatusList2021', statusPurpose: 'revocation', encodedList: gzipSync(bits).toString('base64url')}},
-    }, {alg: publication.algorithm, privateKey: publication.key})
+    const jwt = signCompactJws({typ: 'JWT', kid: publication.kid}, statusListCredentialClaims({issuer: publication.issuer, url: rawUrl,
+      encodedList: gzipSync(bits).toString('base64url'), issuedAt: now, notBefore: now, expiresAt: now + ttl}),
+    {alg: publication.algorithm, privateKey: publication.key})
     atomic(listFile, join(lock, 'list.jwt'), jwt + '\n', 0o644)
     complete = true
-    return {id: rawUrl + '#' + index, type: 'StatusList2021Entry', statusPurpose: 'revocation',
-      statusListIndex: String(index), statusListCredential: rawUrl}
+    return statusListEntry(rawUrl, index)
   } finally {if (complete) rmdirSync(lock)}
 }
 export function issuerStatus(cfg: FleetConfig, member: string, revoke = false) {

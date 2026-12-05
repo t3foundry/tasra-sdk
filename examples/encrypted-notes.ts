@@ -10,12 +10,12 @@ import {createTutorial} from './tutorial-support.js'
 
 async function main() {
   // 1. Connect from the public manifest and create fresh identities with the SDK.
-  const {tasra, awaitUsageCredit, issuer, users, policy, authorize, proveServerRefusal, directory, save, store} =
+  const {tasra, awaitUsageCredit, issue, users, policy, authorize, proveServerRefusal, directory, save, store} =
     await createTutorial('encrypted-notes', 'DocumentReader', 'document-reader')
   const recordId = randomUUID()
   const aad = sha256(utf8ToBytes(`tasra-encrypt/v2:${recordId}`))
   for (const user of Object.values(users)) {
-    user.credential = tasra.credentials.issue({issuer, holder: user.identity, type: 'DocumentReader',
+    user.credential = await issue({holder: user.identity, type: 'DocumentReader',
       claims: {role: 'document-reader', documents: [recordId]}})
   }
   await store.save('credentials', Object.fromEntries(Object.entries(users).map(([name, user]) => [name, user.credential])))

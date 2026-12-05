@@ -16,7 +16,13 @@ and returns `{token, verifierProofs}` for that operation.
 
 Create identities with `tasra.identities.create()`, issue holder-bound development
 credentials with `tasra.credentials.issue()`, and verify pins with
-`tasra.credentials.verify()`. Build the ordinary per-operation callback with:
+`tasra.credentials.verify()`. On a production-posture network (Fuji) every credential
+needs a revocation status, and the issuer hosts the list (the network does not): open a
+durable list with `tasra.statusLists.open({issuer, url, store})` where `url` is an HTTPS
+URL the issuer serves, pass `status: await list.allocate(holder.did)` to `issue`, and serve
+`await list.sign()` at that URL (`Content-Type: application/jwt`) before presenting;
+re-sign before the list expires. Reuse the issuer and ledger store.
+Build the ordinary per-operation callback with:
 
 ```ts
 import type {TasraClient, TasraIdentity, TasraWallet} from '@t3foundry/tasra-sdk/app'
