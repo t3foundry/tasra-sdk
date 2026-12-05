@@ -95,8 +95,9 @@ describe('status host', () => {
   })
   it('refuses bad names, traversal, queries and other methods', async () => {
     const h = await start(), issuer = createIdentity(), p = h.path(issuer, 'staff')
-    for (const bad of [p.replace('staff', 'Staff'), p.replace('staff', '-staff'), p + '/x', p + '?a=1', p.replace('staff', '%2e%2e'),
-      '/v1/lists/../../etc/passwd', '/v1/lists/' + 'g'.repeat(32) + '/staff', p.replace('staff', 'a'.repeat(65)), '/']) {
+    const dir = p.slice(0, p.lastIndexOf('/') + 1)
+    for (const bad of [dir + 'Staff', dir + '-staff', p + '/x', p + '?a=1', dir + '%2e%2e',
+      '/v1/lists/../../etc/passwd', '/v1/lists/' + 'g'.repeat(32) + '/staff', dir + 'a'.repeat(65), '/']) {
       expect((await h.get(bad)).status, bad).toBe(404)
     }
     expect((await fetch(h.base + p, {method: 'DELETE'})).status).toBe(405)
@@ -132,7 +133,9 @@ describe('status host', () => {
   })
   it('starts as shipped: Node runs main.ts directly (strip-only TypeScript, package self-reference)', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'sdk-status-main-')), port = 20_000 + Math.floor(Math.random() * 20_000)
-    const child = spawn(process.execPath, [join(import.meta.dirname, '../../services/status-host/src/main.ts')],
+    // The image ships Node 24, which strips types by default; the SDK's floor (22.12) needs the flag.
+    const strip = (process.features as {typescript?: unknown}).typescript ? [] : ['--experimental-strip-types']
+    const child = spawn(process.execPath, [...strip, join(import.meta.dirname, '../../services/status-host/src/main.ts')],
       {env: {...process.env, STATUS_HOST_PUBLIC_URL: PUBLIC, STATUS_HOST_DATA_DIR: dataDir, STATUS_HOST_PORT: String(port)}, stdio: ['ignore', 'pipe', 'pipe']})
     try {
       const output = await new Promise<string>((resolve, reject) => {
