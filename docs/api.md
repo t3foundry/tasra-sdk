@@ -37,6 +37,7 @@ For Ethereum signatures, see [signing](signing.md) (`tasra.slots.ecdsa`,
 | `tasra.wallets.fromSlot(slotId, {authorize})` | Promise of a threshold Ethereum wallet with named durable transfers | [Shared account](shared-account.md) |
 | `tasra.identities.create()` | Fresh holder identity with a DID and explicit private-key export | [Credentials](application-api.md#issue-credentials-and-authorize-a-user) |
 | `tasra.credentials.issue(input)` / `authorize(input)` | SD-JWT credential / operation authorizer | [Credentials](application-api.md#issue-credentials-and-authorize-a-user) |
+| `tasra.statusLists.open(input)` | Durable revocation list (allocate, revoke, sign); the issuer serves the signed list | [Revocation status](application-api.md#revocation-status-required-on-fuji) |
 | `parsePinnedNetworkManifest(text, sha256)` | Validated `NetworkManifest`; throws on checksum or schema mismatch | [Fuji configuration](fuji.md) |
 | `createTasraChainClient(config)` | `TasraChainClient` with `client` and typed `readers` | [Chain reference](chain.md#create-a-read-client) |
 | `chain.readers.keyRegistry.getKeySlot(slotId)` | Promise of slot state, including `exists`, `mode`, `publicKey`, `epoch`, `cancelled` | [Address lookup](signing.md#get-the-ethereum-address) |

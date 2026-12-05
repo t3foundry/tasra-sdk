@@ -1,0 +1,65 @@
+{
+  "_comment": [
+    "StatusList2021 cross-implementation vectors. bitOrder cases mirror keykeeper-fault statuslist.rs tests",
+    "(bits_are_msb_first, decode_then_is_revoked_matches_known_index). signedList is deterministic (Ed25519,",
+    "fixed seed, fixed encodedList, fixed times): the SDK must reproduce the JWT byte for byte, and the Rust",
+    "verifier side reads encodedList with keykeeper_fault::statuslist::decode_encoded_list + is_revoked."
+  ],
+  "bitOrder": [
+    {
+      "bitsHex": "8140",
+      "set": [
+        0,
+        7,
+        9
+      ],
+      "clear": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        15
+      ]
+    },
+    {
+      "bitsHex": "00000000000000000000000008000000",
+      "set": [
+        100
+      ],
+      "clear": [
+        0,
+        99,
+        101,
+        127
+      ]
+    }
+  ],
+  "signedList": {
+    "seedHex": "0707070707070707070707070707070707070707070707070707070707070707",
+    "issuer": "did:jwk:eyJrdHkiOiJPS1AiLCJjcnYiOiJFZDI1NTE5IiwieCI6IjZrcHNZLUtjVWdxLTlWQjdFeTdGLVpWSGRxNi12bnVTUWg3cWFSUkcwaXcifQ",
+    "url": "https://status.example/v1/lists/00112233445566778899aabbccddeeff/vector",
+    "capacity": 131072,
+    "revoked": [
+      0,
+      7,
+      9,
+      100,
+      131071
+    ],
+    "issuedAt": 1000,
+    "expiresAt": 1300,
+    "encodedList": "H4sIAAAAAAACE-3BMQEAAAQAMD6xVNPcp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLutEckwAQAAA",
+    "jwt": "eyJ0eXAiOiJKV1QiLCJraWQiOiJkaWQ6andrOmV5SnJkSGtpT2lKUFMxQWlMQ0pqY25ZaU9pSkZaREkxTlRFNUlpd2llQ0k2SWpacmNITlpMVXRqVldkeExUbFdRamRGZVRkR0xWcFdTR1J4TmkxMmJuVlRVV2czY1dGU1VrY3dhWGNpZlEjMCIsImFsZyI6IkVkRFNBIn0.eyJpc3MiOiJkaWQ6andrOmV5SnJkSGtpT2lKUFMxQWlMQ0pqY25ZaU9pSkZaREkxTlRFNUlpd2llQ0k2SWpacmNITlpMVXRqVldkeExUbFdRamRGZVRkR0xWcFdTR1J4TmkxMmJuVlRVV2czY1dGU1VrY3dhWGNpZlEiLCJzdWIiOiJodHRwczovL3N0YXR1cy5leGFtcGxlL3YxL2xpc3RzLzAwMTEyMjMzNDQ1NTY2Nzc4ODk5YWFiYmNjZGRlZWZmL3ZlY3RvciIsImp0aSI6Imh0dHBzOi8vc3RhdHVzLmV4YW1wbGUvdjEvbGlzdHMvMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYvdmVjdG9yIiwiaWF0IjoxMDAwLCJleHAiOjEzMDAsInZjIjp7IkBjb250ZXh0IjpbImh0dHBzOi8vd3d3LnczLm9yZy8yMDE4L2NyZWRlbnRpYWxzL3YxIiwiaHR0cHM6Ly93M2lkLm9yZy92Yy9zdGF0dXMtbGlzdC8yMDIxL3YxIl0sImlkIjoiaHR0cHM6Ly9zdGF0dXMuZXhhbXBsZS92MS9saXN0cy8wMDExMjIzMzQ0NTU2Njc3ODg5OWFhYmJjY2RkZWVmZi92ZWN0b3IiLCJ0eXBlIjpbIlZlcmlmaWFibGVDcmVkZW50aWFsIiwiU3RhdHVzTGlzdDIwMjFDcmVkZW50aWFsIl0sImlzc3VlciI6ImRpZDpqd2s6ZXlKcmRIa2lPaUpQUzFBaUxDSmpjbllpT2lKRlpESTFOVEU1SWl3aWVDSTZJalpyY0hOWkxVdGpWV2R4TFRsV1FqZEZlVGRHTFZwV1NHUnhOaTEyYm5WVFVXZzNjV0ZTVWtjd2FYY2lmUSIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7ImlkIjoiaHR0cHM6Ly9zdGF0dXMuZXhhbXBsZS92MS9saXN0cy8wMDExMjIzMzQ0NTU2Njc3ODg5OWFhYmJjY2RkZWVmZi92ZWN0b3IjbGlzdCIsInR5cGUiOiJTdGF0dXNMaXN0MjAyMSIsInN0YXR1c1B1cnBvc2UiOiJyZXZvY2F0aW9uIiwiZW5jb2RlZExpc3QiOiJINHNJQUFBQUFBQUNFLTNCTVFFQUFBUUFNRDZ4Vk5QY3A0Sm4yM1NjQ2dBQUFBQUFBQUFBQUFBQUFBQUFBT0JCTHV0RWNrd0FRQUFBIn19fQ.3sta6w329LN_43zj8AEeqk99SqM08Bq1lTYNoxNBSHwFqGMUCIJAunbvTUaS2FqARYoE6Q02CeIPY_WewxWHCA",
+    "entry": {
+      "id": "https://status.example/v1/lists/00112233445566778899aabbccddeeff/vector#9",
+      "type": "StatusList2021Entry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "9",
+      "statusListCredential": "https://status.example/v1/lists/00112233445566778899aabbccddeeff/vector"
+    }
+  }
+}
