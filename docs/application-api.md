@@ -197,34 +197,33 @@ establish trust in an issuer.
 
 A production-posture network, Fuji included, refuses every credential that carries no
 revocation status: the verifier answers 403 `no revocation credentialStatus but policy
-requires one`. Give each credential a bit of an issuer-signed StatusList2021 list and
-publish that list where verifiers can fetch it:
+requires one`. Give each credential a bit of an issuer-signed StatusList2021 list. **The
+issuer hosts that list**: the network fetches it but does not store it for you.
 
 ```ts
-const host = tasra.statusLists.host()       // this network's hosted status service
 const list = await tasra.statusLists.open({ // durable ledger: never reuses an index
-  issuer, url: host.listUrl(issuer, 'members'), store,
+  issuer, url: 'https://issuer.example/status/members', store,
 })
 const status = await list.allocate(alice.did)
 const credential = tasra.credentials.issue({
   issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'}, status,
 })
-await host.publish(await list.sign())       // before the credential is presented
-// Later: await list.revoke(Number(status.statusListIndex)); await host.publish(await list.sign())
+const listJwt = await list.sign()           // serve these bytes at the list URL
+// Later: await list.revoke(Number(status.statusListIndex)); serve await list.sign() again
 ```
 
-- The list is signed by the credential's own issuer; the hosted service accepts an upload
-  only when it verifies under that issuer DID (`did:jwk` or `did:key`), names exactly its
-  URL, and is newer than the stored version. Nothing else authenticates an upload.
-- A list expires (default one day, at most seven): re-sign and publish before then, or
-  verifiers refuse every credential naming it. `sign` always issues a later `iat`.
+- Serve the signed JWT at exactly the list URL over HTTPS, with `Content-Type:
+  application/jwt`, before the credential is presented. Any host works (your own server,
+  object storage, a static site): verifiers check the issuer's signature (`did:jwk` or
+  `did:key`), not where it came from, and refuse a list whose `iat` is older than one
+  they have seen.
+- A list expires (default one day, at most seven): re-sign and serve it again before then,
+  or verifiers refuse every credential naming it. `sign` always issues a later `iat`.
 - Keep the issuer key and the ledger store (`createFileStore`, `createIndexedDbStore`):
   every verifier keeps a permanent record per issuer list, so do not mint a new issuer
   per run, and a lost ledger cannot prove which indices were used or revoked.
 - `credentialStatus` is written as a plain claim, always disclosed. `status` is optional
   in the SDK; networks that do not require it accept credentials without one.
-- `statusLists.host(baseUrl)` targets another StatusList2021 host; any HTTPS location that
-  serves the signed JWT works, because verifiers check the signature, not the host.
 
 Passing credentials to `authorize` permits their presentation for each exact
 operation. Supply its `approve` callback to show your own consent screen. The SDK

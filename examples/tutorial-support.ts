@@ -71,10 +71,12 @@ export async function createTutorial(name: string, type: string, role: string, n
 
 /**
  * The tutorials' credential issuer, REUSED across runs from `.tasra/issuer`, with a revocation list.
- * Production-posture networks (Fuji) refuse a credential without a revocation status, so on a
- * network with a hosted status service every credential names a bit of this issuer's list, and
- * the signed list is published there before any credential is presented. Every verifier keeps a
- * permanent record per issuer list, so the issuer and its ledger are kept, never minted per run.
+ * Production-posture networks (Fuji) refuse a credential without a revocation status. The issuer
+ * hosts its own list: set TASRA_STATUS_LIST_URL to the HTTPS URL you serve it at, and every
+ * credential names a bit of that list. The signed list is written to `.tasra/issuer/status-list.jwt`;
+ * serve that file's bytes at the URL (Content-Type application/jwt) before a credential is
+ * presented. Every verifier keeps a permanent record per issuer list, so the issuer and its ledger
+ * are kept, never minted per run.
  */
 export async function tutorialIssuer(tasra: TasraClient, directory = resolve('.tasra', 'issuer')) {
   const issuerStore = createFileStore(directory)
@@ -84,17 +86,18 @@ export async function tutorialIssuer(tasra: TasraClient, directory = resolve('.t
     if (!seed) await issuerStore.save('issuer-key', identity.exportPrivateKey())
     return identity
   })
-  let host: ReturnType<TasraClient['statusLists']['host']> | undefined
-  try { host = tasra.statusLists.host() } catch { host = undefined }
   type Issue = Omit<IssueCredentialOptions, 'issuer' | 'status'>
-  if (!host) {
-    console.log('This network has no hosted status service; credentials carry no revocation status.')
+  const url = process.env.TASRA_STATUS_LIST_URL
+  if (!url) {
+    console.log('TASRA_STATUS_LIST_URL is not set; credentials carry no revocation status '
+      + '(a production-posture network such as Fuji refuses them).')
     return {issuer, issue: async (options: Issue) => tasra.credentials.issue({...options, issuer})}
   }
-  const list = await tasra.statusLists.open({issuer, url: host.listUrl(issuer, 'tutorials'), store: issuerStore})
-  // Publish a freshly signed list (valid one day) before any credential naming it is presented.
-  await host.publish(await list.sign({ttlSecs: 86_400}))
-  console.log(`Issuer ${issuer.did.slice(0, 32)}... publishes revocation status at ${list.url}`)
+  const list = await tasra.statusLists.open({issuer, url, store: issuerStore})
+  // A freshly signed list (valid one day); the issuer serves it at its own URL.
+  const listFile = resolve(directory, 'status-list.jwt')
+  writeFileSync(listFile, await list.sign({ttlSecs: 86_400}), {mode: 0o644})
+  console.log(`Issuer ${issuer.did.slice(0, 32)}... revocation list for ${list.url} written to ${listFile}; serve it at that URL.`)
   return {issuer, list, issue: async (options: Issue) =>
     tasra.credentials.issue({...options, issuer, status: await list.allocate(options.holder.did)})}
 }

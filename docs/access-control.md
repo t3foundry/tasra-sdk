@@ -19,7 +19,12 @@ npx tsx learning-authorize.ts
 ```
 
 The script restores your issuer, creates and saves Alice's identity, and issues a
-fresh membership credential. It prepares this authorization callback:
+fresh membership credential. On Fuji the credential also needs a revocation status, and
+you, as its issuer, host the list it points to: set `TASRA_STATUS_LIST_URL` to an HTTPS
+URL you control, run the script, and serve the file it writes
+(`.tasra/first-slot/status-list.jwt`, `Content-Type: application/jwt`) at that URL
+([revocation status](application-api.md#revocation-status-required-on-fuji)). It
+prepares this authorization callback:
 
 ```ts
 const authorize = tasra.credentials.authorize({
@@ -36,6 +41,8 @@ The next lesson uses `authorize` for the exact message being signed.
 
 <!-- learning-authorize-example -->
 ```ts
+import {writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
 import {savedCreator, store, tasra} from './learning-context.js'
 
 // Restore the issuer whose rule was committed when this slot was created.
@@ -47,16 +54,17 @@ const alice = await store.withLock('alice', async () => {
   await store.save('alice-key', identity.exportPrivateKey())
   return identity
 })
-// Production-posture networks (Fuji) refuse a credential without a revocation status. Where the
-// network has a hosted status service, name a bit of this issuer's list and publish the signed list.
+// Production-posture networks (Fuji) refuse a credential without a revocation status. The issuer
+// hosts its own list: with TASRA_STATUS_LIST_URL set, name a bit of it and write the signed list,
+// which you serve at that URL (Content-Type application/jwt) before presenting the credential.
 let status
-try {
-  const host = tasra.statusLists.host()
-  const list = await tasra.statusLists.open({issuer, url: host.listUrl(issuer, 'lessons'), store})
+const statusListUrl = process.env.TASRA_STATUS_LIST_URL
+if (statusListUrl) {
+  const list = await tasra.statusLists.open({issuer, url: statusListUrl, store})
   status = await list.allocate(alice.did)
-  await host.publish(await list.sign())
-} catch (error) {
-  if (!(error instanceof Error && error.message.startsWith('No hosted status service'))) throw error
+  const listFile = resolve('.tasra', 'first-slot', 'status-list.jwt')
+  writeFileSync(listFile, await list.sign(), {mode: 0o644})
+  console.log(`Revocation list for ${statusListUrl} written to ${listFile}; serve it at that URL.`)
 }
 const credential = tasra.credentials.issue({
   issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'}, status,

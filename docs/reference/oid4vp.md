@@ -52,7 +52,7 @@ declare class VerifierAgentSessionError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 81 functions</summary>
+<summary>Browse 78 functions</summary>
 
 - [assertCompoundTokenWire](#assertcompoundtokenwire)
 - [assertStatusListCapacity](#assertstatuslistcapacity)
@@ -84,7 +84,6 @@ Operations you can import and call.
 - [fromUtf8](#fromutf8)
 - [holderCnf](#holdercnf)
 - [holderSigner](#holdersigner)
-- [hostedStatusListUrl](#hostedstatuslisturl)
 - [issueSdJwtVc](#issuesdjwtvc)
 - [jwkFromDid](#jwkfromdid)
 - [nextPollDelay](#nextpolldelay)
@@ -121,8 +120,6 @@ Operations you can import and call.
 - [statusListBits](#statuslistbits)
 - [statusListCredentialClaims](#statuslistcredentialclaims)
 - [statusListEntry](#statuslistentry)
-- [statusListIssuerKey](#statuslistissuerkey)
-- [statusServiceBase](#statusservicebase)
 - [submitResponse](#submitresponse)
 - [utf8](#utf8)
 - [verificationKey](#verificationkey)
@@ -162,7 +159,7 @@ Returns: ` Record<string, unknown> `.
 
 Check a list capacity: a positive multiple of 8 entries, at most ` STATUS_LIST_MAX_CAPACITY `.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L91)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L87)
 
 Import: `import {assertStatusListCapacity} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -183,7 +180,7 @@ Return details: The same capacity.
 Check a status-list URL: absolute HTTPS, canonical, without credentials, query or fragment, and
 at most 2048 bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L76)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L72)
 
 Import: `import {assertStatusListUrl} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -382,7 +379,7 @@ Returns: ` T `.
 
 Decode an `encodedList`: strict unpadded base64url, then gzip with a bounded output.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L157)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L153)
 
 Import: `import {decodeStatusList} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -611,7 +608,7 @@ Returns: ` HolderKey `.
 Gzip and base64url-encode (without padding) a bitstring, the `encodedList` form.
 Uses the platform's `CompressionStream` (Node 18+ and current browsers).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L145)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L141)
 
 Import: `import {encodeStatusList} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -732,30 +729,6 @@ declare function holderSigner(holder: HolderKey): JwsSigner;
 | ` holder ` | ` HolderKey ` | - Holder private key and public JWK identifying its signing algorithm. |
 
 Returns: ` JwsSigner `.
-
-### hostedStatusListUrl
-
-The URL a hosted status service serves an issuer's named list at:
-`<baseUrl>/v1/lists/<statusListIssuerKey(issuer)>/<name>`. Deterministic, so a credential can
-name the URL before the list's first publication.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L322)
-
-Import: `import {hostedStatusListUrl} from '@t3foundry/tasra-sdk/oid4vp'`
-
-```ts
-declare function hostedStatusListUrl(baseUrl: string, issuerDid: string, name: string): string;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` baseUrl ` | ` string ` | HTTPS origin (and optional path prefix) of the status service. |
-| ` issuerDid ` | ` string ` | Issuer DID. |
-| ` name ` | ` string ` | List name matching ` STATUS_LIST_NAME_PATTERN `. |
-
-Returns: ` string `.
-
-Return details: The list URL.
 
 ### issueSdJwtVc
 
@@ -1438,7 +1411,7 @@ Returns: ` Promise<PresentationDelegation> `.
 
 Sign a StatusList2021 VC-JWT for a bitstring.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L236)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L232)
 
 Import: `import {signStatusListCredential} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1458,7 +1431,7 @@ Return details: Compact JWT to publish at `url`.
 
 Read one bit of a decoded list, most-significant bit first (index 0 is the high bit of byte 0).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L118)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L114)
 
 Import: `import {statusListBit} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1479,7 +1452,7 @@ Return details: Whether the entry is set (revoked).
 
 Build a bitstring with the given indices set, most-significant bit first.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L103)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L99)
 
 Import: `import {statusListBits} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1500,7 +1473,7 @@ Return details: `capacity / 8` bytes.
 
 The JWT claims of a StatusList2021 credential, exactly as the network verifier reads them.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L203)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L199)
 
 Import: `import {statusListCredentialClaims} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1520,7 +1493,7 @@ Return details: JWT claims to sign.
 
 The `credentialStatus` entry naming one bit of a list.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L176)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L172)
 
 Import: `import {statusListEntry} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -1536,48 +1509,6 @@ declare function statusListEntry(url: string, index: number): CredentialStatusEn
 Returns: ` CredentialStatusEntry `.
 
 Return details: A StatusList2021Entry with purpose `revocation`.
-
-### statusListIssuerKey
-
-The hosted status service's path key for an issuer: the first 32 hex characters of
-SHA-256(UTF-8 issuer DID).
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L308)
-
-Import: `import {statusListIssuerKey} from '@t3foundry/tasra-sdk/oid4vp'`
-
-```ts
-declare function statusListIssuerKey(issuerDid: string): string;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` issuerDid ` | ` string ` | Issuer DID. |
-
-Returns: ` string `.
-
-Return details: 32 lowercase hex characters.
-
-### statusServiceBase
-
-Normalize a status service base URL: HTTPS, without credentials, query or fragment, and without
-a trailing slash.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L333)
-
-Import: `import {statusServiceBase} from '@t3foundry/tasra-sdk/oid4vp'`
-
-```ts
-declare function statusServiceBase(baseUrl: string): string;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` baseUrl ` | ` string ` | Candidate base URL. |
-
-Returns: ` string `.
-
-Return details: The base URL without a trailing slash.
 
 ### submitResponse
 
@@ -1770,7 +1701,7 @@ or P-256), resolved offline. Checks the signature, the identity fields against `
 subject and purpose, and the validity window with no clock leeway except the verifier's 60 s on
 `iat`. Does not decode the list; call [decodeStatusList](#decodestatuslist) on `encodedList`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L262)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L258)
 
 Import: `import {verifyStatusListCredential} from '@t3foundry/tasra-sdk/oid4vp'`
 
@@ -2071,7 +2002,7 @@ Fields:
 
 The `credentialStatus` claim a credential carries to name its revocation bit.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L34)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L30)
 
 ```ts
 export interface CredentialStatusEntry {
@@ -2957,7 +2888,7 @@ Fields:
 
 Inputs of [signStatusListCredential](#signstatuslistcredential).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L218)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L214)
 
 ```ts
 export interface SignStatusListInput {
@@ -2981,7 +2912,7 @@ Fields:
 
 Inputs of [statusListCredentialClaims](#statuslistcredentialclaims).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L183)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L179)
 
 ```ts
 export interface StatusListClaimsInput {
@@ -3070,7 +3001,7 @@ Fields:
 
 Claims of a verified status list, returned by [verifyStatusListCredential](#verifystatuslistcredential).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L48)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L44)
 
 ```ts
 export interface VerifiedStatusList {
@@ -3153,7 +3084,7 @@ Fields:
 
 Expectations of [verifyStatusListCredential](#verifystatuslistcredential).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L244)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L240)
 
 ```ts
 export interface VerifyStatusListOptions {
@@ -3213,11 +3144,10 @@ Shared values and contract definitions.
 | `REQUEST_BINDING_DOMAIN` | Domain separator for binding chain, slot, action and payload digest. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/binding.ts#L10) |
 | `REQUEST_OBJECT_TYP` | JOSE type identifier for a signed authorization request object. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/request-object.ts#L12) |
 | `SD_JWT_TYP` | JOSE type identifier for a selectively disclosable verifiable credential. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/sd-jwt.ts#L9) |
-| `STATUS_LIST_DEFAULT_CAPACITY` | Default list size in entries (16 KiB of bits), the W3C StatusList2021 privacy minimum. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L16) |
-| `STATUS_LIST_MAX_CAPACITY` | Largest list in entries: the network verifier refuses a decoded list above 1 MiB. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L18) |
-| `STATUS_LIST_MAX_VALIDITY_SECS` | Longest list validity (`exp - iat`) the SDK signs and the hosted status service accepts: 7 days. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L22) |
-| `STATUS_LIST_MEDIA_TYPE` | Media type of a signed status list: a compact JWT (RFC 7519 §10.3.1). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L24) |
-| `STATUS_LIST_NAME_PATTERN` | Grammar of a hosted status-list name: lowercase letters, digits and hyphens, 1-64 characters. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L26) |
-| `STATUS_LIST_URL_MAX_BYTES` | Longest `statusListCredential` URL the network verifier accepts, in bytes. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L20) |
+| `STATUS_LIST_DEFAULT_CAPACITY` | Default list size in entries (16 KiB of bits), the W3C StatusList2021 privacy minimum. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L14) |
+| `STATUS_LIST_MAX_CAPACITY` | Largest list in entries: the network verifier refuses a decoded list above 1 MiB. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L16) |
+| `STATUS_LIST_MAX_VALIDITY_SECS` | Longest list validity (`exp - iat`) the SDK signs: 7 days. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L20) |
+| `STATUS_LIST_MEDIA_TYPE` | Media type of a signed status list: a compact JWT (RFC 7519 §10.3.1). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L22) |
+| `STATUS_LIST_URL_MAX_BYTES` | Longest `statusListCredential` URL the network verifier accepts, in bytes. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L18) |
 | `VP_NONCE_DOMAIN` | Domain separator for deriving a wallet presentation nonce from the operation context. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/binding.ts#L12) |
 | `VP_SESSION_NONCE_DOMAIN` | Domain of the session-mode nonce ([vpSessionNonce](#vpsessionnonce)): a new name, so it never equals a plain nonce. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/binding.ts#L94) |

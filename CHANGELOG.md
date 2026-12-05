@@ -30,15 +30,12 @@ never does.
   production-posture network such as Fuji refuses every credential without a revocation
   `credentialStatus`, and `credentials.issue` could not add one. `statusLists.open({issuer, url,
   store})` keeps a durable index ledger (allocate never reuses an index; revoke/unrevoke; `sign`
-  emits a StatusList2021 VC-JWT with a strictly increasing `iat`); `statusLists.host()` publishes
-  it to the network's hosted status service (`listUrl` is deterministic, so a credential names
-  its URL before the first publication). `credentials.issue({..., status})` writes the entry as a
-  plain, always-disclosed claim; `status` is optional and omitting it changes nothing. The testnet
-  network profile gains `statusHostUrl`. The tutorials now reuse one issuer and its ledger from
-  `.tasra/issuer` and issue every credential with a status on the hosted service.
-- `services/status-host`: the hosted StatusList2021 service (signature-authenticated uploads,
-  rollback refusal, bounded storage) and its Fuji deployment set in `deploy/fuji/status-host`.
-  Not part of the npm package.
+  emits a StatusList2021 VC-JWT with a strictly increasing `iat`). The issuer serves the signed
+  list at its own HTTPS `url`; the network fetches it but does not host it.
+  `credentials.issue({..., status})` writes the entry as a plain, always-disclosed claim; `status`
+  is optional and omitting it changes nothing. The tutorials reuse one issuer and its ledger from
+  `.tasra/issuer`; with `TASRA_STATUS_LIST_URL` set they issue every credential with a status and
+  write the signed list for the issuer to serve.
 
 - Owner-signature builders for decryption and identity-key extraction (`/committee`). A slot
   with a registered owner key refuses these requests without the owner's Ed25519 signature,

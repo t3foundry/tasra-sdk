@@ -174,16 +174,13 @@ readonly credentials: {
 };
 ```
 
-**statusLists** — Issuer revocation lists: `open` a durable list ledger to allocate, revoke and sign, and `host`
-a hosted status service client. `host()` without a base URL uses this network's service
-(testnet only); production-posture networks refuse credentials without a revocation status.
+**statusLists** — Issuer revocation lists: `open` a durable list ledger to allocate, revoke and sign. The issuer
+serves the signed list at its own HTTPS URL; production-posture networks refuse credentials
+without a revocation status.
 
 ```ts
 readonly statusLists: {
     open: typeof openStatusList;
-    host: (baseUrl?: string, options?: {
-        fetchImpl?: typeof fetch;
-    }) => StatusHost;
 };
 ```
 
@@ -507,7 +504,7 @@ declare class TasraApplicationError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 54 functions</summary>
+<summary>Browse 51 functions</summary>
 
 - [acceptSessionGrant](#acceptsessiongrant)
 - [admitSlotPolicySequence](#admitslotpolicysequence)
@@ -530,7 +527,6 @@ Operations you can import and call.
 - [decryptBatchInSession](#decryptbatchinsession)
 - [decryptInSession](#decryptinsession)
 - [defineDeployment](#definedeployment)
-- [hostedStatusListUrl](#hostedstatuslisturl)
 - [identityApprover](#identityapprover)
 - [issueCredential](#issuecredential)
 - [issueSlotPolicyBootstrap](#issueslotpolicybootstrap)
@@ -556,9 +552,7 @@ Operations you can import and call.
 - [slotPolicyHash](#slotpolicyhash)
 - [slotPolicyRequestTypedData](#slotpolicyrequesttypeddata)
 - [slotPolicyTypedData](#slotpolicytypeddata)
-- [statusHost](#statushost)
 - [statusListEntry](#statuslistentry)
-- [statusListIssuerKey](#statuslistissuerkey)
 - [toViemAccount](#toviemaccount)
 - [verifyCredential](#verifycredential)
 - [verifySlotPolicyBootstrap](#verifyslotpolicybootstrap)
@@ -1231,30 +1225,6 @@ declare function defineDeployment(value: TasraDeployment): Readonly<TasraDeploym
 
 Returns: ` Readonly<TasraDeployment> `.
 
-### hostedStatusListUrl
-
-The URL a hosted status service serves an issuer's named list at:
-`<baseUrl>/v1/lists/<statusListIssuerKey(issuer)>/<name>`. Deterministic, so a credential can
-name the URL before the list's first publication.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L322)
-
-Import: `import {hostedStatusListUrl} from '@t3foundry/tasra-sdk/app'`
-
-```ts
-declare function hostedStatusListUrl(baseUrl: string, issuerDid: string, name: string): string;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` baseUrl ` | ` string ` | HTTPS origin (and optional path prefix) of the status service. |
-| ` issuerDid ` | ` string ` | Issuer DID. |
-| ` name ` | ` string ` | List name matching ` STATUS_LIST_NAME_PATTERN `. |
-
-Returns: ` string `.
-
-Return details: The list URL.
-
 ### identityApprover
 
 Adapt an SDK Ed25519 identity to native approval signatures without exporting its key.
@@ -1464,7 +1434,7 @@ Returns: ` Promise<DecryptSession> `.
 Open (or create) an issuer's revocation list. The ledger is keyed by the list URL in `store`,
 bound to the issuer, URL and capacity, and refuses any later mismatch.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L120)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L119)
 
 Import: `import {openStatusList} from '@t3foundry/tasra-sdk/app'`
 
@@ -1890,36 +1860,11 @@ declare function slotPolicyTypedData(statement: SlotPolicyStatement): TypedDataD
 
 Returns: ` TypedDataDefinition<typeof POLICY_TYPES, 'SlotPolicy'> `.
 
-### statusHost
-
-Create a client for a hosted status-list service. With no `baseUrl`, a `chainId` selects the
-network profile's service (testnet only; local networks host their own lists).
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L203)
-
-Import: `import {statusHost} from '@t3foundry/tasra-sdk/app'`
-
-```ts
-declare function statusHost(options: {
-    baseUrl?: string;
-    chainId?: number;
-    fetchImpl?: typeof fetch;
-}): StatusHost;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` options ` | ` { baseUrl?: string; chainId?: number; fetchImpl?: typeof fetch; } ` | Base URL or chain ID, and an optional HTTP implementation. |
-
-Returns: ` StatusHost `.
-
-Return details: The client.
-
 ### statusListEntry
 
 The `credentialStatus` entry naming one bit of a list.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L176)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L172)
 
 Import: `import {statusListEntry} from '@t3foundry/tasra-sdk/app'`
 
@@ -1935,27 +1880,6 @@ declare function statusListEntry(url: string, index: number): CredentialStatusEn
 Returns: ` CredentialStatusEntry `.
 
 Return details: A StatusList2021Entry with purpose `revocation`.
-
-### statusListIssuerKey
-
-The hosted status service's path key for an issuer: the first 32 hex characters of
-SHA-256(UTF-8 issuer DID).
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L308)
-
-Import: `import {statusListIssuerKey} from '@t3foundry/tasra-sdk/app'`
-
-```ts
-declare function statusListIssuerKey(issuerDid: string): string;
-```
-
-| Parameter | Type | Description |
-|---|---|---|
-| ` issuerDid ` | ` string ` | Issuer DID. |
-
-Returns: ` string `.
-
-Return details: 32 lowercase hex characters.
 
 ### toViemAccount
 
@@ -2069,7 +1993,7 @@ Return details: The normalized request.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 85 types</summary>
+<summary>Browse 84 types</summary>
 
 - [ApplicationDeployment](#applicationdeployment)
 - [ApplicationErrorCode](#applicationerrorcode)
@@ -2144,7 +2068,6 @@ Options, data structures and return types.
 - [SlotPolicyRequest](#slotpolicyrequest)
 - [SlotPolicyStatement](#slotpolicystatement)
 - [SlotTrust](#slottrust)
-- [StatusHost](#statushost-1)
 - [TasraApplication](#tasraapplication)
 - [TasraApplicationConfig](#tasraapplicationconfig)
 - [TasraClientOptions](#tasraclientoptions)
@@ -2504,7 +2427,7 @@ Fields:
 
 The `credentialStatus` claim a credential carries to name its revocation bit.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L34)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L30)
 
 ```ts
 export interface CredentialStatusEntry {
@@ -2901,7 +2824,7 @@ Fields:
 
 An issuer's revocation list backed by a durable ledger.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L55)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L54)
 
 ```ts
 export interface IssuerStatusList {
@@ -3125,7 +3048,7 @@ Fields:
 
 Issuer, list URL and durable ledger store for [openStatusList](#openstatuslist).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L31)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L30)
 
 ```ts
 export interface OpenStatusListOptions {
@@ -3139,7 +3062,7 @@ export interface OpenStatusListOptions {
 Fields:
 
 - **` issuer `**: The credential issuer; it alone signs the list.
-- **` url `**: HTTPS URL the list is served from; see ` StatusHost.listUrl `. Fixed for the ledger's life.
+- **` url `**: HTTPS URL the issuer serves the signed list at. Fixed for the ledger's life.
 - **` store `**: Durable private store for the allocation ledger. Defaults to an in-memory store, which loses every allocation and revocation when the process exits: use createFileStore or createIndexedDbStore for real credentials.
 - **` capacity `**: Entries in the list, a multiple of 8; defaults to 131072. Fixed when the ledger is created.
 
@@ -3582,7 +3505,7 @@ Fields:
 
 Validity and clock overrides for ` IssuerStatusList.sign `.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L47)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L46)
 
 ```ts
 export interface SignStatusListOptions {
@@ -3834,28 +3757,6 @@ Fields:
 - **` quorum `**: Signatures from the slot's drawn committee required.
 - **` ruleHash `**: keccak256 of the slot's raw rule, when the application holds the rule (its owner, or anyone the rule was shared with). With it, a grant naming another rule for the slot is refused here. Without it the grant's rule hash is taken as the drawn quorum signed it; the keepers still check it against the rule they hold.
 - **` seed `**: The beacon seed of the grant's epoch, `beacon.seedAt(epoch)`, read from the chain: a grant on any other seed is refused.
-
-### StatusHost
-
-A client for a hosted status-list service.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L178)
-
-```ts
-export interface StatusHost {
-    readonly baseUrl: string;
-    listUrl(issuer: string | Pick<TasraIdentity, 'did'>, name: string): string;
-    publish(listJwt: string, options?: {
-        signal?: AbortSignal;
-    }): Promise<string>;
-}
-```
-
-Fields:
-
-- **` baseUrl `**: The service base URL, without a trailing slash.
-- **` listUrl `**: The URL the service serves an issuer's named list at; usable before the first publication.
-- **` publish `**: Upload a signed list to the URL in its `vc.id`. The service accepts it only when it verifies under the issuer DID, names exactly that URL, and its `iat` is later than the stored list's.
 
 ### TasraApplication
 
@@ -4151,4 +4052,4 @@ Shared values and contract definitions.
 | `SLOT_POLICY_MAX_LIFETIME_SECS` | Longest lifetime of one slot policy statement, in seconds (one day). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L31) |
 | `SLOT_POLICY_REQUEST_DOMAIN_NAME` | EIP-712 domain name of a holder application's policy retrieval request. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L29) |
 | `SLOT_POLICY_REQUEST_MAX_AGE_SECS` | Longest age of a policy retrieval request, in seconds. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L33) |
-| `STATUS_LIST_DEFAULT_CAPACITY` | Default list size in entries (16 KiB of bits), the W3C StatusList2021 privacy minimum. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L16) |
+| `STATUS_LIST_DEFAULT_CAPACITY` | Default list size in entries (16 KiB of bits), the W3C StatusList2021 privacy minimum. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L14) |

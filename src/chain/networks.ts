@@ -21,11 +21,6 @@ export interface NetworkPreset {
   readonly governance: Readonly<{delaySecs: number; floorSecs: number}>
   /** Deployment-policy flag carried by the profile; the SDK does not use it to establish network readiness. */
   readonly productionPosture: boolean
-  /**
-   * Hosted StatusList2021 service for credential issuers, when the profile has one (testnet).
-   * Absent for local networks, which host their own lists.
-   */
-  readonly statusHostUrl?: string
 }
 /**
  * Validated network profile with a concrete EURC contract address.

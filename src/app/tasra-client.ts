@@ -4,7 +4,7 @@ import {resolveApplicationManifest, loadApplicationManifest, type ApplicationMan
 import {createApplicationSlot, type ApplicationStore, type CreateApplicationSlot, type SlotCreationProgress} from './ready-slot.js'
 import {createLocalWallet, connectWallet, createSlotWallet} from './wallet.js'
 import {createIdentity, issueCredential, verifyCredential, credentialPolicy, credentialAuthorization, presentCredentials} from './identity.js'
-import {openStatusList, statusHost, type StatusHost} from './status-lists.js'
+import {openStatusList} from './status-lists.js'
 
 /**
  * Network manifest and optional wallet, storage and transport adapters for an application.
@@ -91,14 +91,11 @@ export class TasraClient {
    */
   readonly credentials = {issue: issueCredential, verify: verifyCredential, policy: credentialPolicy, authorize: credentialAuthorization, present: presentCredentials}
   /**
-   * Issuer revocation lists: `open` a durable list ledger to allocate, revoke and sign, and `host`
-   * a hosted status service client. `host()` without a base URL uses this network's service
-   * (testnet only); production-posture networks refuse credentials without a revocation status.
+   * Issuer revocation lists: `open` a durable list ledger to allocate, revoke and sign. The issuer
+   * serves the signed list at its own HTTPS URL; production-posture networks refuse credentials
+   * without a revocation status.
    */
-  readonly statusLists: {
-    open: typeof openStatusList
-    host: (baseUrl?: string, options?: {fetchImpl?: typeof fetch}) => StatusHost
-  }
+  readonly statusLists: {open: typeof openStatusList}
   /**
    * Create a key-backed wallet, connect an external wallet or adapt an ECDSA slot.
    */
@@ -125,10 +122,7 @@ export class TasraClient {
     this.chain = app.chain
     this.verifierAgentUrl = options.verifierAgentUrl ?? resolved.verifierAgentUrl
     this.check = app.check
-    this.statusLists = {
-      open: openStatusList,
-      host: (baseUrl, config = {}) => statusHost({...(baseUrl !== undefined ? {baseUrl} : {chainId: app.deployment.chainId}), fetchImpl: config.fetchImpl ?? options.fetchImpl}),
-    }
+    this.statusLists = {open: openStatusList}
     this.wallets = {
       create: config => createLocalWallet(app.deployment, config),
       connect: provider => connectWallet(app.deployment, provider),

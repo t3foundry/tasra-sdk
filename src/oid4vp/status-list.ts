@@ -6,8 +6,6 @@
 // the URL it is fetched from, `credentialSubject.id` naming the same list, a REQUIRED `exp`, a
 // signed `iat`, `statusPurpose: "revocation"`, and a list issuer equal to the credential issuer.
 // Bit order is most-significant-bit first: index 0 is the high bit of byte 0.
-import {sha256} from '@noble/hashes/sha256'
-import {bytesToHex} from '@noble/hashes/utils'
 import {b64url, b64urlDecode, decodeJson, jwkFromDid, signCompactJws, utf8, verifyCompactJws} from './jose.js'
 import type {SdJwtIssuer} from './sd-jwt.js'
 import {validatePublicKey} from '../internal/didKey.js'
@@ -18,12 +16,10 @@ export const STATUS_LIST_DEFAULT_CAPACITY = 131_072
 export const STATUS_LIST_MAX_CAPACITY = 8 * 1024 * 1024
 /** Longest `statusListCredential` URL the network verifier accepts, in bytes. */
 export const STATUS_LIST_URL_MAX_BYTES = 2048
-/** Longest list validity (`exp - iat`) the SDK signs and the hosted status service accepts: 7 days. */
+/** Longest list validity (`exp - iat`) the SDK signs: 7 days. */
 export const STATUS_LIST_MAX_VALIDITY_SECS = 7 * 86_400
 /** Media type of a signed status list: a compact JWT (RFC 7519 §10.3.1). */
 export const STATUS_LIST_MEDIA_TYPE = 'application/jwt'
-/** Grammar of a hosted status-list name: lowercase letters, digits and hyphens, 1-64 characters. */
-export const STATUS_LIST_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 const MAX_DECODED_BYTES = STATUS_LIST_MAX_CAPACITY / 8
 // The verifier refuses an `iat` more than 60 s ahead of its clock; the list is signed for now.
@@ -297,44 +293,4 @@ export function verifyStatusListCredential(jwt: string, options: VerifyStatusLis
     if (notBefore > now) throw new Error('Status list is not yet valid')
   }
   return {issuer, url, issuedAt: iat, ...(notBefore !== undefined ? {notBefore} : {}), expiresAt: exp, encodedList: subject.encodedList, algorithm: header.alg}
-}
-
-/**
- * The hosted status service's path key for an issuer: the first 32 hex characters of
- * SHA-256(UTF-8 issuer DID).
- * @param issuerDid Issuer DID.
- * @returns 32 lowercase hex characters.
- */
-export function statusListIssuerKey(issuerDid: string): string {
-  if (typeof issuerDid !== 'string' || !/^did:[a-z0-9]+:[^\s#]+$/.test(issuerDid)) throw new Error('Issuer must be a DID without a fragment')
-  return bytesToHex(sha256(utf8(issuerDid))).slice(0, 32)
-}
-
-/**
- * The URL a hosted status service serves an issuer's named list at:
- * `<baseUrl>/v1/lists/<statusListIssuerKey(issuer)>/<name>`. Deterministic, so a credential can
- * name the URL before the list's first publication.
- * @param baseUrl HTTPS origin (and optional path prefix) of the status service.
- * @param issuerDid Issuer DID.
- * @param name List name matching {@link STATUS_LIST_NAME_PATTERN}.
- * @returns The list URL.
- */
-export function hostedStatusListUrl(baseUrl: string, issuerDid: string, name: string): string {
-  if (typeof name !== 'string' || !STATUS_LIST_NAME_PATTERN.test(name)) throw new Error('Status list name must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit')
-  return assertStatusListUrl(`${statusServiceBase(baseUrl)}/v1/lists/${statusListIssuerKey(issuerDid)}/${name}`)
-}
-
-/**
- * Normalize a status service base URL: HTTPS, without credentials, query or fragment, and without
- * a trailing slash.
- * @param baseUrl Candidate base URL.
- * @returns The base URL without a trailing slash.
- */
-export function statusServiceBase(baseUrl: string): string {
-  let parsed: URL
-  try { parsed = new URL(baseUrl) } catch { throw new Error('Status service URL must be absolute') }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new Error('Status service URL must be HTTPS without credentials, query or fragment')
-  }
-  return parsed.href.replace(/\/+$/, '')
 }

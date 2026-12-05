@@ -1,21 +1,19 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it} from 'vitest'
 import fc from 'fast-check'
 import {gunzipSync, gzipSync} from 'node:zlib'
 import {mkdtempSync, readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {p256} from '@noble/curves/p256'
-import {sha256} from '@noble/hashes/sha256'
 import {bytesToHex} from '@noble/hashes/utils'
 import {createIdentity, issueCredential, verifyCredential} from '../../src/app/identity.js'
-import {openStatusList, statusHost} from '../../src/app/status-lists.js'
+import {openStatusList} from '../../src/app/status-lists.js'
 import {createMemoryStore} from '../../src/app/memory-store.js'
 import {createFileStore} from '../../src/app/node.js'
-import {NETWORKS} from '../../src/chain/networks.js'
 import {decodeJson, ed25519HolderKey, holderSigner, signCompactJws} from '../../src/oid4vp/jose.js'
 import {p256DidKeyIssuer, parseSdJwt} from '../../src/oid4vp/sd-jwt.js'
-import {decodeStatusList, encodeStatusList, hostedStatusListUrl, signStatusListCredential, statusListBit, statusListBits,
-  statusListCredentialClaims, statusListEntry, statusListIssuerKey, verifyStatusListCredential} from '../../src/oid4vp/status-list.js'
+import {decodeStatusList, encodeStatusList, signStatusListCredential, statusListBit, statusListBits,
+  statusListCredentialClaims, statusListEntry, verifyStatusListCredential} from '../../src/oid4vp/status-list.js'
 
 const URL_A = 'https://status.example/v1/lists/00112233445566778899aabbccddeeff/a'
 const claimsOf = (jwt: string) => decodeJson<Record<string, any>>(jwt.split('.')[1]!)
@@ -193,32 +191,5 @@ describe('credentials.issue status', () => {
     expect(() => issueCredential({issuer, holder, type: 'Member', claims: {}, status: {listUrl: 'http://x.example/l', index: 1}})).toThrow(/HTTPS/)
     expect(() => issueCredential({issuer, holder, type: 'Member', claims: {}, status: {listUrl: URL_A, index: -1}})).toThrow()
     expect(() => issueCredential({issuer, holder, type: 'Member', claims: {}, status: {...statusListEntry(URL_A, 1), statusListIndex: '01'}})).toThrow(/canonical/)
-  })
-})
-
-describe('hosted status service client', () => {
-  it('derives the list URL from the issuer DID deterministically', () => {
-    const did = 'did:jwk:example'
-    expect(statusListIssuerKey(did)).toBe(bytesToHex(sha256(new TextEncoder().encode(did))).slice(0, 32))
-    expect(hostedStatusListUrl('https://status.example/', did, 'staff')).toBe(`https://status.example/v1/lists/${statusListIssuerKey(did)}/staff`)
-    expect(() => hostedStatusListUrl('https://status.example', did, '../x')).toThrow(/name/)
-    expect(() => hostedStatusListUrl('https://status.example', did, 'A')).toThrow(/name/)
-    expect(() => hostedStatusListUrl('http://status.example', did, 'a')).toThrow(/HTTPS/)
-    expect(statusHost({chainId: 43113}).baseUrl).toBe(NETWORKS.testnet.statusHostUrl)
-    expect(() => statusHost({chainId: 43112})).toThrow(/No hosted status service/)
-  })
-  it('publishes with PUT, the JWT media type and no redirects, and reports refusals', async () => {
-    const issuer = createIdentity(), fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}', {status: 201}))
-    const host = statusHost({baseUrl: 'https://status.example', fetchImpl}), url = host.listUrl(issuer, 'staff')
-    const list = await openStatusList({issuer, url, capacity: 64}), jwt = await list.sign()
-    expect(await host.publish(jwt)).toBe(url)
-    const [target, init] = fetchImpl.mock.calls[0]!
-    expect(target).toBe(url)
-    expect(init).toMatchObject({method: 'PUT', body: jwt, headers: {'content-type': 'application/jwt'}, redirect: 'error'})
-    fetchImpl.mockResolvedValueOnce(Response.json({error: 'iat must be later than the stored list'}, {status: 409}))
-    await expect(host.publish(jwt)).rejects.toThrow(/HTTP 409 \(iat must be later/)
-    const other = await openStatusList({issuer, url: 'https://elsewhere.example/v1/lists/x/staff', capacity: 64})
-    await expect(host.publish(await other.sign())).rejects.toThrow(/not this service/)
-    await expect(host.publish('nope')).rejects.toThrow(/compact JWT/)
   })
 })

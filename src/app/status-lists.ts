@@ -1,13 +1,12 @@
-// Issuer-side revocation lists: a durable index ledger, revoke/unrevoke, signing, and a client
-// for a hosted status service. A real issuer must never reuse an index or forget a revocation,
+// Issuer-side revocation lists: a durable index ledger, revoke/unrevoke and signing. The issuer
+// serves the signed list at its own HTTPS URL. A real issuer must never reuse an index or forget a revocation,
 // so the ledger lives in an ApplicationStore the issuer keeps (createFileStore on Node,
 // createIndexedDbStore in a browser); the in-memory default is for tests and demos only.
 import {sha256} from '@noble/hashes/sha256'
 import {bytesToHex} from '@noble/hashes/utils'
-import {decodeJson, utf8} from '../oid4vp/jose.js'
-import {assertStatusListCapacity, assertStatusListUrl, hostedStatusListUrl, signStatusListCredential, statusListBits, statusListEntry, statusServiceBase,
-  STATUS_LIST_DEFAULT_CAPACITY, STATUS_LIST_MAX_VALIDITY_SECS, STATUS_LIST_MEDIA_TYPE, type CredentialStatusEntry} from '../oid4vp/status-list.js'
-import {NETWORKS, networkNameForChain} from '../chain/networks.js'
+import {utf8} from '../oid4vp/jose.js'
+import {assertStatusListCapacity, assertStatusListUrl, signStatusListCredential, statusListBits, statusListEntry,
+  STATUS_LIST_DEFAULT_CAPACITY, STATUS_LIST_MAX_VALIDITY_SECS, type CredentialStatusEntry} from '../oid4vp/status-list.js'
 import {createMemoryStore} from './memory-store.js'
 import type {ApplicationStore} from './ready-slot.js'
 import type {TasraIdentity} from './identity.js'
@@ -31,7 +30,7 @@ interface Ledger {
 export interface OpenStatusListOptions {
   /** The credential issuer; it alone signs the list. */
   issuer: TasraIdentity
-  /** HTTPS URL the list is served from; see {@link StatusHost.listUrl}. Fixed for the ledger's life. */
+  /** HTTPS URL the issuer serves the signed list at. Fixed for the ledger's life. */
   url: string
   /**
    * Durable private store for the allocation ledger. Defaults to an in-memory store, which loses
@@ -174,55 +173,3 @@ export async function openStatusList(options: OpenStatusListOptions): Promise<Is
   })
 }
 
-/** A client for a hosted status-list service. */
-export interface StatusHost {
-  /** The service base URL, without a trailing slash. */
-  readonly baseUrl: string
-  /**
-   * The URL the service serves an issuer's named list at; usable before the first publication.
-   * @param issuer Issuer DID or identity.
-   * @param name List name: 1-64 lowercase letters, digits or hyphens.
-   */
-  listUrl(issuer: string | Pick<TasraIdentity, 'did'>, name: string): string
-  /**
-   * Upload a signed list to the URL in its `vc.id`. The service accepts it only when it verifies
-   * under the issuer DID, names exactly that URL, and its `iat` is later than the stored list's.
-   * @param listJwt Signed list from {@link IssuerStatusList.sign}.
-   * @param options Optional cancellation.
-   * @returns The public list URL.
-   */
-  publish(listJwt: string, options?: {signal?: AbortSignal}): Promise<string>
-}
-
-/**
- * Create a client for a hosted status-list service. With no `baseUrl`, a `chainId` selects the
- * network profile's service (testnet only; local networks host their own lists).
- * @param options Base URL or chain ID, and an optional HTTP implementation.
- * @returns The client.
- */
-export function statusHost(options: {baseUrl?: string; chainId?: number; fetchImpl?: typeof fetch}): StatusHost {
-  const configured = options.baseUrl ?? (options.chainId !== undefined ? NETWORKS[networkNameForChain(options.chainId)].statusHostUrl : undefined)
-  if (!configured) throw new Error('No hosted status service is configured for this network; pass baseUrl')
-  const baseUrl = statusServiceBase(configured), fetchImpl = options.fetchImpl ?? fetch
-  const listUrl = (issuer: string | Pick<TasraIdentity, 'did'>, name: string) => hostedStatusListUrl(baseUrl, typeof issuer === 'string' ? issuer : issuer.did, name)
-  return Object.freeze({
-    baseUrl, listUrl,
-    async publish(listJwt: string, publishOptions: {signal?: AbortSignal} = {}) {
-      if (typeof listJwt !== 'string' || listJwt.split('.').length !== 3) throw new Error('Status list must be a compact JWT')
-      const claims = decodeJson<{iss?: unknown; vc?: {id?: unknown}}>(listJwt.split('.')[1]!)
-      const url = claims?.vc?.id
-      if (typeof url !== 'string' || typeof claims.iss !== 'string') throw new Error('Status list must name its issuer and URL')
-      const name = url.slice(url.lastIndexOf('/') + 1)
-      if (listUrl(claims.iss, name) !== url) throw new Error('Status list URL is not this service\'s URL for its issuer')
-      const signals = [publishOptions.signal, AbortSignal.timeout(15_000)].filter((s): s is AbortSignal => s !== undefined)
-      const response = await fetchImpl(url, {method: 'PUT', body: listJwt, headers: {'content-type': STATUS_LIST_MEDIA_TYPE}, redirect: 'error', signal: AbortSignal.any(signals)})
-      if (response.status !== 200 && response.status !== 201) {
-        const text = (await response.text().catch(() => '')).slice(0, 300)
-        let reason = text
-        try { const parsed = JSON.parse(text) as {error?: unknown}; if (typeof parsed.error === 'string') reason = parsed.error } catch { /* not JSON */ }
-        throw new Error(`Status list publication refused: HTTP ${response.status}${reason ? ` (${reason})` : ''}`)
-      }
-      return url
-    },
-  })
-}
