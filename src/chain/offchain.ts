@@ -1,10 +1,10 @@
-import {httpError} from '../errors.js'
+import {httpError, type RetiredRoute, RETIRED_ROUTES} from '../errors.js'
 // Off-chain read clients for the live network (keykeeper-node + verifier).
 //
-// Unlike the browser-oriented nodeClient.ts (which routes through a CORS proxy),
-// these are direct server-to-server reads for the explorer's aggregator: a node
-// or verifier base URL in, a typed status object out, with a built-in timeout.
-// All endpoints here are the public, unauthenticated read surface.
+// Direct server-to-server reads for the explorer's aggregator: a node or verifier
+// base URL in, a typed status object out, with a built-in timeout. Most endpoints
+// here are public and unauthenticated; `nodeApi.keys`, `nodeApi.keySlot` and
+// `nodeApi.metering` are not (see `FetchOpts.jwt`).
 
 /**
  * Timeout and optional bearer authorization for direct service reads.
@@ -12,18 +12,25 @@ import {httpError} from '../errors.js'
 export interface FetchOpts {
   /** Per-request timeout in ms (default 4000). */
   timeoutMs?: number
-  /** Bearer JWT, for the few authenticated reads (metering/audit). */
+  /**
+   * Bearer JWT for the authenticated keeper reads. `nodeApi.keys` and `nodeApi.keySlot`
+   * require one (a keeper answers 401 without it); a user token comes from a verifier JWT
+   * route that current networks no longer serve, so on those networks these reads need an
+   * operator's admin token. `nodeApi.metering` additionally needs the keeper to keep
+   * `metering_bearer_route` on: by default it is off, the route is unrouted (404, raised as
+   * `RouteRetiredError`), and meter reads use `GET /v1/metering/:id/signed`.
+   */
   jwt?: string
 }
 
-async function fetchJson<T>(url: string, opts: FetchOpts = {}): Promise<T> {
+async function fetchJson<T>(url: string, opts: FetchOpts = {}, retired?: RetiredRoute): Promise<T> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 4000)
   try {
     const headers: Record<string, string> = {}
     if (opts.jwt) headers.Authorization = `Bearer ${opts.jwt}`
     const res = await fetch(url, {signal: ctrl.signal, headers})
-    if (!res.ok) throw await httpError(res, url)
+    if (!res.ok) throw await httpError(res, url, undefined, retired)
     return (await res.json()) as T
   } finally {
     clearTimeout(t)
@@ -161,7 +168,7 @@ export const nodeApi = {
   heartbeat: (base: string, o?: FetchOpts) =>
     fetchJson<SignedHeartbeat>(`${trim(base)}/v1/heartbeat`, o),
   metering: (base: string, id: string, o?: FetchOpts) =>
-    fetchJson<MeteringReply>(`${trim(base)}/v1/metering/${id}`, o),
+    fetchJson<MeteringReply>(`${trim(base)}/v1/metering/${id}`, o, RETIRED_ROUTES.metering),
   metrics: (base: string, o?: FetchOpts) =>
     fetchText(`${trim(base)}/metrics`, o),
 }

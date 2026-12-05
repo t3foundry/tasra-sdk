@@ -1,18 +1,13 @@
-// Verifier auth (the DCQL-gated JWT lifecycle) + the DCQL policy grammar that gates it.
+// Verifier admin credentials + client-side JWT inspection.
 export {
-  redeemRenewalToken,
-  createRenewal,
-  revokeRenewal,
   redeemCredential,
   issueAdminCredential,
   revokeSlotUser,
-  verifyPresentation,
-  verifyVpJwt,
   decodeJwtClaims,
   jwtExpMs,
   isJwtExpiringSoon,
 } from './verifier.js'
-export type {RenewalGrant, IssuedToken, JwtClaims, RedemptionGrant} from './verifier.js'
+export type {IssuedToken, JwtClaims, RedemptionGrant} from './verifier.js'
 // F1/F4 holder proof-of-possession.
 export {
   credentialsCommitment,

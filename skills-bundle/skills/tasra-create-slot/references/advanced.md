@@ -123,8 +123,8 @@ await writer.fundSlot(slotId, tsraAmount)
 // 8. the per-request verifier policy — REQUIRED before any committee-path operation.
 //    Until it is set, ibeExtractRequest / ibeDecryptRequest / createCommitteeSlotClient all fail
 //    with `slot 0x… has no verifierPolicy (committee path not wired); use the JWT path`, and
-//    nothing in the steps above reveals that. The managed JWT path (Session.decrypt) does not
-//    need it, so set it only for slots that will serve the committee or IBE paths.
+//    nothing in the steps above reveals that. (The SDK no longer has a JWT path, so every slot
+//    an application operates through the SDK needs it.)
 //    `committee` verifiers are drawn per request and `quorum` of them must co-sign (both uint16);
 //    committee cannot exceed the on-chain verifier set.
 const verifierCount = (await resolveVerifierDirectory(chain)).length
@@ -167,7 +167,7 @@ you type: "Registry membership alone never selects a service." A `{url, forwarde
 is the old shape and no longer compiles.
 
 ```ts
-import {SERVICE_TYPES, readApprovedServiceRecord} from '@t3foundry/tasra-sdk/chain'
+import {SERVICE_TYPES, readApprovedServiceRecord, requireAddress, createTasraWriteClient} from '@t3foundry/tasra-sdk/chain'
 import type {RegisteredRelayConfig, ServiceApproval} from '@t3foundry/tasra-sdk/chain'
 import {createNodeRelayTransport} from '@t3foundry/tasra-sdk/chain/node'   // NOTE the /chain/node subpath
 
@@ -385,10 +385,9 @@ new sovereign account. Gas sponsorship is described under "Gas: who pays".
 
 `createSlot` options worth knowing: `rulePolicy` pins an amendment authority in
 the same transaction — do this here, not with `setRulePolicy` afterwards, which loses a
-race against DKG and leaves the rule immutable for good (see "Amending a slot's rule"); `exportable: true` allows raw shard export, which is
-what the managed `Session.decrypt` needs — without it the keepers refuse shard
-release (403) and the slot is decrypted over the threshold instead; use it only
-for personal-vault or recovery slots; `tags` filters the committee draw and
+race against DKG and leaves the rule immutable for good (see "Amending a slot's rule"); `exportable: true` marks a slot whose
+shards a keeper may export; current keepers retire unsealed shard delivery and the SDK has no
+call that assembles a slot key, so slots are decrypted over the threshold either way; `tags` filters the committee draw and
 **defaults to `['keykeeper']`** — there is no unfiltered draw, so size `n` against the
 tagged pool as step 3 does.
 

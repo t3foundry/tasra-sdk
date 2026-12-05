@@ -65,11 +65,6 @@ describe('structured signing intents', () => {
 })
 
 describe('small kept helpers', () => {
-  it('the retired custody and unsealed decryption entry points refuse before any request', async () => {
-    const {decryptCustody, decryptWithShardDelivery} = await import('../../src/decryption/client.js')
-    await expect(decryptCustody({} as never)).rejects.toThrow(/retired/)
-    await expect(decryptWithShardDelivery({} as never)).rejects.toThrow(/retired/)
-  })
   it('sleep waits, and rejects with the signal\'s reason before or during the wait', async () => {
     const {sleep} = await import('../../src/internal/sleep.js')
     await sleep(1)

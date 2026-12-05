@@ -28,36 +28,27 @@ The keeper threshold and the number of human approvals are separate policies.
 
 The following capabilities remain available for integrations needing explicit
 protocol control or older deployment interfaces. Check deployment compatibility
-before choosing a managed-session or direct committee route.
+before choosing a direct committee route.
 
-- **Open a managed session** — `createTasraClient({nodes, verifier, identity})`
-  then `client.openSession(slot, auth)` returns a `Session` that holds the JWT +
-  assembled key, **auto-renews the JWT**, **re-assembles on rotation**, and exposes
-  `encrypt` / `decrypt` / `sign` / `signDigest` / `close`.
-- **…or open one from just a slot id, endpoints resolved from chain** — the chain-driven
-  surface in `@t3foundry/tasra-sdk/chain`: `createTasraSlotClient` (JWT path) and
-  `createCommitteeSlotClient` (committee path) discover the keeper nodes from the
-  slot's on-chain committee and **choose the verifier from the on-chain verifier set** — no
-  hardcoded node/verifier URLs.
-- **Assemble a key from the fleet** — fetch BLS shards from `k`-of-`n`
-  keykeeper-nodes and **Lagrange-assemble the master secret key in-process** (the
-  local-decrypt model — the nodes reveal their shards and you reconstruct the key), or leave
-  the key on the fleet and **decrypt over the threshold** so it's never reconstructed.
-  `fetchMpk`, `fetchAndAssembleKey`
+- **Open a slot client from just a slot id, endpoints resolved from chain** —
+  `createCommitteeSlotClient` in `@t3foundry/tasra-sdk/chain` discovers the keeper nodes
+  from the slot's on-chain committee and **chooses the verifier from the on-chain verifier
+  set** — no hardcoded node/verifier URLs.
+- **Read a slot's public key** — `fetchMpk` returns the group public key and epoch a
+  keeper serves.
 - **Encrypt / decrypt envelopes** — ChaCha20-Poly1305 over a BLS12-381 G2 ElGamal
   KEM, in a versioned `[KK]<base64>` wire envelope. `encryptEnvelope`,
   `decryptWithMasterKey`, `toBytes`/`fromBytes`, `buildTasraText`/`parseTasraPost`
-- **Sign** — FROST-Ed25519 (custody one-shot + client-coordinated shard-delivery,
-  with local aggregation) and threshold ECDSA for EVM EOAs. `signCustody`,
-  `signWithShardDelivery`, `signEoaDigest`, `aggregateFrostSignature`
-- **Decrypt over the threshold** — node-coordinated custody or client-side
-  share-combine that never assembles the key. `decryptCustody`,
-  `decryptWithShardDelivery`, `combineDecryptShares`
-- **Obtain & refresh DCQL-gated JWTs** — the full verifier credential lifecycle:
-  redeem a credential or renewal for a JWT, present signed VCs, mint admin
-  credentials, create/revoke renewals, and revoke a holder's slot access (re-keying
-  the slot). `redeemCredential`, `redeemRenewalToken`, `createRenewal`/`revokeRenewal`,
-  `issueAdminCredential`, `verifyVpJwt`/`verifyPresentation`, `revokeSlotUser`
+- **Sign** — committee FROST-Ed25519 and threshold ECDSA for EVM EOAs
+  (`committeeSign`, `committeeSignEoaDigest` in `/committee`), with local aggregation
+  and verification helpers. `aggregateFrostSignature`, `verifyFrostSignature`,
+  `ethSignatureV`, `addressFromEoaPubkey`, `signUserRequest`
+- **Decrypt over the threshold** — recipient-bound committee partials combined on the
+  client, so the key is never reconstructed. `decryptWithCommitteePartials`,
+  `combineDecryptShares`
+- **Administer verifier credentials** — mint a single-use admin credential, redeem it,
+  and revoke a holder's slot access (re-keying the slot). `issueAdminCredential`,
+  `redeemCredential`, `revokeSlotUser`
 - **Authorize with your own identity provider** — no wallet, no credentials: a
   user's DPoP-bound OAuth access token from your Keycloak / Auth0 tenant authorizes the
   operation through a Verifier Agent `oauth` session. `registeredOauthAuthorization` and
@@ -75,6 +66,19 @@ before choosing a managed-session or direct committee route.
   and usage charges. `httpFaucet` calls a compatible faucet supplied by the network;
   it does not discover a faucet or fund an account automatically.
 - **Read & write on-chain + network-service state** — the [`@t3foundry/tasra-sdk/chain`](chain.md) subpath.
+
+## Operator operations
+
+These network writes have no SDK wrapper. They belong to network operators and their
+services, and none returns anything to a slot creator or application. Use the network's
+`tasra-cli` or service where one exists.
+
+| Contract call | Intended caller | Performed by |
+|---|---|---|
+| `KeyRegistry.sweepExpiredCommit` | Anyone; the forfeited deposit goes to the Treasury, not the creator | `tasra-cli slot sweep-commit` |
+| `Settlement.challengeBatch` | An active accountant that did not sign the batch; it pays the bond | The accountant service, automatically |
+| `Settlement.claimCumulative` | Anyone; earnings are credited only to the named operator | `tasra-cli consolidated claim` |
+| `Settlement.claimCumulativeMany` | The accountant on payout duty | The accountant service's automatic payout |
 
 ---
 

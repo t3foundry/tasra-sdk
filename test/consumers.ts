@@ -52,8 +52,8 @@ import * as committee from '@t3foundry/tasra-sdk/committee';
 import * as oid4vp from '@t3foundry/tasra-sdk/oid4vp';
 import * as agent from '@t3foundry/tasra-sdk/verifier-agent';`
   write('types.ts', `${imports}
-const client: core.TasraClient = core.createTasraClient({nodes: ['https://example.invalid']});
-console.log(client, app.createTasra, chain.createTasraChainClient, committee.verifyCompoundToken, oid4vp, agent.createOid4vpSession);`)
+const failure: core.TasraError = new core.TasraError('typed root export', {retryable: false});
+console.log(failure, core.encryptEnvelope, app.createTasra, chain.createTasraChainClient, committee.verifyCompoundToken, oid4vp, agent.createOid4vpSession);`)
   write('tsconfig.json', JSON.stringify({compilerOptions: {target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', lib: ['ES2022', 'DOM'], types: [], strict: true, noEmit: true, skipLibCheck: false}, files: ['types.ts']}))
   run(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json'])
 
@@ -121,20 +121,20 @@ webpack({mode:'production',target:'web',performance:false,entry:process.cwd()+'/
   write('next-app/app/layout.jsx', 'export default function Layout({children}) { return <html><body>{children}</body></html> }')
   write('next-app/app/client.jsx', `'use client';
 import {useEffect, useState} from 'react';
-import {createDpopKey, createTasraClient} from '@t3foundry/tasra-sdk';
+import {createDpopKey, encryptEnvelope} from '@t3foundry/tasra-sdk';
 export default function Client() {
   const [status, setStatus] = useState('pending');
-  useEffect(() => { createDpopKey().then(() => setStatus(typeof createTasraClient)).catch(() => setStatus('failed')); }, []);
+  useEffect(() => { createDpopKey().then(() => setStatus(typeof encryptEnvelope)).catch(() => setStatus('failed')); }, []);
   return <p id="client">{status}</p>;
 }`)
   write('next-app/app/page.jsx', `import Client from './client';
-import {createTasraClient} from '@t3foundry/tasra-sdk';
+import {encryptEnvelope} from '@t3foundry/tasra-sdk';
 import {createTasraChainClient} from '@t3foundry/tasra-sdk/chain';
 import {createNodeServiceDiscoveryTransport} from '@t3foundry/tasra-sdk/chain/node';
 import {createFileStore} from '@t3foundry/tasra-sdk/app/node';
 import {TasraClient} from '@t3foundry/tasra-sdk/app';
 export default function Page() {
-  if ([createTasraClient, createTasraChainClient, createNodeServiceDiscoveryTransport, createFileStore, TasraClient].some(v => typeof v !== 'function')) throw new Error('Missing server exports');
+  if ([encryptEnvelope, createTasraChainClient, createNodeServiceDiscoveryTransport, createFileStore, TasraClient].some(v => typeof v !== 'function')) throw new Error('Missing server exports');
   return <main>Server imports passed<Client /></main>;
 }`)
   write('next-app/next.config.mjs', 'export default {experimental: {cpus: 2}}')

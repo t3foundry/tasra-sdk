@@ -114,17 +114,6 @@ Preserve the recovery record even if provisioning fails. Follow deployment instr
 to fund metering, configure verifier policy, and enroll the holder before application use.
 The example does not replace the deployment operator's lifecycle/recovery tooling.
 
-## Exportable personal vault
-
-An exportable slot is a separate custody choice. The holder can retain its master key;
-revocation does not prevent future local decryption with that key. Deployments requiring
-commit/reveal cannot create these slots with the current API, and the example refuses
-that combination rather than weakening the registry requirement.
-
-For an existing exportable BLS slot, configure the application inputs plus `KK_DCQL_RULE`
-and run `examples/personal-vault.ts`. This example uses one-shot VP authentication;
-it does not claim silent renewal.
-
 [Deployment responsibilities](DEVELOPER-EXPERIENCE.md) · [Glossary](glossary.md)
 
 ## Gas and usage credit

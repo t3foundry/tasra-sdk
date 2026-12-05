@@ -33,6 +33,7 @@ import {decodeOperationReceipt, type OperationReceipt} from './receipts.js'
 import {ibeVerifyShare} from '../crypto/ibe.js'
 import {withNetworkDeadline} from '../internal/network.js'
 import type {DualOperationProof} from './dual-operation.js'
+import {ibeExtractUserSignatureMarker, resolveOwnerSignature, type OwnerSigner} from './owner-signature.js'
 
 const strip0x = (s: string): string => (s.startsWith('0x') ? s.slice(2) : s)
 const base = (u: string): string => u.replace(/\/$/, '')
@@ -635,8 +636,12 @@ export interface IbeExtractOpts {
    */
   dualControl?: DualOperationProof
   /** Owner signature over `keccak256("keykeeper:ibe-extract:v1" || identity)` when the
-   *  slot has a registered `user_pubkey`. */
+   *  slot has a registered `user_pubkey`. See `signIbeExtractUserRequest`. */
   userSignature?: Uint8Array
+  /** Alternative to `userSignature`: called once per fan-out with
+   *  `ibeExtractUserSignatureMarker(identity)`; its 64-byte Ed25519 signature is sent
+   *  to every keeper. Pass at most one of the two. */
+  ownerSigner?: OwnerSigner
   /** Expected key epoch of the ciphertext; used to detect rotation. */
   ciphertextEpoch?: number
   /** Verifier membership proofs for the selected snapshot. */
@@ -773,6 +778,8 @@ export async function collectIbeExtractionPartials(
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
     throw new Error('Invalid extraction timeout')
   }
+  const identity = opts.identity
+  opts.userSignature = await resolveOwnerSignature(opts.userSignature, opts.ownerSigner, () => ibeExtractUserSignatureMarker(identity))
   opts.signal?.throwIfAborted()
   const controller = new AbortController()
   const requests = {...opts, signal: controller.signal}

@@ -9,8 +9,7 @@ provide operation details. Code fragments below assume their named inputs alread
 
 ## Choose a client
 
-Start new applications with `TasraClient` from `@t3foundry/tasra-sdk/app`. The runtime class
-is separate from the root module's existing `TasraClient` session-client type.
+Start new applications with `TasraClient` from `@t3foundry/tasra-sdk/app`.
 Install the latest SDK with `npm install @t3foundry/tasra-sdk@latest`; see
 [installation](installation.md) for runtime and TypeScript setup.
 
@@ -22,13 +21,11 @@ Install the latest SDK with `npm install @t3foundry/tasra-sdk@latest`; see
 | `createTasraChainClient` | `@t3foundry/tasra-sdk/chain` | Read contracts and discover the network | RPC, chain ID, deployment addresses |
 | `createTasraWriteClient` | `@t3foundry/tasra-sdk/chain` | Create slots, fund them, change on-chain state | Deployment configuration and funded transaction signer |
 | `createCommitteeSlotClient` | `@t3foundry/tasra-sdk/chain` | Credential-gated threshold encryption/decryption and FROST signing | Chain client, slot, holder, credentials and verifier proofs |
-| `createTasraSlotClient` | `@t3foundry/tasra-sdk/chain` | Chain-discovered managed sessions | Chain client, identity and session authentication |
-| `createTasraClient` | `@t3foundry/tasra-sdk` | Managed sessions with explicit endpoints | Keeper URLs and session authentication; verifier for credential redemption |
 
 The remaining factories support advanced integrations and existing applications.
-Managed-session local decryption requires an **exportable** BLS slot. Threshold
-custody uses the committee client; it does not export the master key.
-For Ethereum signatures, see [`signEoaDigest`](signing.md), not committee FROST signing.
+Threshold custody uses the committee client; it does not export the master key.
+For Ethereum signatures, see [signing](signing.md) (`tasra.slots.ecdsa`,
+`committeeSignEoaDigest`), not committee FROST signing.
 
 ## Common results
 
@@ -46,8 +43,6 @@ For Ethereum signatures, see [`signEoaDigest`](signing.md), not committee FROST 
 | `chain.readers.keyRegistry.getKeySlot(slotId)` | Promise of slot state, including `exists`, `mode`, `publicKey`, `epoch`, `cancelled` | [Address lookup](signing.md#get-the-ethereum-address) |
 | `addressFromEoaPubkey(pubkey)` | EIP-55 checksummed Ethereum address | [Address lookup](signing.md#get-the-ethereum-address) |
 | `committeeSignEoaDigest(options)` | Promise of `{groupPublicKey, r, s, yParity}` using request-bound authorization | [Complete tutorial](shared-account.md) |
-| `signEoaDigest(options)` | Promise of `{groupPublicKey, r, s, yParity}` | [Signing](signing.md) |
-| `client.openSession(slotId, auth)` | Promise of a managed `Session` | [Exportable vault](encryption.md#if-you-want-an-exportable-personal-vault) |
 
 ## Application entry exports
 
@@ -64,14 +59,13 @@ workflow and [generated application reference](reference/app.md) for complete si
 
 | Group | Symbols |
 |---|---|
-| **Managed client** | `createTasraClient`, `TasraClient`, `Session`, `SessionAuth`, `VpJwtAuth`, `OpenSessionOpts`, `SignOpts` |
-| **Errors** | `TasraError`, `TasraHttpError`, `AuthDeniedError`, `NodeUnreachableError`, `ThresholdNotMetError`, `SlotRotatedError`, `CommitteeAuthorizeError`, `DcqlMalformedError`, `VerifierAgentSessionError`, `isAuthDenied`, `isRetryable` |
+| **Errors** | `TasraError`, `TasraHttpError`, `AuthDeniedError`, `NodeUnreachableError`, `ThresholdNotMetError`, `RouteRetiredError`, `CommitteeAuthorizeError`, `DcqlMalformedError`, `VerifierAgentSessionError`, `isAuthDenied`, `isRetryable`, `isRouteRetired` |
 | Crypto | `encryptEnvelope`, `decryptWithMasterKey`, `toBytes`, `fromBytes`, `buildTasraText`, `parseTasraPost`, `isTasraPost`, `GroupEnvelope` |
 | Identity-scoped IBE | `ibeEncrypt`, `ibeCombineExtract`, `ibeCombineDecrypt`, `ibeDecryptWithKey`, `requestIbeExtractionPartials`; **large objects**: `ibeSealBlob`, `ibeOpenBlob`, `ibeUnwrapBlobKey`, `ibeBlobDecryptKey`, `ibeDecryptBlobChunk`, `ibeBlobChunkRange`, `ibeBlobDigest`, `IbeBlobHeader` |
-| Node client | `fetchMpk`, `fetchAndAssembleKey` |
-| Signing | `signCustody`, `signWithShardDelivery`, `signUserRequest`, `signEoaDigest`, `ethSignatureV`, `addressFromEoaPubkey`, `aggregateFrostSignature`, `verifyFrostSignature` |
-| Decryption (threshold) | `decryptCustody`, `decryptWithShardDelivery`, `combineDecryptShares`, `verifyDecryptShare` |
-| Verifier auth + JWT | `redeemCredential`, `redeemRenewalToken`, `createRenewal`, `revokeRenewal`, `issueAdminCredential`, `revokeSlotUser`, `verifyPresentation`, `verifyVpJwt`, `decodeJwtClaims`, `jwtExpMs`, `isJwtExpiringSoon` + `IssuedToken`, `JwtClaims` |
+| Node client | `fetchMpk` |
+| Signing | `signUserRequest`, `userSignaturePayload`, `ethSignatureV`, `addressFromEoaPubkey`, `aggregateFrostSignature`, `verifyFrostSignature` |
+| Decryption (threshold) | `decryptWithCommitteePartials`, `collectSealedPartials`, `combineDecryptShares`, `verifyDecryptShare` |
+| Verifier admin + JWT | `redeemCredential`, `issueAdminCredential`, `revokeSlotUser`, `decodeJwtClaims`, `jwtExpMs`, `isJwtExpiringSoon` + `IssuedToken`, `JwtClaims` |
 | DCQL (OID4VP-DCQL) | `validateDcql`, `evaluateDcql`, `selectDcql`, `canonicalizeDcql`, `isOid4vpRule`, `jsonCredential`, `evaluateIdentityScoped`, `scopeCovers`, `DcqlMalformedError`, `DCQL_MAX_RULE_LEN` + `DcqlQuery`, `CredentialView` |
 | Verifier Agent sessions | `createOid4vpSession`, `pollOid4vpSession`, `waitForSession`, `payloadDigest`, `VerifierAgentSessionError`; `oauth` kind (raw, unchecked; applications use `registeredOauthAuthorization` from `/app`): `createOauthSession`, `submitOauthResponse` + `CreateSessionParams`, `CreateOauthSessionResult`, `SessionStatusResult` |
 | DPoP (RFC 9449) | `createDpopKey`, `auth0DpopSigner`, `jwkThumbprint`, `accessTokenHash`, `isHeaderSafeNonce` + `DpopSigner`, `DpopKey` |
@@ -81,12 +75,8 @@ workflow and [generated application reference](reference/app.md) for complete si
 
 For new apps, use `tasra.slots.bls(...)` and `tasra.slots.frost(...)` for
 credential-gated threshold custody. `createCommitteeSlotClient` remains available
-for advanced committee integrations. Managed
-`Session.decrypt` requires an exportable personal-vault slot; the session primitives,
-verifier-auth helpers, and crypto are what it composes (use them directly when you
-need finer control). To resolve endpoints from chain instead of hardcoding them, use the
-`@t3foundry/tasra-sdk/chain` clients (`createTasraSlotClient` / `createCommitteeSlotClient`).
-Verifier-auth helpers are pure HTTP/JSON; JWT inspection is client-side only (expiry/UX),
+for advanced committee integrations, and resolves its endpoints from chain instead of
+hardcoded URLs. Verifier-admin helpers are pure HTTP/JSON; JWT inspection is client-side only (expiry/UX),
 never a signature check. DCQL is a **generic** evaluator — scope *semantics* are the
 consuming product's concern.
 
