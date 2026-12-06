@@ -178,3 +178,6 @@ export type {RegisteredVerifierAgentSession, RegisteredVerifierAgentOauthSession
 
 // Versioned, digest-pinned public deployment records.
 export * from './manifest.js'
+
+export {checkPqDataCompatibility, readPqDataRecipients, readPqDataHeadroom} from './pqData.js'
+export type {PqDataRecipients, PqRecipientMetadata, AuthenticatedPqRoster} from './pqData.js'

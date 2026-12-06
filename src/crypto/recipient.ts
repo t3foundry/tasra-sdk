@@ -7,6 +7,7 @@ import {bytesToHex, hexToBytes} from './hex.js'
 import {base64Decode} from './envelope.js'
 import type {Ciphertext} from './kem.js'
 import {requestHash, type CommitteeAction} from '../oid4vp/binding.js'
+import {generateHybridKeypair, HYBRID_RECIPIENT_SUITE} from './pq.js'
 
 /** RFC 9180 suite accepted for client-sealed decryption contributions. */
 export const RECIPIENT_SUITE = 'hpke-x25519-sha256-chacha20poly1305'
@@ -27,6 +28,8 @@ export interface DecryptionBindingWire {
   ciphertext_epoch: number
   /** Hex-encoded content digest: complete KEM ciphertext and identity, or SHA-256 of the IBE identity. */
   content_digest?: string
+  /** Full authenticated post-quantum header digest; requires the hybrid recipient suite. */
+  pq_header_digest?: string
 }
 /** Standard padded-base64 HPKE envelope carrying one encrypted contribution. */
 export interface SealedShareWire {
@@ -48,6 +51,13 @@ export interface ClientRecipient {
    * @param verifyingShare - Authenticated 144-byte G2 || G1 public verifying share.
    */
   open(sealed: SealedShareWire, requestHash: Uint8Array, identifier: number, epoch: number, verifyingShare: Uint8Array): Promise<Uint8Array>
+}
+/** Local opening capability for the separate post-quantum contribution envelope. */
+export interface PostQuantumRecipient extends ClientRecipient {
+  /** Open a hybrid envelope under the exact domain-separated application context. */
+  openEnvelope(sealed: SealedShareWire, context: Uint8Array): Promise<Uint8Array>
+  /** Clear owned PQ secret bytes and refuse further opening. */
+  destroy(): void
 }
 function concat(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
@@ -92,6 +102,35 @@ export async function createDecryptionRecipient(seed?: Uint8Array): Promise<Clie
   })
 }
 
+/** Create a fresh ML-KEM-768 plus X25519 recipient before authorization.
+ * Call destroy after collecting contributions. JavaScript cannot guarantee erasure
+ * of engine copies; this clears the library-owned PQ secret and refuses further use.
+ */
+export async function createPostQuantumDecryptionRecipient(): Promise<PostQuantumRecipient> {
+  const key = await generateHybridKeypair()
+  const openEnvelope = async (sealed: SealedShareWire, context: Uint8Array) => {
+    if (!sealed || typeof sealed.enc !== 'string' || typeof sealed.ciphertext !== 'string' || sealed.enc.length > 1496 || sealed.ciphertext.length > 87424) throw new Error('invalid hybrid keeper reply')
+    return key.open(context, {enc: base64Decode(sealed.enc), ciphertext: base64Decode(sealed.ciphertext)})
+  }
+  return Object.freeze({
+    recipient: Object.freeze({suite: HYBRID_RECIPIENT_SUITE, public_key: bytesToHex(key.publicKey)}),
+    destroy: () => key.destroy(),
+    openEnvelope,
+    async open(sealed: SealedShareWire, hash: Uint8Array, identifier: number, epoch: number, vs: Uint8Array) {
+      return openEnvelope(sealed, aad(hash, identifier, epoch, vs))
+    },
+  })
+}
+
+/** Bind an IBE identity to the complete post-quantum header before authorization.
+ * @param identity - Exact UTF-8 identity bytes.
+ * @param headerDigest - SHA-256 digest of the domain-separated encoded header.
+ */
+export function postQuantumIbeContentDigest(identity: Uint8Array, headerDigest: Uint8Array): Uint8Array {
+  if (headerDigest.length !== 32) throw new Error('invalid PQ header digest')
+  return sha256(concat(utf8('keykeeper:pq-ibe-content:v1'), be64(identity.length), identity, headerDigest))
+}
+
 /** Hash the complete KEM content with unambiguous field lengths.
  * @param ct - Ciphertext including its group element, nonce and authenticated ciphertext.
  * @param identity - Exact associated-data identity bytes used during encryption.
@@ -106,7 +145,13 @@ export function kemContentDigest(ct: Ciphertext, identity: Uint8Array): Uint8Arr
  * @param recipient - Supported suite and client X25519 public key.
  */
 export function recipientPayloadDigest(content: Uint8Array, epoch: number, recipient: RecipientWire): Uint8Array {
+  if (recipient.public_key.length > 2434) throw new Error('invalid recipient binding')
   const key = hexToBytes(recipient.public_key)
+  if (recipient.suite === HYBRID_RECIPIENT_SUITE) {
+    if (content.length !== 32 || key.length !== 1216 || key.subarray(0, 32).every(b => b === 0)) throw new Error('invalid recipient binding')
+    const name = utf8(recipient.suite)
+    return sha256(concat(utf8('keykeeper:hybrid-recipient-bound-decryption:v1'), content, be64(epoch), be64(name.length), name, key))
+  }
   if (recipient.suite !== RECIPIENT_SUITE || content.length !== 32 || key.length !== 32 || key.every(b => b === 0)) throw new Error('invalid recipient binding')
   return sha256(concat(utf8('keykeeper:recipient-bound-decryption:v1'), content, be64(epoch), new Uint8Array([0, 32, 0, 1, 0, 3]), key))
 }

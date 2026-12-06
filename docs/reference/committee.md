@@ -492,7 +492,7 @@ Collect the first threshold of distinct, locally opened and verified contributio
 The whole fan-out is bounded to 15 seconds. Outstanding reads are cancelled at quorum;
 invalid, duplicate and late contributions are cleared. The caller owns returned values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L101)
 
 Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk/committee'`
 
@@ -753,7 +753,7 @@ Returns: ` Uint8Array `.
 Create BEFORE requesting authorization. The private key stays in this closure and
 is never included in session or keeper requests. Generate a fresh instance per operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L74)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L84)
 
 Import: `import {createDecryptionRecipient} from '@t3foundry/tasra-sdk/committee'`
 
@@ -920,7 +920,7 @@ Promise<Omit<StrictExtractionResult, 'key'> & {
 
 Prepare the digest and public session metadata before requesting authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L118)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L163)
 
 Import: `import {decryptionBinding} from '@t3foundry/tasra-sdk/committee'`
 
@@ -996,7 +996,7 @@ Returns: ` Uint8Array `.
 Collect and combine recipient-sealed KEM contributions locally, then clear all partials.
 Servers receive only the authorized public recipient and never the recovered plaintext.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L248)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L297)
 
 Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1364,7 +1364,7 @@ Returns: ` boolean `.
 
 Hash the complete KEM content with unambiguous field lengths.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L99)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L138)
 
 Import: `import {kemContentDigest} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1589,7 +1589,7 @@ Returns: ` PreparedDualOperation `.
 
 Bind a content digest to the ciphertext epoch and client recipient.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L108)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L147)
 
 Import: `import {recipientPayloadDigest} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2522,7 +2522,7 @@ Fields:
 
 Client-held opening capability; only its public recipient belongs in requests or journals.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L39)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L42)
 
 ```ts
 export interface ClientRecipient {
@@ -3124,13 +3124,14 @@ Fields:
 
 Public decryption context included in the signed authorization session.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L23)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L24)
 
 ```ts
 export interface DecryptionBindingWire {
     recipient: RecipientWire;
     ciphertext_epoch: number;
     content_digest?: string;
+    pq_header_digest?: string;
 }
 ```
 
@@ -3139,6 +3140,7 @@ Fields:
 - **` recipient `**: Client recipient to which every keeper seals its contribution.
 - **` ciphertext_epoch `**: Nonnegative canonical key epoch of the ciphertext.
 - **` content_digest `**: Hex-encoded content digest: complete KEM ciphertext and identity, or SHA-256 of the IBE identity.
+- **` pq_header_digest `**: Full authenticated post-quantum header digest; requires the hybrid recipient suite.
 
 ### DualOperationApproval
 
@@ -3800,7 +3802,7 @@ Fields:
 
 Public recipient metadata bound before holder authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L17)
 
 ```ts
 export interface RecipientWire {
@@ -3950,10 +3952,11 @@ Fields:
 
 Locally opened and verified contribution. Clear its value after combining or discarding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L65)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L76)
 
 ```ts
 export interface SealedPartial {
+    pqContribution?: Uint8Array;
     receipt?: OperationReceipt;
     identifier: number;
     value: Uint8Array;
@@ -3965,6 +3968,7 @@ export interface SealedPartial {
 
 Fields:
 
+- **` pqContribution `**: Sensitive post-quantum contribution, present only for a PQ request. Clear alongside value.
 - **` receipt `**: Validated operation receipt when the keeper includes one.
 - **` identifier `**: Distinct BLS participant identifier.
 - **` value `**: Sensitive unsealed contribution, held only on the client.
@@ -3976,10 +3980,19 @@ Fields:
 
 Recipient-bound authorization and independently authenticated keeper quorum for local decryption.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L20)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L22)
 
 ```ts
 export interface SealedRequestOpts {
+    pqData?: {
+        header: Uint8Array;
+        roster: PqRoster;
+        recipients: ReadonlyMap<string, {
+            operator: number;
+            keyGeneration: number;
+            keyId: string;
+        }>;
+    };
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
     nodeUrls: string[];
@@ -4001,6 +4014,7 @@ export interface SealedRequestOpts {
 
 Fields:
 
+- **` pqData `**: Optional post-quantum header and independently authenticated original recipient metadata. Every selected endpoint must still belong to the current BLS committee. Requires a PostQuantumRecipient and threshold >= the original PQ threshold.
 - **` signal `**: Cancel the complete fan-out, including approvals and response bodies.
 - **` fetchImpl `**: Guarded HTTP transport; defaults to global fetch.
 - **` nodeUrls `**: Distinct keeper endpoints resolved from the assigned operator roster.
@@ -4022,7 +4036,7 @@ Fields:
 
 Standard padded-base64 HPKE envelope carrying one encrypted contribution.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L32)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L35)
 
 ```ts
 export interface SealedShareWire {

@@ -5,10 +5,12 @@ import {withNetworkDeadline} from '../internal/network.js'
 import {sha256} from '@noble/hashes/sha256'
 import {randomBytes} from '@noble/hashes/utils'
 import {base64Decode, base64Encode} from '../crypto/envelope.js'
-import {bytesToHex} from '../crypto/hex.js'
+import {bytesToHex, hexToBytes} from '../crypto/hex.js'
 import {combineDecryptShares, decodeKemU, verifyDecryptShareAt, type Ciphertext, type DecryptShare} from '../crypto/kem.js'
 import {ibeIdentityPoint, ibeVerifyShareAt} from '../crypto/ibe.js'
-import {checkedDecryptionRequestHash, kemContentDigest, recipientPayloadDigest, type ClientRecipient, type SealedShareWire} from '../crypto/recipient.js'
+import {checkedDecryptionRequestHash, kemContentDigest, recipientPayloadDigest, postQuantumIbeContentDigest, type ClientRecipient, type PostQuantumRecipient, type SealedShareWire} from '../crypto/recipient.js'
+import {decodePqDataHeader, pqDataHeaderDigest, pqRosterCommitment, pqReleaseContexts, validatePqContribution, type PqRoster} from '../crypto/pq-data.js'
+import {HYBRID_RECIPIENT_SUITE} from '../crypto/pq.js'
 import type {CompoundTokenWire} from '../committee/token.js'
 import type {VerifierProof} from '../committee/client.js'
 import {httpError, TasraError, TasraHttpError} from '../errors.js'
@@ -18,6 +20,15 @@ import {decryptUserSignaturePayload, ibeExtractUserSignatureMarker, resolveOwner
 
 /** Recipient-bound authorization and independently authenticated keeper quorum for local decryption. */
 export interface SealedRequestOpts {
+  /** Optional post-quantum header and independently authenticated original recipient metadata.
+   * Every selected endpoint must still belong to the current BLS committee.
+   * Requires a PostQuantumRecipient and threshold >= the original PQ threshold.
+   */
+  pqData?: {
+    header: Uint8Array
+    roster: PqRoster
+    recipients: ReadonlyMap<string, {operator: number; keyGeneration: number; keyId: string}>
+  }
   /** Cancel the complete fan-out, including approvals and response bodies. */
   signal?: AbortSignal
   /** Guarded HTTP transport; defaults to global fetch. */
@@ -63,6 +74,8 @@ export interface SealedRequestOpts {
 }
 /** Locally opened and verified contribution. Clear its value after combining or discarding it. */
 export interface SealedPartial {
+  /** Sensitive post-quantum contribution, present only for a PQ request. Clear alongside value. */
+  pqContribution?: Uint8Array
   /** Validated operation receipt when the keeper includes one. */
   receipt?: OperationReceipt
   /** Distinct BLS participant identifier. */
@@ -91,11 +104,36 @@ export async function collectSealedPartials(opts: SealedRequestOpts, action: 'de
 async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' | 'ibe-extract', identity: Uint8Array, ciphertext?: Ciphertext): Promise<SealedPartial[]> {
   if (!opts.recipient || !opts.verifyingShares || opts.nodeUrls.length === 0 || !Number.isInteger(opts.threshold) || opts.threshold < 1 || opts.threshold > opts.verifyingShares.size || opts.threshold > opts.nodeUrls.length) throw new Error('recipient, authenticated verifying shares, keeper URLs and a valid threshold are required')
   opts={...opts,nodeUrls:[...opts.nodeUrls],committeeToken:structuredClone(opts.committeeToken),verifyingShares:new Map([...opts.verifyingShares].map(([id,share])=>[id,share.slice()]))}
+  if (opts.pqData) {
+    opts.pqData = structuredClone(opts.pqData)
+    opts.threshold = Math.max(opts.threshold, opts.pqData.roster.threshold)
+    // Joiners cannot open shares addressed to original recipient keys.
+    opts.nodeUrls = opts.nodeUrls.filter(url => opts.pqData!.recipients.has(url))
+    if (opts.nodeUrls.length < opts.threshold || opts.verifyingShares.size < opts.threshold) throw new Error('insufficient eligible original PQ recipients after membership change')
+  }
   if(new Set(opts.nodeUrls.map(u=>u.replace(/\/$/,''))).size!==opts.nodeUrls.length)throw new Error('duplicate sealed keeper endpoint')
   opts.signal?.throwIfAborted()
-  const content = action === 'decrypt' ? kemContentDigest(ciphertext!, identity) : sha256(identity)
+  const pq = opts.pqData
+  const pqHeader = pq ? decodePqDataHeader(pq.header) : undefined
+  const pqRecipient = opts.recipient as Partial<PostQuantumRecipient>
+  if (pq && pqHeader) {
+    if (action !== 'ibe-extract' || opts.recipient.recipient.suite !== HYBRID_RECIPIENT_SUITE || typeof pqRecipient.openEnvelope !== 'function') throw new Error('PQ data requires a hybrid IBE recipient')
+    if (pqHeader.context.chainId !== BigInt(opts.chainId) || pqHeader.context.epoch !== BigInt(opts.ciphertextEpoch) || bytesToHex(pqHeader.context.slot) !== bytesToHex(hexToBytes(opts.committeeToken.slot_id)) || pqHeader.context.identity !== new TextDecoder('utf-8', {fatal:true}).decode(identity)) throw new Error('PQ request context mismatch')
+    if (pqHeader.context.authorization.kind !== 'confidentiality-only') throw new Error('PQ release authorization is not available')
+    if (bytesToHex(pqHeader.envelope.roster) !== bytesToHex(pqRosterCommitment(pq.roster))) throw new Error('PQ roster commitment mismatch')
+    const seen = new Set<number>()
+    for (const url of opts.nodeUrls) {
+      const peer = pq.recipients.get(url)
+      if (!peer || !pq.roster.members.has(peer.operator) || !opts.verifyingShares.has(peer.operator) || seen.has(peer.operator) || !Number.isSafeInteger(peer.keyGeneration) || peer.keyGeneration < 0 || hexToBytes(peer.keyId).length !== 32) throw new Error('invalid original PQ recipient metadata')
+      const keyId = sha256(new Uint8Array([...new TextEncoder().encode('keykeeper:pq-data-key-id:v1'), ...pq.roster.members.get(peer.operator)!]))
+      if (bytesToHex(keyId) !== bytesToHex(hexToBytes(peer.keyId))) throw new Error('PQ key ID differs from original roster')
+      seen.add(peer.operator)
+    }
+  }
+  const content = action === 'decrypt' ? kemContentDigest(ciphertext!, identity) : pq ? postQuantumIbeContentDigest(identity, pqDataHeaderDigest(pq.header)) : sha256(identity)
   const digest = recipientPayloadDigest(content, opts.ciphertextEpoch, opts.recipient.recipient)
   const hash = checkedDecryptionRequestHash(opts.chainId, opts.committeeToken.slot_id, action, digest, opts.committeeToken.request_hash)
+  const pqContexts = pqHeader ? pqReleaseContexts(pqHeader, hash) : undefined
   // Refuse lossy UTF-8 conversion: the request must bind the same identity bytes.
   const textIdentity = new TextDecoder('utf-8', {fatal: true}).decode(identity)
   // Ask the owner only for an operation that passed the local binding checks above.
@@ -114,6 +152,7 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
     const body: Record<string, unknown> = {
       committee_token: opts.committeeToken, identity: textIdentity,
       recipient: opts.recipient.recipient, ciphertext_epoch: opts.ciphertextEpoch,
+      ...(pq ? {pq_data: {header: base64Encode(pq.header), key_generation: pq.recipients.get(nodeUrl)!.keyGeneration, key_id: pq.recipients.get(nodeUrl)!.keyId}} : {}),
       ...(ciphertext ? {ciphertext: {u: base64Encode(ciphertext.u), nonce: base64Encode(ciphertext.nonce), aead_ct: base64Encode(ciphertext.aeadCt)}} : {}),
       ...evidenceBody(opts.committeeToken, opts.evidenceCt),
       ...(opts.dualControl ? {dual_control: structuredClone(opts.dualControl)} : {}),
@@ -126,20 +165,29 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
     const text=await readIbeReply(res,opts.signal)
     opts.signal?.throwIfAborted()
     if (!res.ok) throw await httpError(new Response(text,{status:res.status}), url, 'sealed partial')
-    const d = JSON.parse(text) as {identifier: number; epoch: number; key_slot_id: string; verifying_share: string; sealed_share: SealedShareWire; op_id?: unknown; token_hash?: unknown; op_attestation?: unknown}
+    const d = JSON.parse(text) as {identifier: number; epoch: number; key_slot_id: string; verifying_share: string; sealed_share: SealedShareWire; pq_sealed_share?: SealedShareWire; op_id?: unknown; token_hash?: unknown; op_attestation?: unknown}
+    if (pq && d.identifier !== pq.recipients.get(nodeUrl)!.operator) throw new Error('PQ reply operator differs from assigned endpoint')
     if (d.epoch !== opts.ciphertextEpoch || d.key_slot_id.replace(/^0x/, '').toLowerCase() !== opts.committeeToken.slot_id.replace(/^0x/, '').toLowerCase()) throw new Error('keeper returned another slot or epoch')
     const vs = opts.verifyingShares.get(d.identifier)
     const supplied = base64Decode(d.verifying_share)
     if (!vs || vs.length !== 144 || supplied.length !== 144 || !vs.every((b, i) => b === supplied[i])) throw new Error('keeper verifying share differs from authenticated package')
     const value = await opts.recipient.open(d.sealed_share, hash, d.identifier, d.epoch, vs)
+    let pqContribution: Uint8Array | undefined
     try {
       if (action === 'decrypt') {
         if (value.length !== 96 || !verifyDecryptShareAt({id: d.identifier, decryptionShare: value, verifyingShare: vs}, U)) throw new Error('invalid KEM partial')
       } else {
         ibeVerifyShareAt(vs.slice(0, 96), qId ??= ibeIdentityPoint(identity), {identifier: d.identifier, value})
       }
-      return {...(decodeOperationReceipt(d)?{receipt:decodeOperationReceipt(d)}:{}),identifier: d.identifier, value, verifyingShare: vs, epoch: d.epoch, nodeUrl}
-    } catch (e) {value.fill(0); throw e}
+      if (pq && pqHeader) {
+        if (!d.pq_sealed_share) throw new Error('missing PQ contribution; downgrade refused')
+        const context = pqContexts!.get(d.identifier)
+        if (!context) throw new Error('unknown PQ reply recipient')
+        pqContribution = await pqRecipient.openEnvelope!(d.pq_sealed_share, context)
+        validatePqContribution(pqHeader, d.identifier, pqContribution)
+      }
+      return {...(decodeOperationReceipt(d)?{receipt:decodeOperationReceipt(d)}:{}),identifier: d.identifier, value, ...(pqContribution ? {pqContribution} : {}), verifyingShare: vs, epoch: d.epoch, nodeUrl}
+    } catch (e) {value.fill(0); pqContribution?.fill(0); throw e}
   })
   const valid = new Map<number, SealedPartial>()
   const errors: string[] = []
@@ -149,7 +197,8 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
   return new Promise<SealedPartial[]>((resolve, reject) => {
     let remaining = requests.length
     let done = false
-    const cancelled=()=>{if(done)return;done=true;controller.abort();for(const p of valid.values())p.value.fill(0);reject(opts.signal?.reason)}
+    const wipe = (p: SealedPartial) => {p.value.fill(0); p.pqContribution?.fill(0)}
+    const cancelled=()=>{if(done)return;done=true;controller.abort();for(const p of valid.values())wipe(p);reject(opts.signal?.reason)}
     opts.signal?.addEventListener('abort',cancelled,{once:true})
     const finish = () => {
       if (valid.size >= opts.threshold) {
@@ -165,7 +214,7 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
         done = true
         opts.signal?.removeEventListener('abort',cancelled)
         controller.abort()
-        for (const p of valid.values()) p.value.fill(0)
+        for (const p of valid.values()) wipe(p)
         const message = `sealed partial threshold not met (${valid.size}/${opts.threshold}): ${errors.join('; ')}`
         reject(staleUnrun(valid.size, refusals, opts.nodeUrls.length)
           ? new StaleGrantError({message, grantEpoch: Number(opts.committeeToken.epoch), refusals: refusals as SealedRefusal[]})
@@ -175,8 +224,8 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
     if(opts.signal?.aborted)cancelled()
     for (const request of requests) void request.then(p => {
       remaining--
-      if (done) {p.value.fill(0); return}
-      if (valid.has(p.identifier)) p.value.fill(0)
+      if (done) {wipe(p); return}
+      if (valid.has(p.identifier)) wipe(p)
       else valid.set(p.identifier, p)
       finish()
     }, error => {

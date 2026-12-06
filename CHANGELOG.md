@@ -26,6 +26,11 @@ never does.
 
 ### Added
 
+- Optional post-quantum confidentiality-only records (up to 1 MiB), authenticated PQ keeper
+  discovery, original-recipient headroom, recipient-bound dual-contribution collection,
+  and candidate rewrapping. Existing ciphertext formats remain unchanged. PQ release
+  authorization and PQ distributed key generation are not implemented by this profile.
+
 - **Issuer revocation lists (`tasra.statusLists`, `/app`; primitives in `/oid4vp`).** A
   production-posture network such as Fuji refuses every credential without a revocation
   `credentialStatus`, and `credentials.issue` could not add one. `statusLists.open({issuer, url,

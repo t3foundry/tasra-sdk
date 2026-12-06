@@ -1,4 +1,5 @@
-import {recipientPayloadDigest,type DecryptionBindingWire} from '../crypto/recipient.js'
+import {recipientPayloadDigest,postQuantumIbeContentDigest,type DecryptionBindingWire} from '../crypto/recipient.js'
+import {HYBRID_RECIPIENT_SUITE} from '../crypto/pq.js'
 import {sha256} from '@noble/hashes/sha256'
 import {evidenceBody} from '../committee/evidence.js'
 // The RELYING PARTY half against the Verifier Agent: the app that wants an authorization
@@ -96,7 +97,8 @@ export function presentationOperationTypedData(input: OperationInput): {
   if(input.action==='decrypt'||input.action==='ibe-extract'){
     const d=input.decryption;if(!d)throw new Error('Recipient binding required before decryption authorization')
     if(input.action==='ibe-extract'&&input.identity===undefined)throw new Error('IBE requires identity')
-    const content=input.action==='ibe-extract'?sha256(utf8(input.identity!)):hexToBytes(d.content_digest??'')
+    if(d.pq_header_digest!==undefined&&(input.action!=='ibe-extract'||d.recipient.suite!==HYBRID_RECIPIENT_SUITE))throw new Error('PQ header requires hybrid IBE extraction')
+    const content=input.action==='ibe-extract'?(d.pq_header_digest===undefined?sha256(utf8(input.identity!)):postQuantumIbeContentDigest(utf8(input.identity!),hexToBytes(d.pq_header_digest))):hexToBytes(d.content_digest??'')
     if(input.action==='ibe-extract'&&d.content_digest!==undefined){
       const supplied=hexToBytes(d.content_digest)
       if(supplied.length!==32||!content.every((b,i)=>b===supplied[i]))throw new Error('IBE content digest differs from identity')

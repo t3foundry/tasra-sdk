@@ -477,7 +477,7 @@ declare class StaleEpochError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 98 functions</summary>
+<summary>Browse 101 functions</summary>
 
 - [addressBookFromBroadcast](#addressbookfrombroadcast)
 - [addressBookFromEnv](#addressbookfromenv)
@@ -496,6 +496,7 @@ Operations you can import and call.
 - [authenticateApprovedService](#authenticateapprovedservice)
 - [awaitRegisteredVerifierAgentResult](#awaitregisteredverifieragentresult)
 - [categoryFor](#categoryfor)
+- [checkPqDataCompatibility](#checkpqdatacompatibility)
 - [checkTecdsaReshareRoster](#checktecdsareshareroster)
 - [createCommitteeSlotClient](#createcommitteeslotclient)
 - [createHeadFollower](#createheadfollower)
@@ -547,6 +548,8 @@ Operations you can import and call.
 - [readCreatorMeteringStatements](#readcreatormeteringstatements)
 - [readCurrentBeaconEpoch](#readcurrentbeaconepoch)
 - [readCustodyHealth](#readcustodyhealth)
+- [readPqDataHeadroom](#readpqdataheadroom)
+- [readPqDataRecipients](#readpqdatarecipients)
 - [readRotationLock](#readrotationlock)
 - [readRuleAmendment](#readruleamendment)
 - [readSlotHandoff](#readslothandoff)
@@ -949,6 +952,27 @@ declare function categoryFor(contract: ContractName, eventName: string): EventCa
 | ` eventName ` | ` string ` | Decoded event name used for category overrides. |
 
 Returns: ` EventCategory `.
+
+### checkPqDataCompatibility
+
+Refuse an older verifier/agent deployment before enabling PQ record writes.
+Capability replies report compatibility, not a cryptographic security certification.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/pqData.ts#L23)
+
+Import: `import {checkPqDataCompatibility} from '@t3foundry/tasra-sdk/chain'`
+
+```ts
+declare function checkPqDataCompatibility(chain: TasraChainClient, agentUrl: string, options?: SlotSharingOptions): Promise<void>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` chain ` | ` TasraChainClient ` | - Trusted deployment reader used to resolve all active verifiers. |
+| ` agentUrl ` | ` string ` | - Independently approved verifier-agent endpoint. |
+| ` options? ` | ` SlotSharingOptions ` | - Guarded transport, URL mapping and cancellation. |
+
+Returns: ` Promise<void> `.
 
 ### checkTecdsaReshareRoster
 
@@ -2287,6 +2311,74 @@ declare function readCustodyHealth(chain: TasraChainClient, slotId: Hex, options
 
 Returns: ` Promise<CustodyHealthReport> `.
 
+### readPqDataHeadroom
+
+Observe original keys still advertised by current committee members.
+Reports availability, not revocation or a guarantee of future retention.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/pqData.ts#L123)
+
+Import: `import {readPqDataHeadroom} from '@t3foundry/tasra-sdk/chain'`
+
+```ts
+declare function readPqDataHeadroom(chain: TasraChainClient, original: PqRoster, generations: ReadonlyMap<number, number>, options?: SlotSharingOptions): Promise<{
+    sharing: SlotSharing;
+    available: number;
+    required: number;
+    headroom: number;
+    recipients: Map<string, PqRecipientMetadata>;
+    failures: {
+        operator: number;
+        error: string;
+    }[];
+}>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` chain ` | ` TasraChainClient ` | - Trusted deployment chain reader. |
+| ` original ` | ` PqRoster ` | - Persisted original roster from the record. |
+| ` generations ` | ` ReadonlyMap<number, number> ` | - Original operator IDs mapped to retained key generations. |
+| ` options? ` | ` SlotSharingOptions ` | - Keeper transport, URL mapping and cancellation. |
+
+Returns:
+
+```ts
+Promise<{
+    sharing: SlotSharing;
+    available: number;
+    required: number;
+    headroom: number;
+    recipients: Map<string, PqRecipientMetadata>;
+    failures: {
+        operator: number;
+        error: string;
+    }[];
+}>
+```
+
+### readPqDataRecipients
+
+Read the canonical committee and authenticate every PQ key against NodeRegistry.
+Refuses partial enrollment: encryption starts only with all assigned keepers enrolled.
+Chain and identity authentication remain classical in the confidentiality-only profile.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/pqData.ts#L94)
+
+Import: `import {readPqDataRecipients} from '@t3foundry/tasra-sdk/chain'`
+
+```ts
+declare function readPqDataRecipients(chain: TasraChainClient, slotId: Hex, options?: SlotSharingOptions): Promise<PqDataRecipients>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` chain ` | ` TasraChainClient ` | - Trusted deployment chain reader. |
+| ` slotId ` | ` Hex ` | - BLS slot with a published canonical key. |
+| ` options? ` | ` SlotSharingOptions ` | - Keeper transport, URL mapping and cancellation. |
+
+Returns: ` Promise<PqDataRecipients> `.
+
 ### readRotationLock
 
 Read a slot's rotation lock: whether the creator locked it, whether its mode locks it, and the
@@ -2968,7 +3060,7 @@ Returns: ` ServiceManifest `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 132 types</summary>
+<summary>Browse 135 types</summary>
 
 - [Address](#address)
 - [AddressBook](#addressbook)
@@ -2982,6 +3074,7 @@ Options, data structures and return types.
 - [ApplicationServiceProfiles](#applicationserviceprofiles)
 - [ApprovedAgentProfile](#approvedagentprofile)
 - [ApprovedServiceProfile](#approvedserviceprofile)
+- [AuthenticatedPqRoster](#authenticatedpqroster)
 - [AuthenticatedService](#authenticatedservice)
 - [BeaconDeployment](#beacondeployment)
 - [BeaconDrawState](#beacondrawstate)
@@ -3029,6 +3122,8 @@ Options, data structures and return types.
 - [NetworkName](#networkname)
 - [NetworkPreset](#networkpreset)
 - [NodeInfo](#nodeinfo)
+- [PqDataRecipients](#pqdatarecipients)
+- [PqRecipientMetadata](#pqrecipientmetadata)
 - [ProposeRuleArgs](#proposeruleargs)
 - [ProposeRuleResult](#proposeruleresult)
 - [ProvisionRuleArgs](#provisionruleargs)
@@ -3361,6 +3456,29 @@ Fields:
 
 - **` approval `**: Independently reviewed registry identity and metadata pins.
 - **` endpoint `**: Expected canonical service endpoint.
+
+### AuthenticatedPqRoster
+
+A recently chain-authenticated roster; mutation or expiry invalidates it.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/internal/pqRosterTrust.ts#L5)
+
+```ts
+export type AuthenticatedPqRoster = PqRoster & {
+    readonly [authenticated]: true;
+};
+```
+
+Fields:
+
+- **` chainId `**: Deployment chain identifier.
+- **` registry `**: 20-byte KeyRegistry address.
+- **` slot `**: 32-byte BLS slot identifier.
+- **` epoch `**: Canonical BLS key epoch; resharing preserves it.
+- **` committeeVersion `**: Membership version at encryption or rewrap.
+- **` threshold `**: Minimum number of distinct original PQ contributions.
+- **` members `**: Independently authenticated original operator keys, indexed by nonzero u16 ID.
+- **` __@authenticated@10995 `**: Opaque discovery authority; checked at runtime against the recorded commitment.
 
 ### AuthenticatedService
 
@@ -4595,6 +4713,48 @@ Fields:
 - **` rate_limit_enabled `**: Whether the keeper reports rate limiting as enabled.
 - **` admin_scope_enabled `**: Whether the keeper reports administrative scope checks as enabled.
 - **` admin_auth `**: Separate admin-key verification, or administrative routes awaiting operator configuration. Missing on older keepers.
+
+### PqDataRecipients
+
+Authenticated discovery result for a new record or candidate rewrap.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/pqData.ts#L51)
+
+```ts
+export interface PqDataRecipients {
+    masterPublicKey: Uint8Array;
+    roster: AuthenticatedPqRoster;
+    sharing: SlotSharing;
+    recipients: ReadonlyMap<string, PqRecipientMetadata>;
+}
+```
+
+Fields:
+
+- **` masterPublicKey `**: Current canonical BLS master public key.
+- **` roster `**: Current PQ recipients, valid until the earliest attestation expires.
+- **` sharing `**: Current authenticated BLS sharing and keeper endpoints.
+- **` recipients `**: Endpoint to original operator, generation and key ID.
+
+### PqRecipientMetadata
+
+Original keeper key lookup metadata to persist with the record.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/pqData.ts#L42)
+
+```ts
+export interface PqRecipientMetadata {
+    operator: number;
+    keyGeneration: number;
+    keyId: string;
+}
+```
+
+Fields:
+
+- **` operator `**: Original registered operator identifier.
+- **` keyGeneration `**: Exact retained key generation; changing it can deny reads.
+- **` keyId `**: Domain-separated SHA-256 key identifier in hex.
 
 ### ProposeRuleArgs
 

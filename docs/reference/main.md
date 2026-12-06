@@ -430,7 +430,7 @@ execution, at least one of them stale. The grant cannot be renewed by the SDK (a
 is a new wallet presentation): the caller confirms the staleness itself (a keeper's word is
 not proof - read the beacon) and asks for a fresh grant, once. Retryable on a new grant only.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L211)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L260)
 
 Import: `import {StaleGrantError} from '@t3foundry/tasra-sdk'`
 
@@ -658,7 +658,7 @@ declare class VerifierAgentSessionError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 91 functions</summary>
+<summary>Browse 97 functions</summary>
 
 - [accessTokenHash](#accesstokenhash)
 - [addressFromEoaPubkey](#addressfromeoapubkey)
@@ -678,6 +678,7 @@ Operations you can import and call.
 - [createHolderProof](#createholderproof)
 - [createOauthSession](#createoauthsession)
 - [createOid4vpSession](#createoid4vpsession)
+- [createPostQuantumDecryptionRecipient](#createpostquantumdecryptionrecipient)
 - [credentialsCommitment](#credentialscommitment)
 - [decodeJwtClaims](#decodejwtclaims)
 - [decryptionBinding](#decryptionbinding)
@@ -709,6 +710,7 @@ Operations you can import and call.
 - [ibeSealBlob](#ibesealblob)
 - [ibeUnwrapBlobKey](#ibeunwrapblobkey)
 - [ibeVerifyShare](#ibeverifyshare)
+- [inspectPostQuantumRecord](#inspectpostquantumrecord)
 - [isAuthDenied](#isauthdenied)
 - [isHeaderSafeNonce](#isheadersafenonce)
 - [isJwtExpiringSoon](#isjwtexpiringsoon)
@@ -728,18 +730,22 @@ Operations you can import and call.
 - [kemContentDigest](#kemcontentdigest)
 - [lintEnvelope](#lintenvelope)
 - [loadRego](#loadrego)
+- [openPostQuantumRecord](#openpostquantumrecord)
 - [packEnvelope](#packenvelope)
 - [parseRetryAfter](#parseretryafter)
 - [parseTasraPost](#parsetasrapost)
 - [payloadDigest](#payloaddigest)
 - [pollOid4vpSession](#polloid4vpsession)
+- [postQuantumRecordBinding](#postquantumrecordbinding)
 - [recipientPayloadDigest](#recipientpayloaddigest)
 - [redeemCredential](#redeemcredential)
 - [requestIbeExtractionPartials](#requestibeextractionpartials)
 - [retryDelayMs](#retrydelayms)
 - [retryIdempotent](#retryidempotent)
 - [revokeSlotUser](#revokeslotuser)
+- [rewrapPostQuantumRecord](#rewrappostquantumrecord)
 - [scopeCovers](#scopecovers)
+- [sealPostQuantumRecord](#sealpostquantumrecord)
 - [selectDcql](#selectdcql)
 - [signUserRequest](#signuserrequest)
 - [submitOauthResponse](#submitoauthresponse)
@@ -998,7 +1004,7 @@ Collect the first threshold of distinct, locally opened and verified contributio
 The whole fan-out is bounded to 15 seconds. Outstanding reads are cancelled at quorum;
 invalid, duplicate and late contributions are cleared. The caller owns returned values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L101)
 
 Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk'`
 
@@ -1043,7 +1049,7 @@ Returns: ` Uint8Array `.
 Create BEFORE requesting authorization. The private key stays in this closure and
 is never included in session or keeper requests. Generate a fresh instance per operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L74)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L84)
 
 Import: `import {createDecryptionRecipient} from '@t3foundry/tasra-sdk'`
 
@@ -1150,6 +1156,22 @@ declare function createOid4vpSession(verifierAgentUrl: string, params: CreateSes
 
 Returns: ` Promise<CreateSessionResult> `.
 
+### createPostQuantumDecryptionRecipient
+
+Create a fresh ML-KEM-768 plus X25519 recipient before authorization.
+Call destroy after collecting contributions. JavaScript cannot guarantee erasure
+of engine copies; this clears the library-owned PQ secret and refuses further use.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L109)
+
+Import: `import {createPostQuantumDecryptionRecipient} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function createPostQuantumDecryptionRecipient(): Promise<PostQuantumRecipient>;
+```
+
+Returns: ` Promise<PostQuantumRecipient> `.
+
 ### credentialsCommitment
 
 `base64url(sha256(credentials joined by "\n"))`.
@@ -1195,7 +1217,7 @@ Returns: ` JwtClaims | null `.
 
 Prepare the digest and public session metadata before requesting authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L118)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L163)
 
 Import: `import {decryptionBinding} from '@t3foundry/tasra-sdk'`
 
@@ -1226,7 +1248,7 @@ Returns:
 Collect and combine recipient-sealed KEM contributions locally, then clear all partials.
 Servers receive only the authorized public recipient and never the recovered plaintext.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L248)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L297)
 
 Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk'`
 
@@ -1866,6 +1888,36 @@ declare function ibeVerifyShare(verifyingShares: IbeVerifyingShares, identity: U
 
 Returns: ` void `.
 
+### inspectPostQuantumRecord
+
+Validate a saved record and recover public metadata for headroom/discovery.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L48)
+
+Import: `import {inspectPostQuantumRecord} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function inspectPostQuantumRecord(record: PostQuantumRecord): {
+    context: PqDataContext;
+    roster: PqRoster;
+    generations: Map<number, number>;
+};
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` record ` | ` PostQuantumRecord ` | - Complete persisted record. |
+
+Returns:
+
+```ts
+{
+    context: PqDataContext;
+    roster: PqRoster;
+    generations: Map<number, number>;
+}
+```
+
 ### isAuthDenied
 
 True when `e` is an auth rejection - i.e. retrying is pointless, re-claim
@@ -2196,7 +2248,7 @@ Returns: ` number | null `.
 
 Hash the complete KEM content with unambiguous field lengths.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L99)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L138)
 
 Import: `import {kemContentDigest} from '@t3foundry/tasra-sdk'`
 
@@ -2252,6 +2304,27 @@ declare function loadRego(opts?: LoadRegoOptions): Promise<RegoEngine>;
 | ` opts? ` | ` LoadRegoOptions ` | - Optional module source and HTTP implementation. |
 
 Returns: ` Promise<RegoEngine> `.
+
+### openPostQuantumRecord
+
+Open locally after collecting both contribution types. Caller clears the contributions.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L83)
+
+Import: `import {openPostQuantumRecord} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function openPostQuantumRecord(record: PostQuantumRecord, verifying: IbeVerifyingShares, classical: IbeDecryptionShare[], pq: PqContribution[]): Uint8Array;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` record ` | ` PostQuantumRecord ` | - Complete saved record. |
+| ` verifying ` | ` IbeVerifyingShares ` | - Authenticated BLS G2 verifying shares. |
+| ` classical ` | ` IbeDecryptionShare[] ` | - Independently verified classical extraction contributions. |
+| ` pq ` | ` PqContribution[] ` | - Original PQ contributions, checked against their commitments. |
+
+Returns: ` Uint8Array `.
 
 ### packEnvelope
 
@@ -2359,11 +2432,40 @@ declare function pollOid4vpSession(verifierAgentUrl: string, sessionId: string, 
 
 Returns: ` Promise<SessionStatusResult> `.
 
+### postQuantumRecordBinding
+
+Bind the complete saved header to a fresh client recipient before holder authorization.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L70)
+
+Import: `import {postQuantumRecordBinding} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function postQuantumRecordBinding(record: PostQuantumRecord, client: PostQuantumRecipient): {
+    payloadDigest: Uint8Array;
+    decryption: DecryptionBindingWire;
+};
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` record ` | ` PostQuantumRecord ` | - Complete saved record. |
+| ` client ` | ` PostQuantumRecipient ` | - Fresh client-held hybrid response recipient. |
+
+Returns:
+
+```ts
+{
+    payloadDigest: Uint8Array;
+    decryption: DecryptionBindingWire;
+}
+```
+
 ### recipientPayloadDigest
 
 Bind a content digest to the ciphertext epoch and client recipient.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L108)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L147)
 
 Import: `import {recipientPayloadDigest} from '@t3foundry/tasra-sdk'`
 
@@ -2520,6 +2622,31 @@ declare function revokeSlotUser(verifierUrl: string, adminSecret: string, opts: 
 
 Returns: ` Promise<void> `.
 
+### rewrapPostQuantumRecord
+
+Produce a candidate record under fresh recipients, preserving the body and policy.
+Open the candidate through its new recipients before atomically replacing the saved record.
+This verification is a second authorized, metered quorum release. Canonical BLS key
+rotation cannot be repaired by rewrapping; only same-key-epoch membership changes apply.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L97)
+
+Import: `import {rewrapPostQuantumRecord} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function rewrapPostQuantumRecord(record: PostQuantumRecord, recipients: PqDataRecipients, verifying: IbeVerifyingShares, classical: IbeDecryptionShare[], pq: PqContribution[]): Promise<PostQuantumRecord>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` record ` | ` PostQuantumRecord ` | - Original record, retained until the candidate is verified. |
+| ` recipients ` | ` PqDataRecipients ` | - Fresh authenticated discovery under the same BLS key epoch. |
+| ` verifying ` | ` IbeVerifyingShares ` | - Authenticated BLS G2 verifying shares. |
+| ` classical ` | ` IbeDecryptionShare[] ` | - Authorized classical contributions for the original record. |
+| ` pq ` | ` PqContribution[] ` | - Authorized original PQ contributions. |
+
+Returns: ` Promise<PostQuantumRecord> `.
+
 ### scopeCovers
 
 Whether the scope `grant` (from a verified credential) covers the requested
@@ -2544,6 +2671,26 @@ declare function scopeCovers(grant: string, identity: string): boolean;
 | ` identity ` | ` string ` | - Requested identity string to compare with the grant. |
 
 Returns: ` boolean `.
+
+### sealPostQuantumRecord
+
+Encrypt at most 1 MiB with authenticated current recipients and a fresh DEK.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L57)
+
+Import: `import {sealPostQuantumRecord} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function sealPostQuantumRecord(recipients: PqDataRecipients, identity: string, plaintext: Uint8Array): Promise<PostQuantumRecord>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` recipients ` | ` PqDataRecipients ` | - Recent authenticated chain discovery. |
+| ` identity ` | ` string ` | - Exact IBE identity accepted by the access rule. |
+| ` plaintext ` | ` Uint8Array ` | - At most 1 MiB of application data. |
+
+Returns: ` Promise<PostQuantumRecord> `.
 
 ### selectDcql
 
@@ -2833,7 +2980,7 @@ Returns: ` Promise<SessionStatusResult> `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 67 types</summary>
+<summary>Browse 72 types</summary>
 
 - [BlsPeer](#blspeer)
 - [BuildHolderProofOpts](#buildholderproofopts)
@@ -2883,6 +3030,11 @@ Options, data structures and return types.
 - [OauthTokens](#oauthtokens)
 - [OauthTokenSpec](#oauthtokenspec)
 - [PollSessionOpts](#pollsessionopts)
+- [PostQuantumRecipient](#postquantumrecipient)
+- [PostQuantumRecord](#postquantumrecord)
+- [PqContribution](#pqcontribution)
+- [PqDataContext](#pqdatacontext)
+- [PqRoster](#pqroster)
 - [PresentationDelegation](#presentationdelegation)
 - [PresentationOperation](#presentationoperation)
 - [RecipientWire](#recipientwire)
@@ -2996,7 +3148,7 @@ Fields:
 
 Client-held opening capability; only its public recipient belongs in requests or journals.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L39)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L42)
 
 ```ts
 export interface ClientRecipient {
@@ -3232,13 +3384,14 @@ Fields:
 
 Public decryption context included in the signed authorization session.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L23)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L24)
 
 ```ts
 export interface DecryptionBindingWire {
     recipient: RecipientWire;
     ciphertext_epoch: number;
     content_digest?: string;
+    pq_header_digest?: string;
 }
 ```
 
@@ -3247,6 +3400,7 @@ Fields:
 - **` recipient `**: Client recipient to which every keeper seals its contribution.
 - **` ciphertext_epoch `**: Nonnegative canonical key epoch of the ciphertext.
 - **` content_digest `**: Hex-encoded content digest: complete KEM ciphertext and identity, or SHA-256 of the IBE identity.
+- **` pq_header_digest `**: Full authenticated post-quantum header digest; requires the hybrid recipient suite.
 
 ### DecryptShare
 
@@ -3987,6 +4141,129 @@ Fields:
 - **` signal `**: Cancel the request: rejects with `cancelled`.
 - **` timeoutMs `**: Per-request ceiling in milliseconds (default 30000, which covers the 20 s hold); a reply that does not arrive in time is `unavailable`.
 
+### PostQuantumRecipient
+
+Local opening capability for the separate post-quantum contribution envelope.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L56)
+
+```ts
+export interface PostQuantumRecipient extends ClientRecipient {
+    openEnvelope(sealed: SealedShareWire, context: Uint8Array): Promise<Uint8Array>;
+    destroy(): void;
+}
+```
+
+Fields:
+
+- **` openEnvelope `**: Open a hybrid envelope under the exact domain-separated application context.
+- **` destroy `**: Clear owned PQ secret bytes and refuse further opening.
+- **` recipient `**: Public recipient metadata that authorization must bind before any keeper work.
+- **` open `**: Open one contribution locally using the exact authorized request and keeper context. The caller must pairing-verify the recovered contribution and clear it after use.
+
+### PostQuantumRecord
+
+Durable, JSON-safe encrypted record, including original roster and key generations.
+Persist the entire object. It contains no plaintext or private key.
+Encryption is permissionless: authenticate record origin separately. Key-generation
+metadata tampering can deny recovery, as can deletion or whole-record replacement.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-record.ts#L16)
+
+```ts
+export interface PostQuantumRecord {
+    profile: 'pq-record-v1';
+    header: string;
+    roster: string;
+    keys: PqRecipientMetadata[];
+    nonce: string;
+    ciphertext: string;
+}
+```
+
+Fields:
+
+- **` profile `**: Versioned bounded-record profile.
+- **` header `**: Base64 canonical header, binding both wrapping halves and the policy.
+- **` roster `**: Base64 original roster, checked against the header commitment.
+- **` keys `**: Original key generations and IDs; persist all entries.
+- **` nonce `**: Base64 12-byte body nonce.
+- **` ciphertext `**: Base64 authenticated body ciphertext, up to 1 MiB plus tag.
+
+### PqContribution
+
+A sensitive opened PQ contribution; erase bytes after use.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-data.ts#L85)
+
+```ts
+export interface PqContribution {
+    operator: number;
+    bytes: Uint8Array;
+}
+```
+
+Fields:
+
+- **` operator `**: Original on-chain operator identifier.
+- **` bytes `**: Two canonical scalar shares, 64 bytes; held only by the authorized client.
+
+### PqDataContext
+
+Immutable application and authorization scope authenticated by the record.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-data.ts#L47)
+
+```ts
+export interface PqDataContext {
+    chainId: bigint;
+    registry: Uint8Array;
+    slot: Uint8Array;
+    epoch: bigint;
+    documentId: Uint8Array;
+    identity: string;
+    authorization: PqAuthorization;
+}
+```
+
+Fields:
+
+- **` chainId `**: Deployment chain identifier.
+- **` registry `**: 20-byte KeyRegistry address.
+- **` slot `**: 32-byte BLS slot identifier.
+- **` epoch `**: Canonical BLS key epoch; resharing preserves it.
+- **` documentId `**: Fresh 32-byte document identity.
+- **` identity `**: Exact UTF-8 IBE identity authorized by the slot rule.
+- **` authorization `**: Authenticated release policy; only confidentiality-only is currently available.
+
+### PqRoster
+
+Original keeper recipient roster, committed into every protected header.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/pq-data.ts#L64)
+
+```ts
+export interface PqRoster {
+    chainId: bigint;
+    registry: Uint8Array;
+    slot: Uint8Array;
+    epoch: bigint;
+    committeeVersion: bigint;
+    threshold: number;
+    members: ReadonlyMap<number, Uint8Array>;
+}
+```
+
+Fields:
+
+- **` chainId `**: Deployment chain identifier.
+- **` registry `**: 20-byte KeyRegistry address.
+- **` slot `**: 32-byte BLS slot identifier.
+- **` epoch `**: Canonical BLS key epoch; resharing preserves it.
+- **` committeeVersion `**: Membership version at encryption or rewrap.
+- **` threshold `**: Minimum number of distinct original PQ contributions.
+- **` members `**: Independently authenticated original operator keys, indexed by nonzero u16 ID.
+
 ### PresentationDelegation
 
 EIP-712 delegation from the slot creator to a delegate address.
@@ -4047,7 +4324,7 @@ Fields:
 
 Public recipient metadata bound before holder authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L17)
 
 ```ts
 export interface RecipientWire {
@@ -4187,10 +4464,11 @@ Fields:
 
 Locally opened and verified contribution. Clear its value after combining or discarding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L65)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L76)
 
 ```ts
 export interface SealedPartial {
+    pqContribution?: Uint8Array;
     receipt?: OperationReceipt;
     identifier: number;
     value: Uint8Array;
@@ -4202,6 +4480,7 @@ export interface SealedPartial {
 
 Fields:
 
+- **` pqContribution `**: Sensitive post-quantum contribution, present only for a PQ request. Clear alongside value.
 - **` receipt `**: Validated operation receipt when the keeper includes one.
 - **` identifier `**: Distinct BLS participant identifier.
 - **` value `**: Sensitive unsealed contribution, held only on the client.
@@ -4213,7 +4492,7 @@ Fields:
 
 One keeper's HTTP refusal of a sealed request: its status, stable code and message.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L193)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L242)
 
 ```ts
 export interface SealedRefusal {
@@ -4235,10 +4514,19 @@ Fields:
 
 Recipient-bound authorization and independently authenticated keeper quorum for local decryption.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L20)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L22)
 
 ```ts
 export interface SealedRequestOpts {
+    pqData?: {
+        header: Uint8Array;
+        roster: PqRoster;
+        recipients: ReadonlyMap<string, {
+            operator: number;
+            keyGeneration: number;
+            keyId: string;
+        }>;
+    };
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
     nodeUrls: string[];
@@ -4260,6 +4548,7 @@ export interface SealedRequestOpts {
 
 Fields:
 
+- **` pqData `**: Optional post-quantum header and independently authenticated original recipient metadata. Every selected endpoint must still belong to the current BLS committee. Requires a PostQuantumRecipient and threshold >= the original PQ threshold.
 - **` signal `**: Cancel the complete fan-out, including approvals and response bodies.
 - **` fetchImpl `**: Guarded HTTP transport; defaults to global fetch.
 - **` nodeUrls `**: Distinct keeper endpoints resolved from the assigned operator roster.
@@ -4281,7 +4570,7 @@ Fields:
 
 Standard padded-base64 HPKE envelope carrying one encrypted contribution.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L32)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L35)
 
 ```ts
 export interface SealedShareWire {
@@ -4444,7 +4733,7 @@ Shared values and contract definitions.
 | `MAX_IDENTITY_LEN` | Max BYTE length of a scope grant or an identity (the reference implementation's cap). Anything longer fails closed - a grant or identity this large is a bug or an attack, not a real subject path. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/identityScope.ts#L31) |
 | `MAX_PLAINTEXT_LEN` | Largest plaintext one envelope carries: the AEAD ciphertext cap minus the 16-byte tag. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/envelope.ts#L310) |
 | `OAUTH_ENVELOPE_KEY` | The single top-level member that marks a rule as an OAuth policy envelope. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L28) |
-| `RECIPIENT_SUITE` | RFC 9180 suite accepted for client-sealed decryption contributions. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L12) |
+| `RECIPIENT_SUITE` | RFC 9180 suite accepted for client-sealed decryption contributions. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L13) |
 | `REGO_POLICY_REFUSED` | The refusal text a holder sees when an envelope's policy denies. Deliberately generic: rule contents are confidential to the operator set, so a refusal never names a claim or clause. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L37) |
 | `REGO_WASM_SHA256` | SHA-256 of the vendored `keykeeper_rego_wasm_bg.wasm`, as recorded in its PINS.json. `scripts/check-rego-pins.mjs` asserts the two agree, so this constant cannot drift from the pinned build. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L44) |
 | `RETRY_AFTER_ONLY_STATUSES` | HTTP statuses retried only when the service explicitly sends `Retry-After`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/retry.ts#L47) |

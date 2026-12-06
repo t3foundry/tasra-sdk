@@ -118,7 +118,7 @@ export type {
   Selection as DcqlSelection,
 } from './auth/index.js'
 
-// OAuth policy envelopes (ADR-0078)
+// OAuth policy envelopes
 // A slot whose holders authenticate with their organization's own IdP can commit a Rego
 // policy over the access token's claims instead of a DCQL query. Pack, lint and evaluate it
 // locally with the network's own engine (WebAssembly, loaded on first use and hash-checked);
@@ -265,3 +265,10 @@ export {createDecryptionRecipient, decryptionBinding, kemContentDigest, recipien
 export type {ClientRecipient, RecipientWire, DecryptionBindingWire, SealedShareWire} from './crypto/recipient.js'
 export {collectSealedPartials, decryptWithCommitteePartials, StaleGrantError} from './decryption/sealed.js'
 export type {SealedRequestOpts, SealedPartial, SealedRefusal} from './decryption/sealed.js'
+
+// Optional post-quantum confidentiality-only records (bounded to 1 MiB).
+export {createPostQuantumDecryptionRecipient} from './crypto/recipient.js'
+export type {PostQuantumRecipient} from './crypto/recipient.js'
+export {sealPostQuantumRecord, inspectPostQuantumRecord, postQuantumRecordBinding, openPostQuantumRecord, rewrapPostQuantumRecord} from './crypto/pq-record.js'
+export type {PostQuantumRecord} from './crypto/pq-record.js'
+export type {PqContribution, PqDataContext, PqRoster} from './crypto/pq-data.js'
