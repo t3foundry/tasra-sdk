@@ -1,9 +1,9 @@
 ---
 name: tasra-credentials-and-sessions
-description: Choose authorization for a Tasra application and manage credential/holder lifetime. Use for exact-operation grants, registered wallet authorization, token expiry, or maintaining existing JWT renewal/redemption sessions.
+description: Choose authorization for a Tasra application and manage credential/holder lifetime. Use for exact-operation grants, registered wallet authorization, token expiry, admin credentials or holder proofs.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/dist/app/authorization.d.ts, node_modules/@t3foundry/tasra-sdk/dist/app/client.d.ts"
 ---
 
@@ -16,7 +16,13 @@ and returns `{token, verifierProofs}` for that operation.
 
 Create identities with `tasra.identities.create()`, issue holder-bound development
 credentials with `tasra.credentials.issue()`, and verify pins with
-`tasra.credentials.verify()`. Build the ordinary per-operation callback with:
+`tasra.credentials.verify()`. On a production-posture network (Fuji) every credential
+needs a revocation status, and the issuer hosts the list (the network does not): open a
+durable list with `tasra.statusLists.open({issuer, url, store})` where `url` is an HTTPS
+URL the issuer serves, pass `status: await list.allocate(holder.did)` to `issue`, and serve
+`await list.sign()` at that URL (`Content-Type: application/jwt`) before presenting;
+re-sign before the list expires. Reuse the issuer and ledger store.
+Build the ordinary per-operation callback with:
 
 ```ts
 import type {TasraClient, TasraIdentity, TasraWallet} from '@t3foundry/tasra-sdk/app'
@@ -69,12 +75,12 @@ the user's policy/credential problem, not retrying with admin credentials or a
 legacy JWT. An already extracted IBE identity key outlives grant expiry; token
 revocation cannot erase that capability.
 
-## Existing sessions and other credential formats
+## Admin credentials, holder proofs and other credential formats
 
-If maintaining `createTasraClient(...).openSession(...)`, read
-[JWT sessions, renewals and holder proofs](references/advanced.md). Those capabilities
-remain available for deployments that support them. They are not the default
-deployment route and are never a fallback after a request-bound refusal.
+For verifier admin credentials, client-side JWT inspection and holder proofs, read
+[admin credentials and holder proofs](references/advanced.md). The SDK has no JWT
+session client or JWT mint/renewal helpers; an admin JWT is never a fallback after a
+request-bound refusal.
 
-OAuth/DPoP is a separate verifier-agent integration, not a `SessionAuth` variant;
-read the wallet skill's advanced reference when that is the requested flow.
+OAuth/DPoP is a separate verifier-agent integration; read the wallet skill's
+advanced reference when that is the requested flow.

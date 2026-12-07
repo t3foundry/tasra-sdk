@@ -22,6 +22,11 @@ function chain(mode: number): NonNullable<TasraClientOptions['chain']> {
 afterEach(() => {vi.restoreAllMocks(); mocks.create.mockReset()})
 
 describe('manifest-first TasraClient', () => {
+  it('offers issuer status lists without a hosted service', () => {
+    const {statusLists} = new TasraClient({manifest: {...manifest, chainId: 43113}})
+    expect(typeof statusLists.open).toBe('function')
+    expect(Object.keys(statusLists)).toEqual(['open'])
+  })
   it('constructs and creates a local wallet and identity without network requests', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'))
     const client = new TasraClient({manifest})

@@ -1,4 +1,4 @@
-# tasra-sdk/app
+# @t3foundry/tasra-sdk/app
 
 Generated from public TypeScript exports.
 
@@ -32,7 +32,7 @@ An accepted, refreshable session grant.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L372)
 
-Import: `import {GrantedSession} from 'tasra-sdk/app'`
+Import: `import {GrantedSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class GrantedSession {
@@ -120,9 +120,9 @@ revoke(options?: {
 
 Manifest-first application API. Construction validates configuration without network I/O.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L65)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L66)
 
-Import: `import {TasraClient} from 'tasra-sdk/app'`
+Import: `import {TasraClient} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class TasraClient {
@@ -174,6 +174,16 @@ readonly credentials: {
 };
 ```
 
+**statusLists** — Issuer revocation lists: `open` a durable list ledger to allocate, revoke and sign. The issuer
+serves the signed list at its own HTTPS URL; production-posture networks refuse credentials
+without a revocation status.
+
+```ts
+readonly statusLists: {
+    open: typeof openStatusList;
+};
+```
+
 **wallets** — Create a key-backed wallet, connect an external wallet or adapt an ECDSA slot.
 
 ```ts
@@ -194,7 +204,7 @@ A creation state that requires inspection or reconciliation before resuming.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L20)
 
-Import: `import {ApplicationSlotRecoveryError} from 'tasra-sdk/app'`
+Import: `import {ApplicationSlotRecoveryError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class ApplicationSlotRecoveryError {
@@ -230,7 +240,7 @@ Creation paused because the journal has no transaction hash and the submission o
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/creation.ts#L42)
 
-Import: `import {CreationReconciliationRequiredError} from 'tasra-sdk/app'`
+Import: `import {CreationReconciliationRequiredError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class CreationReconciliationRequiredError {
@@ -258,7 +268,7 @@ A session that can no longer be refreshed: the application must present again.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L149)
 
-Import: `import {SessionEndedError} from 'tasra-sdk/app'`
+Import: `import {SessionEndedError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionEndedError {
@@ -286,7 +296,7 @@ The presentation completed, but no session grant came with it.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L152)
 
-Import: `import {SessionGrantUnavailableError} from 'tasra-sdk/app'`
+Import: `import {SessionGrantUnavailableError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionGrantUnavailableError {
@@ -314,7 +324,7 @@ A message the keepers refused (after the one retry a stale grant earns).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-decrypt.ts#L102)
 
-Import: `import {SessionMessageError} from 'tasra-sdk/app'`
+Import: `import {SessionMessageError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionMessageError {
@@ -356,7 +366,7 @@ one does.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L349)
 
-Import: `import {SessionRefreshError} from 'tasra-sdk/app'`
+Import: `import {SessionRefreshError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionRefreshError {
@@ -387,7 +397,7 @@ stayed busy) within its deadline. The session no longer serves locally; retry `r
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L851)
 
-Import: `import {SessionRevokeIncompleteError} from 'tasra-sdk/app'`
+Import: `import {SessionRevokeIncompleteError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionRevokeIncompleteError {
@@ -415,7 +425,7 @@ so it can never be refreshed (only this key could); the last issued grant runs t
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L864)
 
-Import: `import {SessionRevokeUnconfirmedError} from 'tasra-sdk/app'`
+Import: `import {SessionRevokeUnconfirmedError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SessionRevokeUnconfirmedError {
@@ -441,7 +451,7 @@ A slot policy statement or retrieval request refused before anything was signed 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L96)
 
-Import: `import {SlotPolicyError} from 'tasra-sdk/app'`
+Import: `import {SlotPolicyError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class SlotPolicyError {
@@ -469,7 +479,7 @@ An application operation rejected because its deployment, slot, authorization or
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/client.ts#L48)
 
-Import: `import {TasraApplicationError} from 'tasra-sdk/app'`
+Import: `import {TasraApplicationError} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare class TasraApplicationError {
@@ -494,7 +504,7 @@ declare class TasraApplicationError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 49 functions</summary>
+<summary>Browse 51 functions</summary>
 
 - [acceptSessionGrant](#acceptsessiongrant)
 - [admitSlotPolicySequence](#admitslotpolicysequence)
@@ -525,6 +535,7 @@ Operations you can import and call.
 - [lockKeyRotation](#lockkeyrotation)
 - [openDecryptSession](#opendecryptsession)
 - [openOauthDecryptSession](#openoauthdecryptsession)
+- [openStatusList](#openstatuslist)
 - [prepareOperationApproval](#prepareoperationapproval)
 - [prepareSlot](#prepareslot)
 - [presentCredentials](#presentcredentials)
@@ -541,6 +552,7 @@ Operations you can import and call.
 - [slotPolicyHash](#slotpolicyhash)
 - [slotPolicyRequestTypedData](#slotpolicyrequesttypeddata)
 - [slotPolicyTypedData](#slotpolicytypeddata)
+- [statusListEntry](#statuslistentry)
 - [toViemAccount](#toviemaccount)
 - [verifyCredential](#verifycredential)
 - [verifySlotPolicyBootstrap](#verifyslotpolicybootstrap)
@@ -556,7 +568,7 @@ values may be lower than requested, never higher; the key thumbprint must be thi
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L241)
 
-Import: `import {acceptSessionGrant} from 'tasra-sdk/app'`
+Import: `import {acceptSessionGrant} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function acceptSessionGrant(opts: GrantedSessionOptions, fragment: SessionGrantCreateFragment, response: unknown): Promise<GrantedSession>;
@@ -578,7 +590,7 @@ Records a higher one.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L309)
 
-Import: `import {admitSlotPolicySequence} from 'tasra-sdk/app'`
+Import: `import {admitSlotPolicySequence} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function admitSlotPolicySequence(store: ApplicationStore, statement: SlotPolicyStatement): Promise<void>;
@@ -600,7 +612,7 @@ statement.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L245)
 
-Import: `import {approveDualOperation} from 'tasra-sdk/app'`
+Import: `import {approveDualOperation} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function approveDualOperation(input: {
@@ -648,7 +660,7 @@ sign the statement. Refuses before signing on any difference.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/signing-intents.ts#L113)
 
-Import: `import {approveSigningIntent} from 'tasra-sdk/app'`
+Import: `import {approveSigningIntent} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function approveSigningIntent(input: {
@@ -694,7 +706,7 @@ Present a credential for this exact request, then sign its canonical approval pa
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L153)
 
-Import: `import {approveWithCredential} from 'tasra-sdk/app'`
+Import: `import {approveWithCredential} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function approveWithCredential(app: Pick<TasraApplication, 'deployment' | 'slots'>, request: DualSignRequest, message: Uint8Array, options: {
@@ -723,7 +735,7 @@ refuse. The keeper and every ECDSA member re-check all of it.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L216)
 
-Import: `import {assembleOperationApproval} from 'tasra-sdk/app'`
+Import: `import {assembleOperationApproval} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function assembleOperationApproval(app: Pick<TasraApplication, 'deployment' | 'chain'>, input: {
@@ -746,7 +758,7 @@ Requests the user's wallet account. Chain switching remains an explicit wallet/u
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L207)
 
-Import: `import {connectWallet} from 'tasra-sdk/app'`
+Import: `import {connectWallet} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function connectWallet(deployment: TasraDeployment, provider: EIP1193Provider): Promise<TasraWallet>;
@@ -767,7 +779,7 @@ Durable creation, key readiness, rule delivery and explicit verifier policy in o
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L204)
 
-Import: `import {createApplicationSlot} from 'tasra-sdk/app'`
+Import: `import {createApplicationSlot} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createApplicationSlot(app: TasraApplication, input: CreateApplicationSlot, options: CreateApplicationSlotOptions): Promise<`0x${string}`>;
@@ -787,7 +799,7 @@ Create a fresh DID and its credential signing key without a separate crypto libr
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L44)
 
-Import: `import {createIdentity} from 'tasra-sdk/app'`
+Import: `import {createIdentity} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createIdentity(options?: {
@@ -810,7 +822,7 @@ Create or restore a local key. Explicitly export and save a generated key before
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L195)
 
-Import: `import {createLocalWallet} from 'tasra-sdk/app'`
+Import: `import {createLocalWallet} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createLocalWallet(deployment: TasraDeployment, options?: {
@@ -843,7 +855,7 @@ key by waiting, in call order.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/memory-store.ts#L17)
 
-Import: `import {createMemoryStore} from 'tasra-sdk/app'`
+Import: `import {createMemoryStore} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createMemoryStore(): ApplicationStore;
@@ -857,7 +869,7 @@ Create or resume one persisted slot intent. Persistence must be atomic and runs 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/creation.ts#L73)
 
-Import: `import {createPreparedSlot} from 'tasra-sdk/app'`
+Import: `import {createPreparedSlot} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createPreparedSlot(input: SlotCreationJournal, config: {
@@ -884,7 +896,7 @@ A session key is per session: never reuse it across sessions.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L41)
 
-Import: `import {createSessionKey} from 'tasra-sdk/app'`
+Import: `import {createSessionKey} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createSessionKey(opts?: {
@@ -905,7 +917,7 @@ the application to the issuer; it is neither a holder credential nor a control-p
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L395)
 
-Import: `import {createSlotPolicyRequest} from 'tasra-sdk/app'`
+Import: `import {createSlotPolicyRequest} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createSlotPolicyRequest(signer: Pick<LocalAccount, 'address' | 'signTypedData'>, request: {
@@ -930,7 +942,7 @@ Use a threshold ECDSA slot with fresh operation authorization on every signature
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L222)
 
-Import: `import {createSlotWallet} from 'tasra-sdk/app'`
+Import: `import {createSlotWallet} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createSlotWallet(application: TasraApplication, slotId: Hex, options: AuthorizedOperationOptions): Promise<TasraWallet>;
@@ -952,7 +964,7 @@ provide an authorizer only when signing or decrypting.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/client.ts#L171)
 
-Import: `import {createTasra} from 'tasra-sdk/app'`
+Import: `import {createTasra} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function createTasra(config: TasraApplicationConfig): {
@@ -1112,9 +1124,9 @@ Return details: A client with read-only checks and authorized slot operations.
 
 Authorize one exact SDK operation: sign its request, present a credential, collect bound proofs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L376)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L385)
 
-Import: `import {credentialAuthorization} from 'tasra-sdk/app'`
+Import: `import {credentialAuthorization} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function credentialAuthorization(options: CredentialAuthorizationOptions): OperationAuthorizer;
@@ -1130,9 +1142,9 @@ Returns: ` OperationAuthorizer `.
 
 Build and validate the policy committed to a slot, with issuer trust pinned explicitly.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L260)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L269)
 
-Import: `import {credentialPolicy} from 'tasra-sdk/app'`
+Import: `import {credentialPolicy} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function credentialPolicy(options: CredentialPolicyOptions): string;
@@ -1156,7 +1168,7 @@ each message gets its own result.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-decrypt.ts#L242)
 
-Import: `import {decryptBatchInSession} from 'tasra-sdk/app'`
+Import: `import {decryptBatchInSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function decryptBatchInSession(request: SessionBatchRequest): Promise<SessionBatchResult>;
@@ -1183,7 +1195,7 @@ continue throws `SessionEndedError` (present again), unless `reopen` opens a new
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-decrypt.ts#L226)
 
-Import: `import {decryptInSession} from 'tasra-sdk/app'`
+Import: `import {decryptInSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function decryptInSession(request: SessionMessageRequest): Promise<SessionMessageResult>;
@@ -1201,7 +1213,7 @@ Validate a caller-approved descriptor. This does not establish its authenticity.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/deployment.ts#L36)
 
-Import: `import {defineDeployment} from 'tasra-sdk/app'`
+Import: `import {defineDeployment} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function defineDeployment(value: TasraDeployment): Readonly<TasraDeployment>;
@@ -1219,7 +1231,7 @@ Adapt an SDK Ed25519 identity to native approval signatures without exporting it
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L134)
 
-Import: `import {identityApprover} from 'tasra-sdk/app'`
+Import: `import {identityApprover} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function identityApprover(identity: TasraIdentity): DualSignApprover;
@@ -1237,9 +1249,9 @@ Return details: Approver adapter exposing the public key and signing callback.
 
 Issue a holder-bound SD-JWT credential; protocol claims cannot be replaced by app claims.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L150)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L152)
 
-Import: `import {issueCredential} from 'tasra-sdk/app'`
+Import: `import {issueCredential} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function issueCredential(options: IssueCredentialOptions): string;
@@ -1262,7 +1274,7 @@ not the salt. Hand the result to the holder application named as `audience`.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L355)
 
-Import: `import {issueSlotPolicyBootstrap} from 'tasra-sdk/app'`
+Import: `import {issueSlotPolicyBootstrap} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function issueSlotPolicyBootstrap(chain: TasraChainClient, input: IssueSlotPolicyInput): Promise<SlotPolicyBootstrap>;
@@ -1281,7 +1293,7 @@ Fetch a public manifest; an optional trusted pin is checked before parsing any J
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/manifest.ts#L134)
 
-Import: `import {loadApplicationManifest} from 'tasra-sdk/app'`
+Import: `import {loadApplicationManifest} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function loadApplicationManifest(source: string | URL, options?: LoadApplicationManifestOptions): Promise<ResolvedApplicationManifest>;
@@ -1302,7 +1314,7 @@ Load a journaled session (same process, same key) after a restart of its owner, 
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L877)
 
-Import: `import {loadGrantedSession} from 'tasra-sdk/app'`
+Import: `import {loadGrantedSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function loadGrantedSession(opts: GrantedSessionOptions, sessionId: string): Promise<GrantedSession>;
@@ -1331,7 +1343,7 @@ unknown is reconciled by calling this again with the same name (the wallet's jou
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/rotation-lock.ts#L39)
 
-Import: `import {lockKeyRotation} from 'tasra-sdk/app'`
+Import: `import {lockKeyRotation} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function lockKeyRotation(app: Pick<TasraApplication, 'deployment' | 'chain'>, slotId: Hex, options: {
@@ -1367,7 +1379,7 @@ session key or a slot's anchored draw (`SessionGrantError`).
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L203)
 
-Import: `import {openDecryptSession} from 'tasra-sdk/app'`
+Import: `import {openDecryptSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function openDecryptSession(config: DecryptSessionConfig, request: OpenDecryptSessionRequest): Promise<DecryptSession>;
@@ -1404,7 +1416,7 @@ before `credential` is called, and the agent's refusal of the delivery a `Verifi
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-open.ts#L250)
 
-Import: `import {openOauthDecryptSession} from 'tasra-sdk/app'`
+Import: `import {openOauthDecryptSession} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function openOauthDecryptSession(config: OauthDecryptSessionConfig, request: OpenDecryptSessionRequest): Promise<DecryptSession>;
@@ -1417,6 +1429,27 @@ declare function openOauthDecryptSession(config: OauthDecryptSessionConfig, requ
 
 Returns: ` Promise<DecryptSession> `.
 
+### openStatusList
+
+Open (or create) an issuer's revocation list. The ledger is keyed by the list URL in `store`,
+bound to the issuer, URL and capacity, and refuses any later mismatch.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L119)
+
+Import: `import {openStatusList} from '@t3foundry/tasra-sdk/app'`
+
+```ts
+declare function openStatusList(options: OpenStatusListOptions): Promise<IssuerStatusList>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` options ` | ` OpenStatusListOptions ` | Issuer, list URL, durable store and capacity. |
+
+Returns: ` Promise<IssuerStatusList> `.
+
+Return details: The list handle.
+
 ### prepareOperationApproval
 
 Prepare the approval statement for ONE operation (a threshold ECDSA or P-256 signature, a KEM
@@ -1427,7 +1460,7 @@ the policy; sends nothing. Hand the result to each approver (`approveDualOperati
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L190)
 
-Import: `import {prepareOperationApproval} from 'tasra-sdk/app'`
+Import: `import {prepareOperationApproval} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function prepareOperationApproval(app: Pick<TasraApplication, 'deployment' | 'chain' | 'slots'>, input: {
@@ -1454,7 +1487,7 @@ Prepare without I/O. Save this private journal durably before requesting creatio
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/creation.ts#L55)
 
-Import: `import {prepareSlot} from 'tasra-sdk/app'`
+Import: `import {prepareSlot} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function prepareSlot(deployment: TasraDeployment, creator: Address, input: CreateSlotArgs): SlotCreationJournal;
@@ -1476,9 +1509,9 @@ Present selected, holder-bound credentials to a signed OID4VP request. Passing c
 explicit consent to the default selection; provide `choose` to display a wallet consent screen.
 A local policy mismatch throws locally and is not evidence of a verifier rejection.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L308)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L317)
 
-Import: `import {presentCredentials} from 'tasra-sdk/app'`
+Import: `import {presentCredentials} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function presentCredentials(requestUri: string, identity: TasraIdentity, credentials: readonly string[], options?: PresentCredentialsOptions): Promise<{
@@ -1513,7 +1546,7 @@ Read a slot's native approval policy (`KeyRegistry.dualControlPolicy` / `dualCon
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L62)
 
-Import: `import {readApprovalPolicy} from 'tasra-sdk/app'`
+Import: `import {readApprovalPolicy} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function readApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'chain'>, slotId: Hex): Promise<InstalledApprovalPolicy>;
@@ -1543,7 +1576,7 @@ for another one is refused. An agent therefore cannot steer the token to another
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L106)
 
-Import: `import {registeredOauthAuthorization} from 'tasra-sdk/app'`
+Import: `import {registeredOauthAuthorization} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function registeredOauthAuthorization(config: {
@@ -1589,7 +1622,7 @@ It never changes the selected provider or transfers a presentation to a fallback
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/authorization.ts#L39)
 
-Import: `import {registeredWalletAuthorization} from 'tasra-sdk/app'`
+Import: `import {registeredWalletAuthorization} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function registeredWalletAuthorization(config: {
@@ -1627,7 +1660,7 @@ Compare a verified statement with the slot read on chain at one canonical block;
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L290)
 
-Import: `import {requireCurrentSlotPolicy} from 'tasra-sdk/app'`
+Import: `import {requireCurrentSlotPolicy} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function requireCurrentSlotPolicy(statement: SlotPolicyStatement, signer: Address, observed: ObservedSlotPolicy): void;
@@ -1648,7 +1681,7 @@ the expected operation, and bound to this chain, slot, payload digest and reques
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L304)
 
-Import: `import {requireDualOperationProof} from 'tasra-sdk/app'`
+Import: `import {requireDualOperationProof} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function requireDualOperationProof(proof: DualOperationProof, expected: DualOperationExpectation): void;
@@ -1667,7 +1700,7 @@ Validate caller-approved configuration without network I/O or readiness claims.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/manifest.ts#L94)
 
-Import: `import {resolveApplicationManifest} from 'tasra-sdk/app'`
+Import: `import {resolveApplicationManifest} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function resolveApplicationManifest(input: ApplicationManifest, options?: ResolveApplicationManifestOptions): ResolvedApplicationManifest;
@@ -1690,7 +1723,7 @@ the agent clamps them to the platform caps.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/session-grants.ts#L102)
 
-Import: `import {sessionGrantCreateFragment} from 'tasra-sdk/app'`
+Import: `import {sessionGrantCreateFragment} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function sessionGrantCreateFragment(key: SessionKeyHandle, params: SessionGrantParams): SessionGrantCreateFragment;
@@ -1714,7 +1747,7 @@ again with the same name (the wallet's journal), never by a replacement.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L98)
 
-Import: `import {setApprovalPolicy} from 'tasra-sdk/app'`
+Import: `import {setApprovalPolicy} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function setApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'chain' | 'slots'>, slotId: Hex, input: ApprovalPolicy, options: {
@@ -1739,7 +1772,7 @@ The curve an intent belongs to.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/signing-intents.ts#L103)
 
-Import: `import {signingIntentCurve} from 'tasra-sdk/app'`
+Import: `import {signingIntentCurve} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function signingIntentCurve(intent: SigningIntent): 'secp256k1' | 'p256';
@@ -1758,7 +1791,7 @@ a chain, and that chain must be `expectChainId` when given; every input is size-
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/signing-intents.ts#L65)
 
-Import: `import {signingIntentDigest} from 'tasra-sdk/app'`
+Import: `import {signingIntentDigest} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function signingIntentDigest(intent: SigningIntent, options?: {
@@ -1779,7 +1812,7 @@ The EIP-712 hash of a slot policy statement, the identity the holder's store rec
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L227)
 
-Import: `import {slotPolicyHash} from 'tasra-sdk/app'`
+Import: `import {slotPolicyHash} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function slotPolicyHash(statement: SlotPolicyStatement): Hex;
@@ -1797,7 +1830,7 @@ The EIP-712 typed data a holder application signs to request a slot policy state
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L381)
 
-Import: `import {slotPolicyRequestTypedData} from 'tasra-sdk/app'`
+Import: `import {slotPolicyRequestTypedData} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function slotPolicyRequestTypedData(request: Omit<SlotPolicyRequest, 'signature'>): TypedDataDefinition<typeof REQUEST_TYPES, 'SlotPolicyRequest'>;
@@ -1815,7 +1848,7 @@ The EIP-712 typed data a slot creator signs for a slot policy statement.
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L216)
 
-Import: `import {slotPolicyTypedData} from 'tasra-sdk/app'`
+Import: `import {slotPolicyTypedData} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function slotPolicyTypedData(statement: SlotPolicyStatement): TypedDataDefinition<typeof POLICY_TYPES, 'SlotPolicy'>;
@@ -1827,6 +1860,27 @@ declare function slotPolicyTypedData(statement: SlotPolicyStatement): TypedDataD
 
 Returns: ` TypedDataDefinition<typeof POLICY_TYPES, 'SlotPolicy'> `.
 
+### statusListEntry
+
+The `credentialStatus` entry naming one bit of a list.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L172)
+
+Import: `import {statusListEntry} from '@t3foundry/tasra-sdk/app'`
+
+```ts
+declare function statusListEntry(url: string, index: number): CredentialStatusEntry;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` url ` | ` string ` | HTTPS list URL. |
+| ` index ` | ` number ` | Entry index. |
+
+Returns: ` CredentialStatusEntry `.
+
+Return details: A StatusList2021Entry with purpose `revocation`.
+
 ### toViemAccount
 
 Use a Tasra slot as a viem account. Every signing call gets fresh authorization;
@@ -1834,7 +1888,7 @@ this adapter never broadcasts a transaction. Pass it to viem's createWalletClien
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/viem.ts#L14)
 
-Import: `import {toViemAccount} from 'tasra-sdk/app'`
+Import: `import {toViemAccount} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function toViemAccount(slot: EcdsaSlot, options: AuthorizedOperationOptions): Promise<LocalAccount>;
@@ -1855,9 +1909,9 @@ Verify an SD-JWT issued by a self-certifying did:jwk/did:key, its lifetime and o
 Signature verification proves key control; trust in that issuer must come from the app's policy.
 This does not perform revocation/status checks or resolve did:web issuers.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L201)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L210)
 
-Import: `import {verifyCredential} from 'tasra-sdk/app'`
+Import: `import {verifyCredential} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function verifyCredential(credential: string, expected?: VerifyCredentialOptions): Record<string, unknown>;
@@ -1881,7 +1935,7 @@ block) is [requireCurrentSlotPolicy](#requirecurrentslotpolicy), against the cal
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L258)
 
-Import: `import {verifySlotPolicyBootstrap} from 'tasra-sdk/app'`
+Import: `import {verifySlotPolicyBootstrap} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function verifySlotPolicyBootstrap(bootstrap: SlotPolicyBootstrap, expected: SlotPolicyExpectation): Promise<{
@@ -1914,7 +1968,7 @@ for this slot and that the nonce is new. Throws [SlotPolicyError](#slotpolicyerr
 
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L409)
 
-Import: `import {verifySlotPolicyRequest} from 'tasra-sdk/app'`
+Import: `import {verifySlotPolicyRequest} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
 declare function verifySlotPolicyRequest(request: SlotPolicyRequest, expected: {
@@ -1939,7 +1993,7 @@ Return details: The normalized request.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 80 types</summary>
+<summary>Browse 84 types</summary>
 
 - [ApplicationDeployment](#applicationdeployment)
 - [ApplicationErrorCode](#applicationerrorcode)
@@ -1956,6 +2010,7 @@ Options, data structures and return types.
 - [CreateSlotOptions](#createslotoptions)
 - [CredentialAuthorizationOptions](#credentialauthorizationoptions)
 - [CredentialPolicyOptions](#credentialpolicyoptions)
+- [CredentialStatusEntry](#credentialstatusentry)
 - [DecryptSession](#decryptsession)
 - [DecryptSessionCommonConfig](#decryptsessioncommonconfig)
 - [DecryptSessionConfig](#decryptsessionconfig)
@@ -1972,6 +2027,7 @@ Options, data structures and return types.
 - [IdentityExtractionOptions](#identityextractionoptions)
 - [InstalledApprovalPolicy](#installedapprovalpolicy)
 - [IssueCredentialOptions](#issuecredentialoptions)
+- [IssuerStatusList](#issuerstatuslist)
 - [IssueSlotPolicyInput](#issueslotpolicyinput)
 - [LoadApplicationManifestOptions](#loadapplicationmanifestoptions)
 - [MessageSigningIntent](#messagesigningintent)
@@ -1980,6 +2036,7 @@ Options, data structures and return types.
 - [OauthDecryptSessionConfig](#oauthdecryptsessionconfig)
 - [ObservedSlotPolicy](#observedslotpolicy)
 - [OpenDecryptSessionRequest](#opendecryptsessionrequest)
+- [OpenStatusListOptions](#openstatuslistoptions)
 - [OperationAuthorizer](#operationauthorizer)
 - [OperationGrant](#operationgrant)
 - [P256SigningIntent](#p256signingintent)
@@ -2001,6 +2058,7 @@ Options, data structures and return types.
 - [SessionMessageResult](#sessionmessageresult)
 - [SessionTransport](#sessiontransport)
 - [SigningIntent](#signingintent)
+- [SignStatusListOptions](#signstatuslistoptions)
 - [SlotCreationJournal](#slotcreationjournal)
 - [SlotCreationProgress](#slotcreationprogress)
 - [SlotMetadata](#slotmetadata)
@@ -2286,7 +2344,7 @@ Fields:
 
 Per-operation overrides for the creator wallet, durable store and cancellation deadline.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L42)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L43)
 
 ```ts
 export interface CreateSlotOptions {
@@ -2310,7 +2368,7 @@ Fields:
 
 Approved verifier-agent endpoint, holder credentials and consent controls for operation authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L335)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L344)
 
 ```ts
 export interface CredentialAuthorizationOptions {
@@ -2342,7 +2400,7 @@ Fields:
 
 Trusted issuer and claim restrictions used to build a credential authorization rule.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L236)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L245)
 
 ```ts
 export interface CredentialPolicyOptions {
@@ -2364,6 +2422,30 @@ Fields:
 - **` subjects `**: Allowed subject values; must be nonempty when supplied.
 - **` claims `**: Top-level claim names with an explicit, nonempty list of allowed values.
 - **` identityScope `**: Restrict decrypt/extract operations to scopes named in this credential claim.
+
+### CredentialStatusEntry
+
+The `credentialStatus` claim a credential carries to name its revocation bit.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L30)
+
+```ts
+export interface CredentialStatusEntry {
+    id: string;
+    type: 'StatusList2021Entry';
+    statusPurpose: 'revocation';
+    statusListIndex: string;
+    statusListCredential: string;
+}
+```
+
+Fields:
+
+- **` id `**: `<list URL>#<index>`.
+- **` type `**: Always `StatusList2021Entry`.
+- **` statusPurpose `**: Always `revocation`: the only purpose the network verifier gates on.
+- **` statusListIndex `**: Decimal index of the credential's bit in the list.
+- **` statusListCredential `**: HTTPS URL the signed list is fetched from; equal to the list's `vc.id`.
 
 ### DecryptSession
 
@@ -2709,7 +2791,7 @@ Fields:
 
 Issuer, holder and claims for a signed, expiring SD-JWT credential.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L118)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L103)
 
 ```ts
 export interface IssueCredentialOptions {
@@ -2720,6 +2802,10 @@ export interface IssueCredentialOptions {
     subject?: string;
     ttlSecs?: number;
     nowSecs?: number;
+    status?: {
+        listUrl: string;
+        index: number;
+    } | CredentialStatusEntry;
 }
 ```
 
@@ -2732,6 +2818,37 @@ Fields:
 - **` subject `**: Defaults to the holder DID. Human/application subject DIDs are also supported.
 - **` ttlSecs `**: Defaults to one hour.
 - **` nowSecs `**: Issuance time in Unix seconds; defaults to the current clock.
+- **` status `**: Revocation status: a list URL and index (or an entry from `statusLists.open(...).allocate()`). Written as a plain, always-disclosed `credentialStatus` claim. Optional in the SDK, but a production-posture network (Fuji) refuses a credential without one. The list must be signed by this same issuer and published at the URL before the credential is presented.
+
+### IssuerStatusList
+
+An issuer's revocation list backed by a durable ledger.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L54)
+
+```ts
+export interface IssuerStatusList {
+    readonly url: string;
+    readonly issuer: string;
+    readonly capacity: number;
+    allocate(member?: string): Promise<CredentialStatusEntry>;
+    revoke(index: number): Promise<void>;
+    unrevoke(index: number): Promise<void>;
+    isRevoked(index: number): Promise<boolean>;
+    sign(options?: SignStatusListOptions): Promise<string>;
+}
+```
+
+Fields:
+
+- **` url `**: The list URL every entry names.
+- **` issuer `**: Issuer DID that signs the list.
+- **` capacity `**: Entries in the list.
+- **` allocate `**: Durably allocate a fresh index, never handed out before. With `member`, the same member always receives its first index again (idempotent re-issue).
+- **` revoke `**: Durably set an allocated index's bit. Takes effect for verifiers once a newly signed list is published.
+- **` unrevoke `**: Durably clear an allocated index's bit (reinstate the credential).
+- **` isRevoked `**: Whether an index is revoked in the ledger.
+- **` sign `**: Sign the current ledger state as a StatusList2021 VC-JWT. Each call issues a strictly later `iat` than the previous one (the network refuses an older or equal-time different list).
 
 ### IssueSlotPolicyInput
 
@@ -2927,6 +3044,28 @@ Fields:
 - **` idleTimeoutSecs `**: Longest idle gap between refreshes (cap 1800 s).
 - **` absoluteTtlSecs `**: Longest session life from its presentation (cap 12 h).
 
+### OpenStatusListOptions
+
+Issuer, list URL and durable ledger store for [openStatusList](#openstatuslist).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L30)
+
+```ts
+export interface OpenStatusListOptions {
+    issuer: TasraIdentity;
+    url: string;
+    store?: ApplicationStore;
+    capacity?: number;
+}
+```
+
+Fields:
+
+- **` issuer `**: The credential issuer; it alone signs the list.
+- **` url `**: HTTPS URL the issuer serves the signed list at. Fixed for the ledger's life.
+- **` store `**: Durable private store for the allocation ledger. Defaults to an in-memory store, which loses every allocation and revocation when the process exits: use createFileStore or createIndexedDbStore for real credentials.
+- **` capacity `**: Entries in the list, a multiple of 8; defaults to 131072. Fixed when the ledger is created.
+
 ### OperationAuthorizer
 
 Called once for the exact operation. Applications display the wallet request here.
@@ -3018,7 +3157,7 @@ Fields:
 
 Credential selection, request validation and cancellation controls for OID4VP presentation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L292)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L301)
 
 ```ts
 export interface PresentCredentialsOptions extends PresentOpts {
@@ -3362,6 +3501,24 @@ Fields:
 
 - **` kind `**: Intent kind.
 
+### SignStatusListOptions
+
+Validity and clock overrides for ` IssuerStatusList.sign `.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/status-lists.ts#L46)
+
+```ts
+export interface SignStatusListOptions {
+    ttlSecs?: number;
+    nowSecs?: number;
+}
+```
+
+Fields:
+
+- **` ttlSecs `**: List validity in seconds (1 to 604800); defaults to 86400. Re-sign and publish before it ends.
+- **` nowSecs `**: Current time in Unix seconds; defaults to the clock.
+
 ### SlotCreationJournal
 
 Private durable creation intent and transaction progress required to resume the same slot.
@@ -3644,7 +3801,7 @@ Fields:
 
 Network manifest and optional wallet, storage and transport adapters for an application.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L11)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L12)
 
 ```ts
 export interface TasraClientOptions extends ResolveApplicationManifestOptions {
@@ -3807,7 +3964,7 @@ Fields:
 
 Optional issuer, holder, type and subject pins applied during credential verification.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L170)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L179)
 
 ```ts
 export interface VerifyCredentialOptions {
@@ -3895,3 +4052,4 @@ Shared values and contract definitions.
 | `SLOT_POLICY_MAX_LIFETIME_SECS` | Longest lifetime of one slot policy statement, in seconds (one day). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L31) |
 | `SLOT_POLICY_REQUEST_DOMAIN_NAME` | EIP-712 domain name of a holder application's policy retrieval request. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L29) |
 | `SLOT_POLICY_REQUEST_MAX_AGE_SECS` | Longest age of a policy retrieval request, in seconds. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/policy-bootstrap.ts#L33) |
+| `STATUS_LIST_DEFAULT_CAPACITY` | Default list size in entries (16 KiB of bits), the W3C StatusList2021 privacy minimum. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/oid4vp/status-list.ts#L14) |

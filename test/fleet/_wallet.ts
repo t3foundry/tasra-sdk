@@ -14,7 +14,7 @@ import {
   sdJwtCredentialView, submitResponse, type HolderKey, type OperationInput, type VerifiedRequestObject,
 } from '../../src/oid4vp/index.ts'
 import {discoverCommittee, mintAdminJwt, provisionRule, type FleetConfig} from './_fleet.ts'
-import {assertLocalMeteredFleet, fundWalletSlot, localFleetSettings, walletKeepers, walletSettings} from './_wallet-settings.ts'
+import {approvedAccountantUrls, assertLocalMeteredFleet, fundWalletSlot, localFleetSettings, walletKeepers, walletSettings} from './_wallet-settings.ts'
 import {fixtureOperationTtlSeconds} from './_certification-timing.ts'
 import {waitForCommitteeShares, waitForSlotKeyOnChain} from './_anchored-key.ts'
 import {issuerStatus} from './_issuer-status.ts'
@@ -114,7 +114,7 @@ export async function createWalletSlot(cfg: FleetConfig, mode: 'frost'|'bls' = '
   await assertLocalMeteredFleet(cfg, writer)
   const funder = createTasraWriteClient({rpcUrl:cfg.rpcUrl,addresses:cfg.book,privateKey:cfg.deployPk as Hex,chainId:cfg.chainId})
   await funder.sendEth(writer.address,parseEther('1'))
-  const created = await writer.createSlotCommitReveal({rule:rule,k,n,mode,authType:'oid4vp',tags:['keykeeper']})
+  const created = await writer.createSlotCommitReveal({rule:rule,k,n,mode,authType:'oid4vp',tags:['keykeeper'],accountantUrls:approvedAccountantUrls(cfg.raw)})
   const {slotId,ruleSalt} = created
   // The owner funds the slot's metered Settlement balance once; holders need only a credential.
   await fundWalletSlot(cfg, writer, created, rule)

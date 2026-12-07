@@ -28,7 +28,7 @@ import {parseEther, type Hex} from 'viem'
 import {generatePrivateKey, privateKeyToAccount} from 'viem/accounts'
 import {Suite} from '../fleet/_assert.ts'
 import {discoverCommittee, gate, loadFleetConfig} from '../fleet/_fleet.ts'
-import {fundWalletSlot, walletKeepers, walletSettings} from '../fleet/_wallet-settings.ts'
+import {approvedAccountantUrls, fundWalletSlot, walletKeepers, walletSettings} from '../fleet/_wallet-settings.ts'
 import {installAgentFetch} from '../fleet/_agent-fetch.ts'
 import {fixtureOperationTtlSeconds} from '../fleet/_certification-timing.ts'
 import {waitForSlotKeyOnChain} from '../fleet/_anchored-key.ts'
@@ -112,6 +112,7 @@ const funder = createTasraWriteClient({rpcUrl: cfg.rpcUrl, addresses: book, priv
 await funder.sendEth(writer.address, parseEther('1'))
 const created = await writer.createSlotCommitReveal({
   oauthPolicy: {policy: POLICY, tokens}, authType: 'oauth', k: 2, n: 3, mode: 'frost', tags: ['keykeeper'],
+  accountantUrls: approvedAccountantUrls(cfg.raw),
 })
 const slotId = created.slotId
 s.ok(`slot created from oauthPolicy (${slotId.slice(0, 18)}…, ${created.seeded ? 'seeded' : 'epoch'} reveal)`, created.rule === envelope)

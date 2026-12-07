@@ -15,7 +15,7 @@ export type {AnchoredVerifierDraw, VerifierWitness} from './verifierSnapshot.js'
 export {readSlotSharing} from './slotSharing.js'
 export type {SlotSharing, SlotSharingOptions} from './slotSharing.js'
 export {followHeads, unfollowHeads, headFollowerOf, createHeadFollower, type HeadFollower, type HeadFollowerOptions, type FollowedHead} from './headFollower.js'
-export {SlotCommitmentExpiredError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
+export {SlotCommitmentExpiredError, SlotCreationDepositError, SlotRevealNotYetError, SlotSeedUnavailableError, assertExpiredSlotCommitment} from './commitmentRecovery.js'
 
 // Deployment address discovery.
 export {
@@ -89,7 +89,7 @@ export {readSlotHandoff, SlotHandoffError} from './slotHandoff.js'
 export type {SlotHandoffStatus, SlotHandoffErrorCode} from './slotHandoff.js'
 // ADR-0099: the rotation lock, the tECDSA reshare roster rule and the keepers' signed custody health.
 export {readRotationLock, isRotationLocked, decodeRotationLockRevert, decodeKeyRotationLockedLogs, RotationLockError,
-  ROTATION_LOCK_SENTINEL, ROTATION_LOCK_SELECTORS} from './rotationLock.js'
+  ROTATION_LOCK_SENTINEL, ROTATION_LOCK_SELECTORS, StaleEpochError} from './rotationLock.js'
 export type {RotationLockStatus, RotationLockErrorCode, RotationLockRevert, KeyRotationLockedEvent} from './rotationLock.js'
 export {checkTecdsaReshareRoster, ReshareRosterError, MAX_RESHARE_PARTIES} from './reshareRoster.js'
 export type {TecdsaReshareRosterInput, TecdsaReshareRosterPlan, ReshareRosterErrorCode} from './reshareRoster.js'
@@ -97,6 +97,13 @@ export {readCustodyHealth, verifyCustodyHealthReply, parseCustodyStatement, cust
   custodyStatementIsCurrent, assessCustodyHealth, CustodyHealthError, CUSTODY_HEALTH_DOMAIN, CUSTODY_STATEMENT_MAX_AGE_SECS} from './custodyHealth.js'
 export type {CustodyStatement, CustodyFailure, CustodyReshareState, CustodyHealthErrorCode, ExpectedCustodyReply, VerifiedCustodyReport,
   CustodyHealthLevel, ReadCustodyHealthOptions, CustodyHealthReport} from './custodyHealth.js'
+// ADR-0100: a slot creator's own keeper-signed metering statements and audit records.
+export {readCreatorMeteringStatements, readCreatorAuditRecords, verifyCreatorStatementPage, verifyCreatorAuditPage, verifyMeteringStatement,
+  creatorReadRequestBytes, creatorReadRequestDigest, creatorReadTypedData, creatorIdentityRef, CreatorReadError,
+  CREATOR_READ_DOMAIN, CREATOR_STATEMENT_PAGE_DOMAIN, CREATOR_AUDIT_PAGE_DOMAIN, METERING_STATEMENT_DOMAIN, WINDOW_STATEMENT_DOMAIN,
+  CREATOR_IDENTITY_REF_DOMAIN, READ_METERING_ACTION, READ_AUDIT_ACTION} from './creatorReads.js'
+export type {CreatorReadResource, CreatorAuditResource, CreatorReadRequest, CreatorReadErrorCode, MeteringStatement, VerifiedMeteringStatement,
+  CreatorStatementPage, CreatorAuditRow, CreatorAuditPage, ExpectedCreatorPage, CreatorReadOptions} from './creatorReads.js'
 export type {
   CreateSlotArgs,
   CreateSlotFromPolicyArgs,
@@ -105,6 +112,7 @@ export type {
   ProposeRuleResult,
   SlotTransferProposal,
   RotationLockResult,
+  RotateKeyOptions,
   RelayConfig,
   RelayReceipt,
   TasraWriteClient,
@@ -145,16 +153,6 @@ export type {
   CommitteeSignOptions,
   CommitteeDecryptOptions,
 } from './committeeClient.js'
-
-// Slot-driven managed JWT client: discovers the slot's keeper nodes and CHOOSES a verifier
-// from chain (that verifier mints the JWT), then opens a managed session - same surface as
-// createTasraClient but endpoints come from the registry, not static config.
-export {createTasraSlotClient} from './slotClient.js'
-export type {
-  TasraSlotClient,
-  TasraSlotClientConfig,
-  ResolvedEndpoints,
-} from './slotClient.js'
 
 // Provider-owned service directory (metadata; endpoint authentication remains separate).
 export {SERVICE_TYPES, SERVICE_STATUSES, deriveServiceId, hashServiceManifest, readApprovedServiceRecord} from './services.js'

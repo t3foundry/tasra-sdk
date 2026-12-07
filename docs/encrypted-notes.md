@@ -54,6 +54,11 @@ printf '.tasra/\nnode_modules/\n' > .gitignore
 
 `network.ts` downloads the release pointer and verifies the manifest bytes.
 `tutorial-support.ts` creates and privately saves fresh wallets and identities.
+It reuses one credential issuer from `.tasra/issuer` across runs. Fuji requires a
+revocation status on every credential, and the issuer hosts that list: set
+`TASRA_STATUS_LIST_URL` to an HTTPS URL you control, and serve the file it writes
+(`.tasra/issuer/status-list.jwt`) there
+([revocation status](application-api.md#revocation-status-required-on-fuji)).
 It prints the creator address and waits for you to fund it through the selected
 network's faucet or your own wallet. `tutorial-negative.ts` submits an unauthorized
 credential to test server refusal. The application creates its own slot.

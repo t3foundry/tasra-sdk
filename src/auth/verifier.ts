@@ -1,13 +1,10 @@
-// Agnostic verifier-auth + JWT helpers.
+// Agnostic verifier-admin + JWT helpers.
 //
 // Pure HTTP/JSON against the keykeeper verifier and pure client-side JWT
 // inspection. NOTHING here knows about any specific transport or product -
-// a consumer brings a verifier URL and the relevant
-// token(s). These cover the "(obtain, refresh) a DCQL-gated JWT" lifecycle that
-// every product on top of a Tasra Network needs.
+// a consumer brings a verifier URL and the relevant token(s).
 
 import {httpError} from '../errors.js'
-import {classifyRefusedWrite, retryIdempotent, type RetryPolicy} from '../retry.js'
 
 /** Verifier-issued bearer JWT with its holder identifier and expiry in Unix seconds. */
 export interface IssuedToken {
@@ -31,79 +28,6 @@ async function postJson(url: string, body: unknown): Promise<unknown> {
   })
   if (!res.ok) throw await httpError(res, url, `POST ${url}`)
   return res.json()
-}
-
-/** Long-lived renewal token, authenticated holder, expiry and authorized scopes. */
-export interface RenewalGrant {
-  /** Long-lived token to exchange for fresh JWTs via redeemRenewalToken(). */
-  renewalToken: string
-  /** Authenticated holder identifier. */
-  holder: string
-  /** Expiry, Unix seconds. */
-  expiresAt: number
-  /** Scopes authorized by the renewal grant. */
-  scopes: string[]
-}
-
-/**
- * Create a long-lived renewal from a presentation. On the prod (signed) path,
- * pass `credentials` (compact JWS JWT-VCs) - they're signature-verified and
- * replace the presentation's credentials. `slot_ids` (if given) are rotated via
- * a webhook when the renewal is revoked.
- * POST {verifier}/v1/renewals
- *
- * @param verifierUrl - Verifier HTTP base URL.
- * @param body - Policy, presentation and optional signed credentials or revocation-bound slots.
- */
-export async function createRenewal(
-  verifierUrl: string,
-  body: {dcql_rule: string; presentation: unknown; credentials?: string[]; slot_ids?: string[]},
-  /** Waits on an SP-11 capacity refusal (HTTP 429, nothing stored); `false` fails at once. Other failures are never retried. */
-  retry?: RetryPolicy | false,
-): Promise<RenewalGrant> {
-  const b = (await retryIdempotent(() => postJson(`${base(verifierUrl)}/v1/renewals`, body),
-    {policy: retry === false ? {maxAttempts: 1} : retry, classify: classifyRefusedWrite})) as {
-    renewal_token: string
-    holder: string
-    expires_at: number
-    scopes: string[]
-  }
-  return {renewalToken: b.renewal_token, holder: b.holder, expiresAt: b.expires_at, scopes: b.scopes}
-}
-
-/**
- * Revoke a renewal token - future redeems are denied, and any bound slots get a
- * rotation webhook. POST {verifier}/v1/renewals/revoke  {renewal_token}
- *
- * @param verifierUrl - Verifier HTTP base URL.
- * @param renewalToken - Renewal token to revoke.
- */
-export async function revokeRenewal(verifierUrl: string, renewalToken: string): Promise<void> {
-  // revoke returns 200/204 with an EMPTY body - don't JSON-parse the response.
-  const url = `${base(verifierUrl)}/v1/renewals/revoke`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({renewal_token: renewalToken}),
-  })
-  if (!res.ok) throw await httpError(res, url, 'renewals/revoke')
-}
-
-/**
- * Redeem a long-lived renewal token for a fresh JWT.
- * POST {verifier}/v1/renewals/redeem  {renewal_token}
- *
- * @param verifierUrl - Verifier HTTP base URL.
- * @param renewalToken - Long-lived renewal token to redeem.
- */
-export async function redeemRenewalToken(
-  verifierUrl: string,
-  renewalToken: string,
-): Promise<IssuedToken> {
-  const b = (await postJson(`${base(verifierUrl)}/v1/renewals/redeem`, {
-    renewal_token: renewalToken,
-  })) as {token: string; exp: number; holder: string}
-  return {token: b.token, exp: b.exp, holder: b.holder}
 }
 
 /**
@@ -196,54 +120,6 @@ export async function revokeSlotUser(
     }),
   })
   if (!res.ok) throw await httpError(res, url, 'admin/slots/revoke-user')
-}
-
-/**
- * Present credentials directly for a JWT. The `body` shape is defined by the
- * verifier (a DCQL rule + a presentation/credentials); we pass it through
- * untouched so this stays agnostic to the credential format.
- * POST {verifier}/v1/verify
- *
- * @param verifierUrl - Verifier HTTP base URL.
- * @param body - Policy and credential presentation for verifier evaluation.
- */
-export async function verifyPresentation(
-  verifierUrl: string,
-  body: {dcql_rule: string; presentation: unknown},
-): Promise<IssuedToken> {
-  const b = (await postJson(`${base(verifierUrl)}/v1/verify`, body)) as {
-    token: string
-    exp: number
-    holder: string
-  }
-  return {token: b.token, exp: b.exp, holder: b.holder}
-}
-
-/**
- * The PRODUCTION credential path: present signed JWT-VCs + holder proof for a
- * DCQL-gated JWT. The verifier checks each credential's signature against its
- * configured trust anchor (by `iss`), that each `sub` equals `holder`, that
- * `holder_proof` proves live control of the holder DID authentication key, then
- * evaluates the rule. `credentials` are compact JWS strings (e.g. from
- * `tasra-cli vc issue`).
- * POST {verifier}/v1/verify-vp-jwt
- *
- * @param verifierUrl - Verifier HTTP base URL.
- * @param body - Policy, holder DID, signed credentials and proof of holder-key possession.
- */
-export async function verifyVpJwt(
-  verifierUrl: string,
-  body: {dcql_rule: string; holder: string; credentials: string[]; holder_proof: string},
-): Promise<IssuedToken> {
-  if (!body.holder_proof) {
-    throw new Error('verifyVpJwt: holder_proof is required to prove control of the holder DID')
-  }
-  const b = (await postJson(`${base(verifierUrl)}/v1/verify-vp-jwt`, body)) as {
-    token: string
-    exp: number
-    holder: string
-  }
-  return {token: b.token, exp: b.exp, holder: b.holder}
 }
 
 // client-side JWT inspection (no signature verification)

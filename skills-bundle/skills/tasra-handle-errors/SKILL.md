@@ -3,7 +3,7 @@ name: tasra-handle-errors
 description: Handle Tasra application failures, authorization refusals, cancellation and uncertain write outcomes. Use when deciding whether to reconcile, reauthorize, poll readiness or retry a safe read.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/dist/app/client.d.ts, node_modules/@t3foundry/tasra-sdk/dist/app/creation.d.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/dual-sign.d.ts"
 ---
 
@@ -18,11 +18,13 @@ prove an operation is safe to repeat.
 import {TasraApplicationError, CreationReconciliationRequiredError} from '@t3foundry/tasra-sdk/app'
 import {OperationOutcomeUnknownError} from '@t3foundry/tasra-sdk/committee'
 import {VerifierAgentSessionError} from '@t3foundry/tasra-sdk/oid4vp'
+import {SlotBalanceError} from '@t3foundry/tasra-sdk'
 
 export function recoveryAction(error: unknown) {
   if (error instanceof CreationReconciliationRequiredError) return 'reconcile-transaction'
   if (error instanceof OperationOutcomeUnknownError) return 'reconcile-approval'
   if (error instanceof VerifierAgentSessionError && error.kind === 'refused') return 'show-refusal'
+  if (error instanceof SlotBalanceError) return 'ask-owner-to-fund-slot' // HTTP 402; nothing ran
   if (error instanceof TasraApplicationError) {
     if (error.code === 'KEY_NOT_READY') return 'poll-readiness'
     if (error.code === 'SLOT_CHANGED') return 'review-and-reauthorize'
@@ -40,6 +42,7 @@ export function recoveryAction(error: unknown) {
 | `INVALID_RESULT` or receipt verification failure | Reject the result and retain public diagnostic references; do not weaken verification. |
 | Missing creation transaction hash | Preserve the journal; reconcile the wallet submission before resume. |
 | Ambiguous native approval POST | Use the saved request ID/coordinator/message/policy to inspect status. If the create ID was lost, retain that uncertainty. |
+| `SlotBalanceError` (HTTP 402, `code: 'slot-balance'`; `isSlotBalanceRefusal`) | The slot's balance does not cover its unsettled metered work, and nothing ran. Never retryable as is: the slot's owner funds the slot (`fundSlot` on the write client), then repeat the operation. In a decrypt session the same refusal is a `SessionMessageError` with `slotBalance`. |
 | User cancellation | Stop local polling; explain that already submitted transactions/approvals remain possible. |
 
 Safe reads/status polling may use bounded retries and backoff. Preserve the exact

@@ -130,6 +130,20 @@ export type {
 } from './request.js'
 
 
+// slot-owner signatures for decryption and identity-key extraction
+export {
+  DECRYPT_USER_SIGNATURE_DOMAIN,
+  DECRYPT_USER_SIGNATURE_FINGERPRINT_DOMAIN,
+  IBE_EXTRACT_USER_SIGNATURE_DOMAIN,
+  MAX_OWNER_SIGNATURE_REQUEST_ID_LEN,
+  decryptUserSignatureFingerprint,
+  decryptUserSignaturePayload,
+  signDecryptUserRequest,
+  ibeExtractUserSignatureMarker,
+  signIbeExtractUserRequest,
+} from './owner-signature.js'
+export type {OwnerSigner} from './owner-signature.js'
+
 // identity-key extraction
 export {requestIbeExtractionPartials} from './client.js'
 export type {IbeExtractOpts, IbeExtractionPartial} from './client.js'

@@ -31,6 +31,7 @@ import {createPublicClient, http, parseEther, type Hex} from 'viem'
 import {WALLET_RULE as SLOT_DCQL_RULE} from '../fleet/_wallet.ts'
 import {Suite, metric} from '../fleet/_assert.ts'
 import {discoverCommittee, gate, keeperSlotN, loadFleetConfig, mintAdminJwt, provisionRule} from '../fleet/_fleet.ts'
+import {approvedAccountantUrls} from '../fleet/_wallet-settings.ts'
 import {createTasraWriteClient, generateClientKey, type TasraWriteClient} from '../../src/chain/write.ts'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.ts'
 import {requireAddress} from '../../src/chain/deployments.ts'
@@ -168,7 +169,7 @@ async function lane(keyIdx: number) {
     const n = mode === 'frost' ? KEEPER_N : N
     const t0 = Date.now()
     try {
-      const {slotId, ruleSalt} = await c.createSlotCommitReveal({rule: SLOT_DCQL_RULE, k: K, n, mode, tags: ['keykeeper']})
+      const {slotId, ruleSalt} = await c.createSlotCommitReveal({rule: SLOT_DCQL_RULE, k: K, n, mode, tags: ['keykeeper'], accountantUrls: approvedAccountantUrls(cfg.raw)})
       submitLat.push(Date.now() - t0)
       queue.push({slot: slotId, mode, ruleSalt})
       submitted++

@@ -3,7 +3,7 @@ name: tasra-rego-rules
 description: Write, lint, test and commit a Rego access policy (a kk_oauth envelope) for a Tasra slot whose holders sign in with their organization's own identity provider (OAuth, DPoP-bound access tokens). Use when an OAuth slot's decision needs more than DCQL value lists — nested roles, several claims combined, helper rules, case-insensitive matches.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/flows.md, node_modules/@t3foundry/tasra-sdk/dist/auth/rego.d.ts, node_modules/@t3foundry/tasra-sdk/dist/chain/write.d.ts, node_modules/@t3foundry/tasra-sdk/dist/chain/provisionRule.d.ts, node_modules/@t3foundry/tasra-sdk/dist/committee/oauth.d.ts"
 ---
 

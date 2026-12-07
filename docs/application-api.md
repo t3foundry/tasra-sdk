@@ -193,6 +193,38 @@ handle SD-JWT credentials and OID4VP presentations. Local credential verificatio
 checks signatures, lifetime and supplied pins; it does not check revocation or
 establish trust in an issuer.
 
+### Revocation status (required on Fuji)
+
+A production-posture network, Fuji included, refuses every credential that carries no
+revocation status: the verifier answers 403 `no revocation credentialStatus but policy
+requires one`. Give each credential a bit of an issuer-signed StatusList2021 list. **The
+issuer hosts that list**: the network fetches it but does not store it for you.
+
+```ts
+const list = await tasra.statusLists.open({ // durable ledger: never reuses an index
+  issuer, url: 'https://issuer.example/status/members', store,
+})
+const status = await list.allocate(alice.did)
+const credential = tasra.credentials.issue({
+  issuer, holder: alice, type: 'urn:my-app:member', claims: {name: 'Alice'}, status,
+})
+const listJwt = await list.sign()           // serve these bytes at the list URL
+// Later: await list.revoke(Number(status.statusListIndex)); serve await list.sign() again
+```
+
+- Serve the signed JWT at exactly the list URL over HTTPS, with `Content-Type:
+  application/jwt`, before the credential is presented. Any host works (your own server,
+  object storage, a static site): verifiers check the issuer's signature (`did:jwk` or
+  `did:key`), not where it came from, and refuse a list whose `iat` is older than one
+  they have seen.
+- A list expires (default one day, at most seven): re-sign and serve it again before then,
+  or verifiers refuse every credential naming it. `sign` always issues a later `iat`.
+- Keep the issuer key and the ledger store (`createFileStore`, `createIndexedDbStore`):
+  every verifier keeps a permanent record per issuer list, so do not mint a new issuer
+  per run, and a lost ledger cannot prove which indices were used or revoked.
+- `credentialStatus` is written as a plain claim, always disclosed. `status` is optional
+  in the SDK; networks that do not require it accept credentials without one.
+
 Passing credentials to `authorize` permits their presentation for each exact
 operation. Supply its `approve` callback to show your own consent screen. The SDK
 creates the session, presents the credential, polls the result and checks the
@@ -352,6 +384,9 @@ Handle `TasraApplicationError.code` for chain mismatch, absent/cancelled slot,
 wrong mode, unfinished DKG, changed slot, invalid grant or invalid result. Treat
 HTTP 401/403 as refusals. Do not log raw grant objects or HTTP request bodies.
 
-Task-context enforcement and native multi-approver IBE are not supported. Enforce
-application-specific task boundaries in your own application; do not infer an IBE
-approval quorum from the native FROST approval API.
+Task-context enforcement is not supported; enforce application-specific task boundaries
+in your own application. The native FROST approval requests cover FROST signing only and
+do not approve IBE operations. Dual-control IBE extraction is supported through operation
+approval bundles: `prepareOperationApproval` with the extraction's `payloadDigest` and
+`identity` (operation kind `ibe-extract`), then pass `dualControl` to `decryptForIdentity` or
+`extractIdentityKey` ([approval bundles](native-approvals.md#threshold-ecdsa-and-bls-operations-approval-bundles)).

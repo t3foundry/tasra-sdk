@@ -98,12 +98,11 @@ Worth knowing before you file:
   implement protocol on top of them. A flaw in a primitive belongs upstream, though
   we still want to hear about it.
 - The SDK persists nothing — no localStorage, no key files. Key material lives in
-  process memory and is zeroized on `Session.close()`. **If your application writes
-  an assembled key to disk, that is your boundary, not ours.**
-- `decryptWithMasterKey` requires an assembled master key, which means the local
-  decrypt model: `k`-of-`n` nodes revealed their shards to you. If your threat model
-  cannot tolerate reconstruction, use the threshold path — `decryptCustody`,
-  `decryptWithShardDelivery`, `combineDecryptShares` — which never assembles it.
+  process memory; zeroize any key you hold when done. **If your application writes
+  a key to disk, that is your boundary, not ours.**
+- `decryptWithMasterKey` requires a master key you already hold. The threshold path —
+  `openDecryptSession` + `decryptInSession` (`/app`), `decryptWithCommitteePartials`,
+  `combineDecryptShares` — never assembles it.
 - Conformance with the network's own implementation is checked against **vendored**
   known-answer vectors, computed by that implementation. Nothing here detects a change
   made on its side, so a divergence can exist without a test going red until the

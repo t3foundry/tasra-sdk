@@ -3,7 +3,7 @@ name: tasra-oid4vp-wallet-and-verifier-agent
 description: Connect an application authorizer to a credential wallet or issue local development credentials. Use for registered verifier agents, OID4VP presentations, SD-JWT holder binding, OID4VCI receiving or an explicitly requested OAuth/DPoP integration.
 compatibility: Requires @t3foundry/tasra-sdk to be installed (npm install @t3foundry/tasra-sdk)
 metadata:
-  package: @t3foundry/tasra-skills
+  package: "@t3foundry/tasra-skills"
   sources: "node_modules/@t3foundry/tasra-sdk/docs/application-api.md, node_modules/@t3foundry/tasra-sdk/dist/app/authorization.d.ts, node_modules/@t3foundry/tasra-sdk/dist/oid4vp/index.d.ts, node_modules/@t3foundry/tasra-sdk/examples/encrypted-notes.ts"
 ---
 
@@ -79,8 +79,8 @@ Synthetic tutorial credentials are not a production identity-enrollment scheme.
 For receiving credentials, SD-JWT disclosure selection, DID resolution, TLS trust,
 issuer APIs, or explicitly requested OAuth/DPoP flows, read
 [wallet, issuer and verifier-agent details](references/advanced.md) and the installed
-declarations. Those specialized flows remain supported; OAuth is not a legacy
-`SessionAuth` mode.
+declarations. Those specialized flows remain supported; OAuth runs as a verifier-agent
+`oauth` session kind.
 
 A local filter rejecting a credential is good wallet behavior, but server refusal
 acceptance must deliberately reach the verifier as shown by the complete examples.

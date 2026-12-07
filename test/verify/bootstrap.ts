@@ -26,7 +26,7 @@ import {
   mintAdminJwt,
   provisionRule,
 } from '../fleet/_fleet.ts'
-import {assertLocalMeteredFleet, fundWalletSlot, walletBlsSharing} from '../fleet/_wallet-settings.ts'
+import {approvedAccountantUrls, assertLocalMeteredFleet, fundWalletSlot, walletBlsSharing} from '../fleet/_wallet-settings.ts'
 import {authorizeWallet, WALLET_RULE as SLOT_DCQL_RULE} from '../fleet/_wallet.ts'
 import {createDecryptionRecipient, decryptionBinding, kemContentDigest} from '../../src/crypto/recipient.ts'
 import {decryptWithCommitteePartials} from '../../src/decryption/sealed.ts'
@@ -95,7 +95,7 @@ s.ok('account now holds TSRA', (await client.tsraBalance()) > 0n, `${formatEther
 // ── 4. self-create a slot on-chain (production commit→reveal)
 const tCreate = Date.now()
 const createPath = 'commit-reveal'
-const created = await client.createSlotCommitReveal({rule:SLOT_DCQL_RULE,k:2,n:3,mode:'bls',authType:'oid4vp',tags:['keykeeper']})
+const created = await client.createSlotCommitReveal({rule:SLOT_DCQL_RULE,k:2,n:3,mode:'bls',authType:'oid4vp',tags:['keykeeper'],accountantUrls:approvedAccountantUrls(cfg.raw)})
 const {slotId,ruleSalt} = created
 const createMs = Date.now() - tCreate
 s.ok('account self-created a TSRA-funded slot on-chain', /^0x[0-9a-f]{64}$/.test(slotId), `${createPath}, ${(createMs / 1000).toFixed(1)}s`)
