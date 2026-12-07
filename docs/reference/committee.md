@@ -3118,7 +3118,7 @@ The operation a statement approves (Rust `Operation`, kebab-case).
 [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-operation.ts#L23)
 
 ```ts
-export type DualOperationKind = 'frost-sign' | 'secp256k1-sign' | 'p256-sign' | 'kem-decrypt' | 'ibe-extract';
+export type DualOperationKind = 'frost-sign' | 'secp256k1-sign' | 'p256-sign' | 'kem-decrypt' | 'ibe-extract' | 'p384-decrypt';
 ```
 
 ### DualOperationProof

@@ -641,7 +641,7 @@ declare class VerifierAgentSessionError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 102 functions</summary>
+<summary>Browse 113 functions</summary>
 
 - [accessTokenHash](#accesstokenhash)
 - [addressFromEoaPubkey](#addressfromeoapubkey)
@@ -679,6 +679,7 @@ Operations you can import and call.
 - [fetchAndAssembleKey](#fetchandassemblekey)
 - [fetchHolderNonce](#fetchholdernonce)
 - [fetchMpk](#fetchmpk)
+- [fetchP384Transcript](#fetchp384transcript)
 - [fromBytes](#frombytes)
 - [hexToBytes](#hextobytes)
 - [httpFaucet](#httpfaucet)
@@ -715,6 +716,16 @@ Operations you can import and call.
 - [kemContentDigest](#kemcontentdigest)
 - [lintEnvelope](#lintenvelope)
 - [loadRego](#loadrego)
+- [p384Combine](#p384combine)
+- [p384ContentDigest](#p384contentdigest)
+- [p384Decrypt](#p384decrypt)
+- [p384DecryptionBinding](#p384decryptionbinding)
+- [p384Encrypt](#p384encrypt)
+- [p384GenerateRecipient](#p384generaterecipient)
+- [p384OpenPartial](#p384openpartial)
+- [p384OpenTranscript](#p384opentranscript)
+- [p384PayloadDigest](#p384payloaddigest)
+- [p384VerifyShare](#p384verifyshare)
 - [packEnvelope](#packenvelope)
 - [parseRetryAfter](#parseretryafter)
 - [parseTasraPost](#parsetasrapost)
@@ -1576,6 +1587,30 @@ Promise<{
 }>
 ```
 
+### fetchP384Transcript
+
+Fetch the public ceremony transcript of a P-384 slot's confirmed committee from one keeper.
+The result proves nothing until `p384OpenTranscript` accepts it against the chain's record.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/p384.ts#L65)
+
+Import: `import {fetchP384Transcript} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function fetchP384Transcript(nodeUrl: string, slotId: string, opts?: {
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+}): Promise<P384ServedTranscript>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` nodeUrl ` | ` string ` | - A keeper endpoint. |
+| ` slotId ` | ` string ` | - The 32-byte key slot id as hex. |
+| ` opts? ` | ` { fetchImpl?: typeof fetch; signal?: AbortSignal; } ` | - Optional transport and cancellation. |
+
+Returns: ` Promise<P384ServedTranscript> `.
+
 ### fromBytes
 
 Parse a supported binary envelope and validate its version, field lengths and boundaries.
@@ -2340,6 +2375,221 @@ declare function loadRego(opts?: LoadRegoOptions): Promise<RegoEngine>;
 
 Returns: ` Promise<RegoEngine> `.
 
+### p384Combine
+
+Verify every share and recover the plaintext. Every share given must verify: one bad share
+fails the call and names its keeper, so the caller can drop it and retry.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L421)
+
+Import: `import {p384Combine} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384Combine(ctx: P384SlotContext, bind: P384RequestBinding, envelope: Uint8Array, shares: Uint8Array[], k: number, members: Map<number, Uint8Array>): Promise<Uint8Array>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` ctx ` | ` P384SlotContext ` | - The slot, read by the caller from the chain. |
+| ` bind ` | ` P384RequestBinding ` | - The authorized request and committee version the shares were made for. |
+| ` envelope ` | ` Uint8Array ` | - The envelope that was sent. |
+| ` shares ` | ` Uint8Array[] ` | - Opened decryption shares ([p384OpenPartial](#p384openpartial)). |
+| ` k ` | ` number ` | - The slot's threshold. |
+| ` members ` | ` Map<number, Uint8Array> ` | - Verifying share (49 bytes) of each committee member, by operator id. |
+
+Returns: ` Promise<Uint8Array> `.
+
+### p384ContentDigest
+
+Digest of the exact envelope bytes a P-384 decryption request names.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-request.ts#L41)
+
+Import: `import {p384ContentDigest} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384ContentDigest(envelope: Uint8Array): Uint8Array;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` envelope ` | ` Uint8Array ` | - The ciphertext envelope exactly as it is sent to a keeper. |
+
+Returns: ` Uint8Array `.
+
+### p384Decrypt
+
+Decrypt a P384-TDH2-v1 envelope: ask every keeper for its sealed partial, open and verify
+each against the verifying shares, and combine the first `threshold` valid ones. A keeper
+that refuses, answers for another committee or returns an invalid partial is skipped.
+Bounded to 15 seconds in all.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/p384.ts#L137)
+
+Import: `import {p384Decrypt} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384Decrypt(opts: P384DecryptOpts): Promise<Uint8Array>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` opts ` | ` P384DecryptOpts ` | - The slot as read from the chain, the authorization and the keeper endpoints. |
+
+Returns: ` Promise<Uint8Array> `.
+
+### p384DecryptionBinding
+
+Prepare the payload digest and the session metadata of a P-384 decryption.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-request.ts#L60)
+
+Import: `import {p384DecryptionBinding} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384DecryptionBinding(envelope: Uint8Array, keyEpoch: number, recipientPublic: Uint8Array): {
+    payloadDigest: Uint8Array;
+    binding: P384DecryptionBindingWire;
+};
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` envelope ` | ` Uint8Array ` | - The ciphertext envelope exactly as it is sent to a keeper. |
+| ` keyEpoch ` | ` number ` | - Key epoch of the slot the envelope was made for. |
+| ` recipientPublic ` | ` Uint8Array ` | - 97-byte uncompressed P-384 one-request recipient key. |
+
+Returns:
+
+```ts
+{
+    payloadDigest: Uint8Array;
+    binding: P384DecryptionBindingWire;
+}
+```
+
+### p384Encrypt
+
+Encrypt `message` to a P384-TDH2-v1 slot. Returns the envelope a keeper is later asked to decrypt.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L257)
+
+Import: `import {p384Encrypt} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384Encrypt(ctx: P384SlotContext, label: Uint8Array, message: Uint8Array): Promise<Uint8Array>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` ctx ` | ` P384SlotContext ` | - The slot, read by the caller from the chain. |
+| ` label ` | ` Uint8Array ` | - Public bytes bound into the ciphertext (may be empty). |
+| ` message ` | ` Uint8Array ` | - The plaintext, at most ` P384_MAX_MESSAGE_LEN ` bytes. |
+
+Returns: ` Promise<Uint8Array> `.
+
+### p384GenerateRecipient
+
+Generate the recipient key pair one decryption request's partials are sealed to. The private key is generated inside WebCrypto and cannot be exported.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L286)
+
+Import: `import {p384GenerateRecipient} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384GenerateRecipient(): Promise<P384Recipient>;
+```
+
+Returns: ` Promise<P384Recipient> `.
+
+### p384OpenPartial
+
+Open one sealed partial a keeper returned. The result is a decryption share for [p384Combine](#p384combine).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L321)
+
+Import: `import {p384OpenPartial} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384OpenPartial(recipient: P384Recipient, sealed: Uint8Array, requestHash: Uint8Array, identifier: number, keyEpoch: number | bigint, verifyingShare: Uint8Array): Promise<Uint8Array>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` recipient ` | ` P384Recipient ` | - The recipient key pair the request named. |
+| ` sealed ` | ` Uint8Array ` | - The sealed partial, ` P384_SEALED_PARTIAL_LEN ` bytes. |
+| ` requestHash ` | ` Uint8Array ` | - The request hash the committee authorized. |
+| ` identifier ` | ` number ` | - The keeper's operator id. |
+| ` keyEpoch ` | ` number \| bigint ` | - The slot's key epoch. |
+| ` verifyingShare ` | ` Uint8Array ` | - The keeper's 49-byte verifying share. |
+
+Returns: ` Promise<Uint8Array> `.
+
+### p384OpenTranscript
+
+Derive a committee's key and verifying shares from its ceremony's public transcript, and
+accept them ONLY if the transcript is the one the chain's published record commits to.
+Throws otherwise. Who served the transcript does not matter.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L522)
+
+Import: `import {p384OpenTranscript} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384OpenTranscript(claim: P384TranscriptClaim, transcript: P384Transcript, record: Uint8Array): P384PublicPackage;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` claim ` | ` P384TranscriptClaim ` | - The slot and committee as the caller read them from the chain. |
+| ` transcript ` | ` P384Transcript ` | - The transcript a keeper served. |
+| ` record ` | ` Uint8Array ` | - The slot's published record from the chain (` P384_RECORD_LEN ` bytes). |
+
+Returns: ` P384PublicPackage `.
+
+### p384PayloadDigest
+
+Payload digest of a recipient-bound P-384 decryption: this content, for this key epoch, sealed to this recipient key.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-request.ts#L50)
+
+Import: `import {p384PayloadDigest} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384PayloadDigest(content: Uint8Array, keyEpoch: number | bigint, recipientPublic: Uint8Array): Uint8Array;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` content ` | ` Uint8Array ` | - 32-byte [p384ContentDigest](#p384contentdigest). |
+| ` keyEpoch ` | ` number \| bigint ` | - Key epoch of the slot the envelope was made for. |
+| ` recipientPublic ` | ` Uint8Array ` | - 97-byte uncompressed P-384 one-request recipient key. |
+
+Returns: ` Uint8Array `.
+
+### p384VerifyShare
+
+Check ONE opened share against the envelope, the request and the keeper's verifying share.
+Throws if it is not that keeper's valid partial. Lets a caller drop a bad keeper before combining.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L402)
+
+Import: `import {p384VerifyShare} from '@t3foundry/tasra-sdk'`
+
+```ts
+declare function p384VerifyShare(ctx: P384SlotContext, bind: P384RequestBinding, envelope: Uint8Array, share: Uint8Array, verifyingShare: Uint8Array): void;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` ctx ` | ` P384SlotContext ` | - The slot, read by the caller from the chain. |
+| ` bind ` | ` P384RequestBinding ` | - The authorized request and committee version. |
+| ` envelope ` | ` Uint8Array ` | - The envelope that was sent. |
+| ` share ` | ` Uint8Array ` | - One opened decryption share. |
+| ` verifyingShare ` | ` Uint8Array ` | - The 49-byte verifying share of the keeper the share names. |
+
+Returns: ` void `.
+
 ### packEnvelope
 
 Pack a Rego policy and its token specifications into the canonical (RFC 8785) envelope a
@@ -3073,7 +3323,7 @@ Returns: ` Promise<SessionStatusResult> `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 81 types</summary>
+<summary>Browse 90 types</summary>
 
 - [BlsPeer](#blspeer)
 - [BuildHolderProofOpts](#buildholderproofopts)
@@ -3126,6 +3376,15 @@ Options, data structures and return types.
 - [OauthTokens](#oauthtokens)
 - [OauthTokenSpec](#oauthtokenspec)
 - [OpenSessionOpts](#opensessionopts)
+- [P384DecryptionBindingWire](#p384decryptionbindingwire)
+- [P384DecryptOpts](#p384decryptopts)
+- [P384PublicPackage](#p384publicpackage)
+- [P384Recipient](#p384recipient)
+- [P384RequestBinding](#p384requestbinding)
+- [P384ServedTranscript](#p384servedtranscript)
+- [P384SlotContext](#p384slotcontext)
+- [P384Transcript](#p384transcript)
+- [P384TranscriptClaim](#p384transcriptclaim)
 - [PollSessionOpts](#pollsessionopts)
 - [PresentationDelegation](#presentationdelegation)
 - [PresentationOperation](#presentationoperation)
@@ -4321,6 +4580,221 @@ Fields:
 - **` identity `**: AAD for envelopes this session encrypts. Default = the 32-byte slot id.
 - **` skewMs `**: JWT refresh skew (ms) for isJwtExpiringSoon. Default 30_000.
 
+### P384DecryptionBindingWire
+
+Public metadata of a P-384 decryption, sent when the authorization session is opened (Rust `P384DecryptionBinding`).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-request.ts#L29)
+
+```ts
+export interface P384DecryptionBindingWire {
+    recipient_public: string;
+    key_epoch: number;
+    content_digest: string;
+}
+```
+
+Fields:
+
+- **` recipient_public `**: Standard base64 of the 97-byte one-request recipient key.
+- **` key_epoch `**: Key epoch the envelope was made for.
+- **` content_digest `**: `0x`-prefixed hex of [p384ContentDigest](#p384contentdigest) of the envelope.
+
+### P384DecryptOpts
+
+One P-384 decryption through the slot's keepers.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/p384.ts#L98)
+
+```ts
+export interface P384DecryptOpts {
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    nodeUrls: string[];
+    slot: P384SlotContext;
+    committeeVersion: number | bigint;
+    threshold: number;
+    members: ReadonlyMap<number, Uint8Array>;
+    envelope: Uint8Array;
+    recipient: P384Recipient;
+    committeeToken: CompoundTokenWire;
+    verifierProofs?: VerifierProof[];
+    dualControl?: DualOperationProof;
+    targetKeykeeper?: string;
+    evidenceCt?: string;
+    requestId?: string;
+}
+```
+
+Fields:
+
+- **` signal `**: Cancels the whole fan-out.
+- **` fetchImpl `**: Guarded HTTP transport; defaults to global fetch.
+- **` nodeUrls `**: Distinct keeper endpoints of the slot's committee.
+- **` slot `**: The slot as the caller read it from the chain (chain id, slot id, key epoch, key).
+- **` committeeVersion `**: The slot's current committee version, from the chain.
+- **` threshold `**: The slot's threshold, from the chain.
+- **` members `**: Verifying share of every committee member, from `p384OpenTranscript`.
+- **` envelope `**: The envelope to decrypt, exactly as it was produced by `p384Encrypt`.
+- **` recipient `**: The one-request recipient key the authorization session was opened with.
+- **` committeeToken `**: The committee's authorization, bound to this envelope, key epoch and recipient.
+- **` verifierProofs `**: Registry membership proofs for the token's verifier snapshot.
+- **` dualControl `**: Native approvals (`assembleDualOperation` with operation `p384-decrypt`) for a slot with an approval policy.
+- **` targetKeykeeper `**: Assigned operator address pinned by the operation policy.
+- **` evidenceCt `**: Sealed credential evidence associated with the token.
+- **` requestId `**: Audit correlator sent as `x-request-id`.
+
+### P384PublicPackage
+
+What an accepted transcript proves about a committee.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L493)
+
+```ts
+export interface P384PublicPackage {
+    mpk: Uint8Array;
+    members: Map<number, Uint8Array>;
+}
+```
+
+Fields:
+
+- **` mpk `**: The slot key (49 bytes), equal to the chain's.
+- **` members `**: Each member's verifying share (49 bytes), by operator id: the `members` of [p384Combine](#p384combine).
+
+### P384Recipient
+
+A one-request recipient key pair for sealed partials.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L276)
+
+```ts
+export interface P384Recipient {
+    privateKey: CryptoKey;
+    publicKey: Uint8Array;
+}
+```
+
+Fields:
+
+- **` privateKey `**: The private key, held by the platform's WebCrypto module (from [p384GenerateRecipient](#p384generaterecipient): not extractable). Discard it once the request is combined.
+- **` publicKey `**: The 97-byte uncompressed public key sent in the request.
+
+### P384RequestBinding
+
+The authorized request the partials were produced for.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L54)
+
+```ts
+export interface P384RequestBinding {
+    requestHash: Uint8Array;
+    committeeVersion: number | bigint;
+}
+```
+
+Fields:
+
+- **` requestHash `**: The 32-byte request hash the committee authorized.
+- **` committeeVersion `**: The committee version of the sharing.
+
+### P384ServedTranscript
+
+A transcript as one keeper served it, with the committee that keeper says it belongs to. Untrusted.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/p384.ts#L48)
+
+```ts
+export interface P384ServedTranscript {
+    keyEpoch: number;
+    committeeVersion: number;
+    transcript: P384Transcript;
+}
+```
+
+Fields:
+
+- **` keyEpoch `**: Key epoch the keeper names. Compare it with the chain.
+- **` committeeVersion `**: Committee version the keeper names. Compare it with the chain.
+- **` transcript `**: The transcript, for `p384OpenTranscript`.
+
+### P384SlotContext
+
+The slot a ciphertext belongs to, as the CALLER read it from the chain (never from a ciphertext).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L42)
+
+```ts
+export interface P384SlotContext {
+    chainId: number | bigint;
+    slotId: Uint8Array;
+    keyEpoch: number | bigint;
+    mpk: Uint8Array;
+}
+```
+
+Fields:
+
+- **` chainId `**: Chain id of the deployment.
+- **` slotId `**: The 32-byte key slot id.
+- **` keyEpoch `**: The slot's current key epoch.
+- **` mpk `**: The slot's public key: the first 49 bytes of the record the chain publishes.
+
+### P384Transcript
+
+A ceremony's public transcript as a keeper serves it. Untrusted until [p384OpenTranscript](#p384opentranscript) accepts it.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L479)
+
+```ts
+export interface P384Transcript {
+    ceremonyId: Uint8Array;
+    dealers: number[];
+    resharedFrom?: {
+        committeeVersion: number | bigint;
+        k: number;
+    };
+    round1: Uint8Array[];
+    sealKeys: Uint8Array[];
+}
+```
+
+Fields:
+
+- **` ceremonyId `**: The 32-byte ceremony id.
+- **` dealers `**: Dealers of a reshare; empty for a key generation.
+- **` resharedFrom `**: For a reshare: the committee version and threshold of the committee replaced.
+- **` round1 `**: Each dealer's first-round message, in dealer order.
+- **` sealKeys `**: Each non-dealing member's seal-key message, in member order.
+
+### P384TranscriptClaim
+
+What the CALLER read from the chain about the committee a transcript claims to have produced.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L461)
+
+```ts
+export interface P384TranscriptClaim {
+    chainId: number | bigint;
+    registry: Uint8Array;
+    slotId: Uint8Array;
+    keyEpoch: number | bigint;
+    committeeVersion: number | bigint;
+    k: number;
+    members: number[];
+}
+```
+
+Fields:
+
+- **` chainId `**: Chain id of the deployment.
+- **` registry `**: The 20-byte key registry address.
+- **` slotId `**: The 32-byte key slot id.
+- **` keyEpoch `**: The slot's key epoch.
+- **` committeeVersion `**: The committee version the record was published for.
+- **` k `**: The slot's threshold.
+- **` members `**: Operator ids of the committee, read from the chain.
+
 ### PollSessionOpts
 
 Options for one session status request.
@@ -5069,6 +5543,14 @@ Shared values and contract definitions.
 | `MAX_IDENTITY_LEN` | Max BYTE length of a scope grant or an identity (the reference implementation's cap). Anything longer fails closed - a grant or identity this large is a bug or an attack, not a real subject path. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/identityScope.ts#L31) |
 | `MAX_PLAINTEXT_LEN` | Largest plaintext one envelope carries: the AEAD ciphertext cap minus the 16-byte tag. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/envelope.ts#L310) |
 | `OAUTH_ENVELOPE_KEY` | The single top-level member that marks a rule as an OAuth policy envelope. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L28) |
+| `P384_MAX_LABEL_LEN` | Longest label an envelope may carry. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L27) |
+| `P384_MAX_MEMBERS` | Largest committee the suite allows. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L456) |
+| `P384_MAX_MESSAGE_LEN` | Longest message one envelope may carry. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L29) |
+| `P384_POINT_LEN` | Length of a compressed P-384 point. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L22) |
+| `P384_RECIPIENT_PUBLIC_LEN` | Length of an uncompressed P-384 point (`0x04 \|\| X \|\| Y`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-request.ts#L9) |
+| `P384_RECORD_LEN` | Length of the record a P-384 slot publishes on chain: the key (49) then the transcript hash (48). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L458) |
+| `P384_SEALED_PARTIAL_LEN` | Length of one sealed partial as a keeper returns it. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L34) |
+| `P384_SHARE_LEN` | Length of one decryption share. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/p384-tdh2.ts#L31) |
 | `RECIPIENT_SUITE` | RFC 9180 suite accepted for client-sealed decryption contributions. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/recipient.ts#L12) |
 | `REGO_POLICY_REFUSED` | The refusal text a holder sees when an envelope's policy denies. Deliberately generic: rule contents are confidential to the operator set, so a refusal never names a claim or clause. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L37) |
 | `REGO_WASM_SHA256` | SHA-256 of the vendored `keykeeper_rego_wasm_bg.wasm`, as recorded in its PINS.json. `scripts/check-rego-pins.mjs` asserts the two agree, so this constant cannot drift from the pinned build. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/auth/rego.ts#L44) |

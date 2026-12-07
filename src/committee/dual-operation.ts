@@ -20,11 +20,11 @@ const MAX_APPROVALS = 64
 const MAX_PAYLOAD = 8192
 
 /** The operation a statement approves (Rust `Operation`, kebab-case). */
-export type DualOperationKind = 'frost-sign' | 'secp256k1-sign' | 'p256-sign' | 'kem-decrypt' | 'ibe-extract'
-const KINDS: readonly DualOperationKind[] = ['frost-sign', 'secp256k1-sign', 'p256-sign', 'kem-decrypt', 'ibe-extract']
+export type DualOperationKind = 'frost-sign' | 'secp256k1-sign' | 'p256-sign' | 'kem-decrypt' | 'ibe-extract' | 'p384-decrypt'
+const KINDS: readonly DualOperationKind[] = ['frost-sign', 'secp256k1-sign', 'p256-sign', 'kem-decrypt', 'ibe-extract', 'p384-decrypt']
 /** Rust `Operation::action`: the committee action the approved operation's own request hash is made under. */
 const ACTION: Record<DualOperationKind, CommitteeAction> = {
-  'frost-sign': 'sign', 'secp256k1-sign': 'sign', 'p256-sign': 'sign', 'kem-decrypt': 'decrypt', 'ibe-extract': 'ibe-extract',
+  'frost-sign': 'sign', 'secp256k1-sign': 'sign', 'p256-sign': 'sign', 'kem-decrypt': 'decrypt', 'ibe-extract': 'ibe-extract', 'p384-decrypt': 'decrypt',
 }
 
 /**
