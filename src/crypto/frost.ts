@@ -9,8 +9,19 @@
 // a bare SHA-512(R || Y || M) mod L, with NO domain tag and NO length prefix.
 // So an aggregate here is also a valid stock Ed25519 (and `ssh-ed25519`)
 // signature. Adding a domain tag here rejects every signature the network
-// produces. The BINDING FACTOR (ρ) does carry one - do not "simplify" that one
-// to match. test/frost.crypto.ts pins both against known-answer vectors.
+// produces.
+//
+// The BINDING FACTOR (rho) is RFC 9591 section 4.4 exactly, with the
+// FROST(Ed25519, SHA-512) hashes of section 6.1 (contextString
+// "FROST-ED25519-SHA512-v1"):
+//   rho_input_prefix = SerializeElement(Y) || H4(msg) || H5(encode_group_commitment_list)
+//   rho_i            = H1(rho_input_prefix || SerializeScalar(i))
+// with H1 = SHA-512(ctx || "rho" || m) mod L, H4 = SHA-512(ctx || "msg" || m),
+// H5 = SHA-512(ctx || "com" || m), and the commitment list encoded (section 4.3)
+// SORTED by identifier as SerializeScalar(i) || D_i || E_i. The keepers use the
+// same construction; there is no fallback to an older one.
+// test/frost.rfc9591.ts pins it to the RFC's own Appendix E.1 vector, and
+// test/frost.crypto.ts to a known-answer vector from the keepers.
 //
 // All scalars are little-endian mod L (the ed25519 group order); all points are
 // 32-byte compressed Edwards. Hash-to-scalar wide-reduces SHA-512 little-endian.
@@ -24,21 +35,26 @@ const Point = ed25519.Point
 /** ed25519 group order L = 2^252 + 27742317777372353535851937790883648493. */
 const L = ed25519.CURVE.n
 
-// Domain separator for binding factors; the signature challenge has no domain tag.
-const DST_RHO = utf8ToBytes('FROST-Ed25519-SHA512-v1/rho')
+// RFC 9591 section 6.1 contextString and the per-hash labels. The challenge (H2)
+// deliberately does NOT use them - it is bare RFC 8032, see the header.
+const CONTEXT_STRING = utf8ToBytes('FROST-ED25519-SHA512-v1')
+const LABEL_RHO = utf8ToBytes('rho')
+const LABEL_MSG = utf8ToBytes('msg')
+const LABEL_COM = utf8ToBytes('com')
 
 // encoding helpers
 
-function u16le(n: number): Uint8Array {
-  const b = new Uint8Array(2)
-  new DataView(b.buffer).setUint16(0, n, true)
-  return b
-}
-
-function u64le(n: number): Uint8Array {
-  const b = new Uint8Array(8)
-  new DataView(b.buffer).setBigUint64(0, BigInt(n), true)
-  return b
+/**
+ * RFC 9591 section 6.1 SerializeScalar for an identifier: the 32-byte little-endian
+ * encoding of the integer. Identifiers are on-chain operatorIds, i.e. small
+ * non-zero integers (u16 on the node wire); a non-integer, zero or out-of-range
+ * value is refused rather than silently truncated.
+ */
+function serializeIdentifier(id: number): Uint8Array {
+  if (!Number.isSafeInteger(id) || id < 1 || id > 0xffff) {
+    throw new Error(`frost: invalid identifier ${String(id)} (want an integer in 1..65535)`)
+  }
+  return scalarToLe(BigInt(id))
 }
 
 /** 32-byte little-endian to bigint (also used wide, for the 64-byte SHA-512). */
@@ -68,6 +84,93 @@ type Pt = ReturnType<typeof Point.fromHex>
 
 function decompress(b: Uint8Array): Pt {
   return Point.fromHex(b)
+}
+
+/**
+ * RFC 9591 section 6.1 DeserializeElement for FROST(Ed25519, SHA-512): a 32-byte
+ * RFC 8032 section 5.1.3 encoding that decodes, is CANONICAL (re-encodes to the same
+ * bytes), is NOT the identity, and lies in the prime-order subgroup. Throws a
+ * message naming `what` (e.g. "hiding commitment of identifier 3").
+ */
+export function deserializeElement(b: Uint8Array, what: string): Pt {
+  if (!(b instanceof Uint8Array) || b.length !== 32) {
+    throw new Error(`frost: ${what} must be 32 bytes`)
+  }
+  let p: Pt
+  try {
+    p = Point.fromHex(b, false) // strict RFC 8032 decoding, not ZIP-215
+  } catch {
+    throw new Error(`frost: ${what} is not a valid Edwards point encoding`)
+  }
+  const re = p.toRawBytes()
+  let diff = 0
+  for (let i = 0; i < 32; i++) diff |= (re[i] as number) ^ (b[i] as number)
+  if (diff !== 0) throw new Error(`frost: ${what} is a non-canonical encoding`)
+  if (p.equals(Point.ZERO)) throw new Error(`frost: ${what} is the identity element`)
+  if (!p.isTorsionFree()) throw new Error(`frost: ${what} is not in the prime-order subgroup`)
+  return p
+}
+
+/**
+ * Validate one Round-1 commitment as RFC 9591 requires at deserialization:
+ * a well-formed identifier and two canonical, non-identity, prime-order-subgroup
+ * points. Called where commitments are parsed off the wire and again inside
+ * {@link aggregate}.
+ *
+ * @param c - The commitment to check; throws naming the defect if it is invalid.
+ */
+export function validateCommitment(c: FrostCommitment): void {
+  serializeIdentifier(c.identifier)
+  deserializeElement(c.hiding, `hiding commitment of identifier ${c.identifier}`)
+  deserializeElement(c.binding, `binding commitment of identifier ${c.identifier}`)
+}
+
+// RFC 9591 section 6.1 hashes for FROST(Ed25519, SHA-512).
+const H1 = (m: Uint8Array): bigint => hashToScalar(CONTEXT_STRING, LABEL_RHO, m)
+const H4 = (m: Uint8Array): Uint8Array => sha512(concatBytes(CONTEXT_STRING, LABEL_MSG, m))
+const H5 = (m: Uint8Array): Uint8Array => sha512(concatBytes(CONTEXT_STRING, LABEL_COM, m))
+
+/**
+ * The commitment list as RFC 9591 requires it: validated, SORTED ascending by
+ * identifier, with duplicate identifiers refused. The RFC defines the list as
+ * sorted (section 4.3-4.5), so the encoding - and every rho - is a function of the SET
+ * of commitments, not of the order a caller happened to collect them in.
+ */
+function sortedCommitmentList(commitments: FrostCommitment[]): FrostCommitment[] {
+  for (const c of commitments) validateCommitment(c)
+  const sorted = [...commitments].sort((a, b) => a.identifier - b.identifier)
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i]!.identifier === sorted[i - 1]!.identifier) {
+      throw new Error(`frost: duplicate commitment for identifier ${sorted[i]!.identifier}`)
+    }
+  }
+  return sorted
+}
+
+/** RFC 9591 section 4.3 encode_group_commitment_list over an already-sorted list. */
+function encodeGroupCommitmentList(sorted: FrostCommitment[]): Uint8Array {
+  return concatBytes(
+    ...sorted.flatMap(c => [serializeIdentifier(c.identifier), c.hiding, c.binding]),
+  )
+}
+
+/**
+ * RFC 9591 section 4.4 compute_binding_factors for FROST(Ed25519, SHA-512): returns
+ * rho_i per identifier, keyed by identifier. The list is validated and sorted
+ * first (see {@link sortedCommitmentList}); the group public key must be a
+ * valid non-identity element.
+ */
+export function computeBindingFactors(
+  groupPublicKey: Uint8Array,
+  message: Uint8Array,
+  commitments: FrostCommitment[],
+): Map<number, bigint> {
+  deserializeElement(groupPublicKey, 'group public key')
+  const sorted = sortedCommitmentList(commitments)
+  const prefix = concatBytes(groupPublicKey, H4(message), H5(encodeGroupCommitmentList(sorted)))
+  const out = new Map<number, bigint>()
+  for (const c of sorted) out.set(c.identifier, H1(concatBytes(prefix, serializeIdentifier(c.identifier))))
+  return out
 }
 
 /** Scalar-multiply, tolerating k ≡ 0 (noble's multiply throws on 0). */
@@ -123,36 +226,32 @@ export interface FrostSignature {
 
 /**
  * Combine k Round-1 commitments + k Round-2 shares into the group signature.
- * `commitments` MUST be in the same order that was sent to every node (the
- * binding factors depend on the serialized list order). Each share is
- * identifiable-abort verified; an invalid share throws naming its identifier.
+ * The binding factors are RFC 9591 section 4.4 (they take the group public key, the
+ * message and the whole commitment list), so `groupPublicKey` must be the
+ * slot's real group key. The list is sorted by identifier internally, as the
+ * RFC requires; its input order does not matter, a duplicate identifier is
+ * refused, and every commitment must be a canonical, non-identity point. Each
+ * share is identifiable-abort verified; an invalid share throws naming its
+ * identifier.
  *
  * @param message - Message signed by every participant.
  * @param groupPublicKey - 32-byte FROST group public key.
- * @param commitments - Commitments from the selected signing participants.
+ * @param commitmentsIn - Commitments from the selected signing participants, in any order.
  * @param shares - Signature shares for those commitments.
  */
 export function aggregate(
   message: Uint8Array,
   groupPublicKey: Uint8Array,
-  commitments: FrostCommitment[],
+  commitmentsIn: FrostCommitment[],
   shares: FrostShare[],
 ): FrostSignature {
-  if (commitments.length === 0) throw new Error('aggregate: no commitments')
+  if (commitmentsIn.length === 0) throw new Error('aggregate: no commitments')
+  const commitments = sortedCommitmentList(commitmentsIn)
 
-  // serialized = || over commitments of (u16_LE(id) || hiding32 || binding32)
-  const serialized = concatBytes(
-    ...commitments.flatMap(c => [u16le(c.identifier), c.hiding, c.binding]),
-  )
-  const lenMsg = u64le(message.length)
+  // rho_i = H1(SerializeElement(Y) || H4(msg) || H5(encode(list)) || SerializeScalar(i))
+  const rho = computeBindingFactors(groupPublicKey, message, commitments)
 
-  // ρ_i = H_rho(id_i, len(msg), msg, serialized)  - per signer
-  const rho = new Map<number, bigint>()
-  for (const c of commitments) {
-    rho.set(c.identifier, hashToScalar(DST_RHO, u16le(c.identifier), lenMsg, message, serialized))
-  }
-
-  // R = Σ_i (D_i + ρ_i * E_i)
+  // R = sum_i (D_i + rho_i * E_i)
   let R: Pt = Point.ZERO
   for (const c of commitments) {
     const Ri = decompress(c.hiding).add(mul(decompress(c.binding), rho.get(c.identifier)!))
@@ -173,7 +272,7 @@ export function aggregate(
     const lambda = lagrangeAtZero(BigInt(c.identifier), ids)
     const zi = leToBig(share.z)
 
-    // identifiable abort: g^{z_i} == D_i + ρ_i*E_i + (λ_i*c)*Y_i
+    // identifiable abort: g^{z_i} == D_i + rho_i*E_i + (λ_i*c)*Y_i
     const lhs = mul(Point.BASE, zi)
     const rhs = decompress(c.hiding)
       .add(mul(decompress(c.binding), rho.get(c.identifier)!))
