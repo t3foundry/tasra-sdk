@@ -28,7 +28,8 @@ import {hexToBytes} from '../src/crypto/hex.ts'
 
 const Point = ed25519.Point
 const L = ed25519.CURVE.n
-const DST_RHO = utf8ToBytes('FROST-Ed25519-SHA512-v1/rho')
+// RFC 9591 §6.1 FROST(Ed25519, SHA-512) contextString; H1 = "rho", H4 = "msg", H5 = "com".
+const CTX = utf8ToBytes('FROST-ED25519-SHA512-v1')
 
 let passed = 0
 const failures: string[] = []
@@ -41,11 +42,6 @@ function ok(name: string, cond: boolean) {
 function u16le(n: number): Uint8Array {
   const b = new Uint8Array(2)
   new DataView(b.buffer).setUint16(0, n, true)
-  return b
-}
-function u64le(n: number): Uint8Array {
-  const b = new Uint8Array(8)
-  new DataView(b.buffer).setBigUint64(0, BigInt(n), true)
   return b
 }
 function leToBig(b: Uint8Array): bigint {
@@ -116,12 +112,22 @@ const commitments: FrostCommitment[] = signers
 
 // recompute the binding factors / group commitment / challenge the way the
 // aggregator will, so each signer can produce a consistent share
-const serialized = concatBytes(
-  ...commitments.flatMap(c => [u16le(c.identifier), c.hiding, c.binding]),
+// RFC 9591 §4.3-4.4: the list is encoded sorted by identifier as
+// SerializeScalar(id) ‖ hiding ‖ binding; prefix = Y ‖ H4(msg) ‖ H5(list);
+// ρ_i = H1(prefix ‖ SerializeScalar(id_i)).
+const encodedList = concatBytes(
+  ...commitments.flatMap(c => [scalarToLe(BigInt(c.identifier)), c.hiding, c.binding]),
 )
-const lenMsg = u64le(message.length)
+const rhoPrefix = concatBytes(
+  groupPk,
+  sha512(concatBytes(CTX, utf8ToBytes('msg'), message)),
+  sha512(concatBytes(CTX, utf8ToBytes('com'), encodedList)),
+)
 const rhoBy = new Map(
-  commitments.map(c => [c.identifier, hashToScalar(DST_RHO, u16le(c.identifier), lenMsg, message, serialized)]),
+  commitments.map(c => [
+    c.identifier,
+    hashToScalar(CTX, utf8ToBytes('rho'), rhoPrefix, scalarToLe(BigInt(c.identifier))),
+  ]),
 )
 let R: Pt = Point.ZERO
 for (const c of commitments) {
@@ -199,17 +205,17 @@ const shares: FrostShare[] = signers.map(i => {
   const katShares: FrostShare[] = [
     {
       identifier: 1,
-      z: hexToBytes('0xf098cf1780ec272da47d39a52d2e280a80112abc02183ede09a0756857c6e606'),
+      z: hexToBytes('0xd2d328364b5a6230037fe543751d5a83edb146e10eacee71793365130d6eaa08'),
       verifyingShare: hexToBytes('0x840b827363bc376c19a05b64dc3c83e65c1d35411df2b2ee0fbc601ab9a8943c'),
     },
     {
       identifier: 2,
-      z: hexToBytes('0x8cf2cf5c440608c121ee799259b5a9bf111842d2dbc362a1147dcdbda6a4f902'),
+      z: hexToBytes('0xb8304f32dc19bdac62ea2199b7c34d4655b3e5eeb060dfc44d67a2595f3f3102'),
       verifyingShare: hexToBytes('0x50d2ac4917230d97877d33c2f62936fa0b0483edabd309ead100e68d8a39205f'),
     },
   ]
-  const expR = 'e6c87db4f675206928541eda9666d1f9a38a2af03b3eb9449331134ece597e19'
-  const expZ = '7c8b9f74c4f22feec56bb33787e3d1c991296c8ededba07f1e1d4326fe6ae009'
+  const expR = '5e699047d2ed8d113e5df6ff58ed3201a8d05f66fc2bf3c04688bcbde6651070'
+  const expZ = '8a04786827741fdd656907dd2ce1a7c942652cd0bf0cce36c79a076d6caddb0a'
   // ─── END generated FROST KAT
 
   const sig = aggregate(msg, gpk, katCommitments, katShares)

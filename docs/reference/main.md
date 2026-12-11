@@ -797,23 +797,27 @@ Returns: `` `0x${string}` ``.
 ### aggregateFrostSignature
 
 Combine k Round-1 commitments + k Round-2 shares into the group signature.
-`commitments` MUST be in the same order that was sent to every node (the
-binding factors depend on the serialized list order). Each share is
-identifiable-abort verified; an invalid share throws naming its identifier.
+The binding factors are RFC 9591 section 4.4 (they take the group public key, the
+message and the whole commitment list), so `groupPublicKey` must be the
+slot's real group key. The list is sorted by identifier internally, as the
+RFC requires; its input order does not matter, a duplicate identifier is
+refused, and every commitment must be a canonical, non-identity point. Each
+share is identifiable-abort verified; an invalid share throws naming its
+identifier.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L135)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L242)
 
 Import: `import {aggregateFrostSignature} from '@t3foundry/tasra-sdk'`
 
 ```ts
-declare function aggregateFrostSignature(message: Uint8Array, groupPublicKey: Uint8Array, commitments: FrostCommitment[], shares: FrostShare[]): FrostSignature;
+declare function aggregateFrostSignature(message: Uint8Array, groupPublicKey: Uint8Array, commitmentsIn: FrostCommitment[], shares: FrostShare[]): FrostSignature;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` message ` | ` Uint8Array ` | - Message signed by every participant. |
 | ` groupPublicKey ` | ` Uint8Array ` | - 32-byte FROST group public key. |
-| ` commitments ` | ` FrostCommitment[] ` | - Commitments from the selected signing participants. |
+| ` commitmentsIn ` | ` FrostCommitment[] ` | - Commitments from the selected signing participants, in any order. |
 | ` shares ` | ` FrostShare[] ` | - Signature shares for those commitments. |
 
 Returns: ` FrostSignature `.
@@ -2778,7 +2782,7 @@ Verify the FROST-Ed25519 group signature using the challenge SHA-512 over
 the concatenated commitment, group public key and message, reduced modulo
 the scalar order. Return false if point decoding or signature verification fails.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L199)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L298)
 
 Import: `import {verifyFrostSignature} from '@t3foundry/tasra-sdk'`
 
@@ -3446,7 +3450,7 @@ Fields:
 
 One node's Round-1 commitment (from POST /v1/shards/sign/commit).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L95)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L198)
 
 ```ts
 export interface FrostCommitment {
@@ -3466,7 +3470,7 @@ Fields:
 
 One node's Round-2 signature share (from POST /v1/shards/sign/partial).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L105)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L208)
 
 ```ts
 export interface FrostShare {
@@ -3486,7 +3490,7 @@ Fields:
 
 A FROST-Ed25519 group signature: R (32B compressed) + z (32B LE scalar).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L115)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/crypto/frost.ts#L218)
 
 ```ts
 export interface FrostSignature {
