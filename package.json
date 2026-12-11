@@ -1,6 +1,6 @@
 {
   "name": "@t3foundry/tasra-sdk",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "TypeScript SDK for Tasra network slots, credential-based access, distributed encryption and signing, and on-chain operations.",
   "private": false,
   "type": "module",
