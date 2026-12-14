@@ -85,7 +85,10 @@ const countRes = (await (await fetch(`${coord}/v1/audit/${slotId}/count`, {heade
 const auditCount = countRes.count ?? countRes.total ?? 0
 s.ok('audit count reflects the signs', auditCount >= N, `count=${auditCount}`)
 
-const listRes = (await (await fetch(`${coord}/v1/audit/${slotId}`, {headers: auth})).json()) as {entries: Array<{subject: string; outcome: string; message_sha256: string}>}
+// The coordinator also records its own part of every signature as a `cosigned` row (ADR-0103
+// Decision 7, network 0.5.6), dated to the whole second: newest-first, those rows interleave with
+// the served rows whenever the signs span a second. Read the served (`success`) rows only.
+const listRes = (await (await fetch(`${coord}/v1/audit/${slotId}?outcome=success`, {headers: auth})).json()) as {entries: Array<{subject: string; outcome: string; message_sha256: string}>}
 s.ok('audit list returns entries', (listRes.entries?.length ?? 0) >= N, `entries=${listRes.entries?.length}`)
 s.ok('audit entries name the served presentations and successful outcomes', listRes.entries.slice(0, N).every(e => subjects.has(e.subject) && e.outcome === 'success'))
 s.ok('audit entries have distinct message digests', new Set(listRes.entries.map(e => e.message_sha256)).size >= N)
