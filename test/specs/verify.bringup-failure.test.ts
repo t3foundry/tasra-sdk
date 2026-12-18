@@ -68,19 +68,19 @@ it('does not tear down the fleet when Explorer ownership or stop fails', async (
   expect(results[0]?.status).toBe('fail')
   expect(control.specs[0]).toMatchObject({cmd: 'bash', args: ['/owned/network/lab/e2e/repoint-explorer.sh', '/owned/explorer', 'down']})
 })
-it.each(['1', 'true'])('brings a freshly wiped fleet up for metered aggregate settlement, with no prepaid switches: %s', async value => {
+it.each(['1', 'true'])('brings a freshly wiped fleet up with only the identity-provider switch, no removed settlement or prepaid switches: %s', async value => {
   vi.stubEnv('KK_VERIFY_WIPE', value)
   await bringUp()
   expect(control.calls.indexOf('make fleet-wipe (clean slate — fresh chain)')).toBeLessThan(control.calls.indexOf('make fleet-up (production threshold fleet)'))
   const env = control.specs.find(s => s.name === 'make fleet-up (production threshold fleet)')?.env
-  expect(env).toMatchObject({KK_THRESHOLD_SET: '1', KK_AGG_SETTLE: 'true'})
+  expect(env).toEqual({KK_BYO_IDP: '1'})
   expect(Object.keys(env ?? {}).filter(k => /PREPAID|PAYOUT/.test(k))).toEqual([])
 })
-it.each(['', '0', 'false'])('resumed fleet keeps the same metered settlement environment: %s', async value => {
+it.each(['', '0', 'false'])('resumed fleet gets the same environment: only the identity-provider switch: %s', async value => {
   vi.stubEnv('KK_VERIFY_WIPE', value)
   await bringUp()
   expect(control.calls).not.toContain('make fleet-wipe (clean slate — fresh chain)')
   const env = control.specs.find(s => s.name === 'make fleet-up (production threshold fleet)')?.env
-  expect(env).toMatchObject({KK_THRESHOLD_SET: '1', KK_AGG_SETTLE: 'true'})
+  expect(env).toEqual({KK_BYO_IDP: '1'})
   expect(Object.keys(env ?? {}).filter(k => /PREPAID|PAYOUT/.test(k))).toEqual([])
 })
