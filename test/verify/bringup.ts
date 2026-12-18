@@ -1,6 +1,6 @@
 // VERIFY · STAGE 1 — bring up the real production-mode stack.
 //
-//   - keykeeper-network demo fleet in THRESHOLD mode (KK_THRESHOLD_SET=1):
+//   - keykeeper-network demo fleet (always the threshold accountant set):
 //     Besu (Prague/EIP-2537) + 5 nodes + 3 prod-profile verifiers + 3 threshold
 //     accountants; contracts deployed, operators registered, genesis BLS-DKG,
 //     demo slot created. The prod verifier profile (signed-VC only) is the fleet
@@ -115,19 +115,18 @@ export async function bringUp(): Promise<StepResult[]> {
   }
   if (results.some(r => r.status === 'fail')) return results
 
-  // 2. fleet up (threshold mode, prod verifier profile is the default).
-  // The demo fault injection (byzantine accountants/verifier for the slashing
-  // scenarios) is opt-in and OFF by default in the fleet (KK_DEMO_FAULTS), so a
-  // normal bring-up is honest. When the verify run opts into the demo-faults
-  // scenarios (KK_VERIFY_DEMO_FAULTS=1, see the destructive phase), pass
-  // KK_DEMO_FAULTS=1 through so the fleet actually comes up with those faults —
-  // otherwise scenarios 12/13/14/15 would run against an honest fleet and fail.
+  // 2. fleet up (production posture, the only one the fleet supports: up.sh refuses
+  // KK_DEMO_FAULTS; the network's fault scenarios use a localhost adversary proxy in
+  // front of unchanged production keepers).
   const freshFleet = process.env.KK_VERIFY_WIPE === '1' || process.env.KK_VERIFY_WIPE === 'true'
-  // Metered billing: the threshold accountant set settles what the keepers meter.
+  // The fleet always runs the threshold accountant set and settles by cumulative batch
+  // (Settlement v9, network ADR-0105): there is no settlement or accountant switch to pass.
+  // KK_AGG_SETTLE and KK_THRESHOLD_SET are gone (the fleet reads neither; KK_AGG_SETTLE only
+  // draws a warning).
   // KK_BYO_IDP=1: the fleet's OAuth identity provider (Keycloak). `test:prod` runs the Rego
   // kk_oauth slot suite (test/e2e/rego-slot.ts), which needs it; without it that suite fails
   // red under TASRA_FLEET_REQUIRED rather than certifying nothing.
-  const fleetEnv = {KK_THRESHOLD_SET:'1', KK_AGG_SETTLE:'true', KK_BYO_IDP:'1'}
+  const fleetEnv = {KK_BYO_IDP:'1'}
   // KK_VERIFY_WIPE=1 → clean slate: delete volumes + Besu chain first, so the
   // fleet-up below is a fresh provision (new chain, redeployed contracts, fresh
   // genesis DKG + slot) rather than a resume of preserved state. This is the
