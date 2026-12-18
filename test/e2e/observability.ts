@@ -68,15 +68,9 @@ for (const [i, u] of cfg.verifierUrls.entries()) {
 }
 const vinfoRes = await get(`${cfg.verifierUrls[0]}/v1/info`)
 const vinfo = JSON.parse(vinfoRes.body) as {unsigned_verify_enabled: boolean; vc_anchor_count: number}
-// On a DEMO-FAULTS fleet (KK_VERIFY_DEMO_FAULTS=1) up.sh deliberately opens the
-// unsigned /v1/verify path — the byzantine verifier scenarios (12/15) drive it by
-// design, so asserting production posture would contradict the fleet we asked for.
-// Assert the posture the requested fleet SHOULD have, in both directions.
-if (process.env.KK_VERIFY_DEMO_FAULTS === '1') {
-  s.ok('unsigned /v1/verify OPEN (demo-faults fleet — byzantine scenarios drive it)', vinfo.unsigned_verify_enabled === true)
-} else {
-  s.ok('verifier runs in PRODUCTION mode (unsigned /v1/verify OFF)', vinfo.unsigned_verify_enabled === false)
-}
+// The fleet runs production posture only: the network's up.sh refuses KK_DEMO_FAULTS, so
+// no fleet opens the unsigned /v1/verify path and there is no switch to expect it open.
+s.ok('verifier runs in PRODUCTION mode (unsigned /v1/verify OFF)', vinfo.unsigned_verify_enabled === false)
 s.ok('verifier has a VC trust anchor configured', vinfo.vc_anchor_count >= 1, `anchors=${vinfo.vc_anchor_count}`)
 
 // ── capability matrix: tECDSA EOA signing is built into the default node ──────
