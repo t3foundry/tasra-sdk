@@ -123,6 +123,13 @@ async function history(seed: number): Promise<string[]> {
   const flakyStore = () => { if (storeFaults && r.chance(storeFaults)) throw new Error('store down') }
   const store: RelayStore = {
     load: async key => { flakyStore(); return structuredClone(records.get(key)) },
+    claim: async key => {
+      flakyStore()
+      if (records.has(key)) return false
+      records.set(key, {claimed: true} as never)
+      flakyStore()
+      return true
+    },
     save: async (key, value) => {
       if (r.chance(0.2)) await new Promise(done => setTimeout(done, r.int(12)))
       flakyStore()

@@ -64,7 +64,7 @@ await writer.fundSlot(slotId, 100n, {operation: 'topup-4711'})
 |---|---|
 | The same name again, with the same call | It is the same operation. It returns the result of the first one, or finishes it. It runs once, however often, whenever and from however many places in this process you call |
 | A new name | It is a new operation, also when the call is the same |
-| The same name with another target, amount, slot or method | `RelayOperationConflictError`. Nothing is signed or sent |
+| The same name with another target, amount, slot or method | `RelayOperationConflictError`. This call signs and sends nothing. The first call may have run or may still run: repeat that one, with its original arguments, before you do anything under a new name |
 | No name, or no `store` | Refused. Nothing is signed or sent |
 
 So one rule covers every failure. Whatever a relayed call threw, and also when your process
@@ -101,6 +101,11 @@ relayer receives it. What a name cannot do:
 - A new name for each retry pays each time. Never generate the name inside the retry.
 - An old name for a payment that really is new returns the old result and pays nothing.
 
+The name covers every argument, also the smallest output that `redeemTsra` and `buyTsra` accept.
+Store that minimum with the name and repeat it unchanged. If the price has moved, do not retry
+with a fresh minimum: finish the first call with the old one, and start a new operation only when
+that call has ended without effect.
+
 `createSlot` and `createSlotCommitReveal` take the name in their arguments. They save the
 `slotId`, `salt` and `ruleSalt` under it before anything is signed, so a retry continues the
 same creation: there is no second deposit, and the secret `ruleSalt` is not lost. You need
@@ -122,13 +127,25 @@ application layer (`/app`) the name is the one you already give, and the records
 ```ts
 const store: RelayStore = {
   load: async key => (await db.query('select record from relay_records where key = $1', [key])).rows[0]?.record,
+  claim: async key => (await db.query(
+    `insert into relay_records (key, record) values ($1, '{"claimed": true}') on conflict (key) do nothing`, [key])).rowCount === 1,
   save: async (key, record) => { await db.query(
     'insert into relay_records (key, record) values ($1, $2) on conflict (key) do update set record = excluded.record', [key, record]) },
 }
 ```
 
 `save` resolves only when the record is durable; `load` returns the last record saved under a
-key, or nothing. Records are JSON and belong to the SDK: keep them unchanged. Keep each one
+key, or nothing when there never was one. `claim` creates the record `{claimed: true}` in one
+atomic step, only where no record is, and says whether it did.
+
+**Never answer "nothing" for a record you could not read.** Let `load` throw when the database
+does not answer, and read the copy that `save` writes to, not a replica or a cache that can be
+behind or drop entries. A missing record means a new operation. Before the SDK signs for a name
+that `load` returned nothing for, it claims the name: when the store answers that the key exists,
+the call is refused with nothing signed, and the same call can be made again once the store reads
+correctly. A `load` that returns an older record than the last one is not caught by this.
+
+Records are JSON and belong to the SDK: keep them unchanged. Keep each one
 for as long as its name may be used again, because a name without a record is a new
 operation. They hold signed requests and the `ruleSalt` of a creation, so the store must be
 as private as your other application secrets. The store also holds one small record for each
@@ -140,8 +157,8 @@ that does not return what it was given is refused there, with nothing sent. When
 of a request that ran cannot be saved, the call still returns it, and the next call reads it
 from the chain again.
 
-Give both functions a time limit of your own, such as a statement timeout. A `load` that does
-not answer ends the call at the relay limit. A `save` that does not answer makes the call fail at
+Give all three functions a time limit of your own, such as a statement timeout. A `load` or
+`claim` that does not answer ends the call at the relay limit. A `save` that does not answer makes the call fail at
 that limit too, but the call **ends only when the `save` has ended**: until then the write can still
 land, and the lock your processes share must stay held. Other operations of the same account go on
 meanwhile. Only the saving of a result is left running, after 30 s at most: nothing follows a

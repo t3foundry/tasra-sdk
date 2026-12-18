@@ -18,7 +18,7 @@ export type SelfNamedConfig = Omit<RegisteredRelayConfig, 'store'> & {
   resumeAttempt?: (call: {chainId: number; forwarder: Address; from: Address; to: Address; data: Hex; label: string}) => Promise<RelayAttempt | undefined>
 }
 
-const records = new Map<string, RelayCallRecord>()
+const records = new Map<string, RelayCallRecord | {claimed: true}>()
 beforeEach(() => { records.clear() })
 /** The application lost its store, or dropped what it held. */
 export const forgetRecords = (): void => { records.clear() }
@@ -31,9 +31,14 @@ export function createSelfNamedSubmitter(chain: Chain, config: SelfNamedConfig, 
   const store: RelayStore = {
     async load(key) {
       const call = calls.get(key), saved = records.get(key)
-      if (saved) return structuredClone(saved)
+      if (saved && 'kind' in saved) return structuredClone(saved)
       const attempt = call && await resumeAttempt?.({chainId: wallet.chain.id, forwarder: config.forwarder, from: wallet.account.address, ...call})
-      return attempt === undefined ? undefined : {schemaVersion: 1, kind: 'call', operation: nameOf(call!.to, call!.data), attempt: structuredClone(attempt)}
+      return attempt === undefined ? structuredClone(saved) : {schemaVersion: 1, kind: 'call', operation: nameOf(call!.to, call!.data), attempt: structuredClone(attempt)}
+    },
+    async claim(key) {
+      if (await store.load(key) !== undefined) return false
+      records.set(key, {claimed: true})
+      return true
     },
     async save(key, value) {
       const record = value as RelayCallRecord

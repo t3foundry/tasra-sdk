@@ -3,6 +3,7 @@ import {headFollowerOf} from '../chain/headFollower.js'
 import {isOauthFormat, validate as validateRule} from '../auth/oid4vp.js'
 import type {TasraApplication} from './client.js'
 import {prepareSlot, createPreparedSlot, type SlotCreationJournal} from './creation.js'
+import {relayStoreOf} from '../chain/relayOperation.js'
 import {createTasraWriteClient, ruleCommitment, type CreateSlotArgs, type RelayConfig, type WriteClientWalletConfig} from '../chain/write.js'
 import {provisionRule} from '../chain/provisionRule.js'
 import {requireRule} from '../chain/ruleInput.js'
@@ -39,7 +40,8 @@ export class ApplicationSlotRecoveryError extends TasraError {
 /** Implementations must save atomically and exclusively lock across processes/tabs. */
 export interface ApplicationStore {
   /**
-   * Load a saved value, or return undefined when the key does not exist.
+   * Load a saved value, or return undefined when the key does not exist. Reject when it cannot be
+   * read: an unreadable record that reads as absent can make a retry repeat a payment.
    */
   load<T>(key: string): Promise<T | undefined>
   /**
@@ -56,10 +58,10 @@ export interface ApplicationStore {
    */
   list?(prefix: string): Promise<string[]>
   /**
-   * Optional: atomically and durably create the record `key` only if it does not exist, across all
-   * participating processes or tabs. Resolves true for exactly one caller, false when the key
-   * already exists. For an application's own one-use claims (e.g. "this record is sent once"); the
-   * SDK's flows never need it.
+   * Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not
+   * exist, across all participating processes or tabs. Resolves true for exactly one caller, false
+   * when the key already exists. Required with a relay, which claims the name of an operation before
+   * anything is signed for it; optional otherwise, for an application's own one-use claims.
    */
   claim?(key: string): Promise<boolean>
 }
@@ -217,7 +219,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Invalid slot creation timeout')
   const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
   signal.throwIfAborted()
-  const key = `slot-${request.name}`, relay: RelayConfig | undefined = options.relay && {...options.relay, store: options.store}
+  const key = `slot-${request.name}`, relay: RelayConfig | undefined = options.relay && {...options.relay, store: relayStoreOf(options.store)}
   return options.store.withLock(key, async () => {
     signal.throwIfAborted()
     const {deployment, chain} = app

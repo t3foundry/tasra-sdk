@@ -117,6 +117,7 @@ export function createRelayWorld(holder: {client: unknown}) {
   /** The one store of the world: it keeps JSON, as a database does, and returns a copy. */
   const store: RelayStore = {
     load: async key => { const found = stored.records.get(key); return found === undefined ? undefined : structuredClone(found) },
+    claim: async key => !stored.records.has(key) && !!stored.records.set(key, {claimed: true}),
     save: async (key, value) => {
       const record = JSON.parse(JSON.stringify(value)) as {kind?: string; attempt?: RelayAttempt; permit?: unknown}
       stored.records.set(key, record)

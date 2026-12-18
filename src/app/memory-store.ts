@@ -14,7 +14,7 @@ const KEY = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/
  * a caller mutating its object never changes saved state), and `withLock` serializes work per
  * key by waiting, in call order.
  */
-export function createMemoryStore(): ApplicationStore {
+export function createMemoryStore(): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> {
   const values = new Map<string, unknown>()
   const tails = new Map<string, Promise<void>>()
   const check = (key: string) => { if (typeof key !== 'string' || !KEY.test(key)) throw new TasraError('Invalid state key') }

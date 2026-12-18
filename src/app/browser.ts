@@ -64,7 +64,7 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
  * finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
  * @param options Database name, factory/lock overrides and lock-wait behavior.
  */
-export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): ApplicationStore {
+export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> {
   const name = options.name ?? 'tasra-sdk-state'
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) throw new TasraError('Invalid IndexedDB store name')
   const factory = options.indexedDB ?? globalThis.indexedDB

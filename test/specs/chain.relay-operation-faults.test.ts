@@ -243,7 +243,7 @@ describe('two processes, two names, one calldata', () => {
       const ident = await import('../../src/chain/serviceIdentity.js')
       vi.mocked(ident.authenticateApprovedService).mockImplementation(async (_: unknown, a: {serviceId: Hex}) => ({record: {endpoint: `https://${a.serviceId.slice(2, 4)}.example.com`}, manifest: {capabilities: ['relay-forward', 'relay-raw']}}) as never)
       const c = w.client({timeoutMs: 1500})
-      const store = dies ? {load: w.store.load, save: async (k: string, r: unknown) => { await w.store.save(k, r); dead = true; await new Promise(() => {}) }} : w.store
+      const store = dies ? {load: w.store.load, claim: w.store.claim, save: async (k: string, r: unknown) => { await w.store.save(k, r); dead = true; await new Promise(() => {}) }} : w.store
       return createTasraWriteClient({rpcUrl: 'http://localhost:1', wallet: c.wallet as never, chainId: 31337, addresses: {KeyRegistry: REGISTRY, ServiceRegistry: REGISTRY, Settlement: SETTLEMENT, TasraToken: TOKEN}, relay: {...c.relay, store}})
     }
     const p1 = await start(true), p2 = await start(false)
@@ -258,7 +258,7 @@ describe('two processes, two names, one calldata', () => {
 
 it('a store that does not answer the save of the result ends with the relay limit', async () => {
   w.chain.registry = () => {}
-  const store = {load: w.store.load, save: async (k: string, r: unknown) => { if ((r as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(k, r) }}
+  const store = {load: w.store.load, claim: w.store.claim, save: async (k: string, r: unknown) => { if ((r as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(k, r) }}
   const {writer} = w.client({timeoutMs: 500, store}), t = Date.now()
   await writer.cancelSlot(SLOT, {operation: 'x'})
   const took = Date.now() - t
@@ -267,7 +267,7 @@ it('a store that does not answer the save of the result ends with the relay limi
 it('... and the same name returns the result in this process meanwhile', async () => {
   w.chain.registry = () => {}
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  const store = {load: w.store.load, save: async (k: string, r: unknown) => { if ((r as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(k, r) }}
+  const store = {load: w.store.load, claim: w.store.claim, save: async (k: string, r: unknown) => { if ((r as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(k, r) }}
   const {writer} = w.client({timeoutMs: 500, store})
   const p = writer.cancelSlot(SLOT, {operation: 'x'}); await vi.advanceTimersByTimeAsync(31_000); const tx = await p
   const q = writer.cancelSlot(SLOT, {operation: 'x'}).catch((x: unknown) => x as Error); await vi.advanceTimersByTimeAsync(31_000); const again = await q
@@ -281,7 +281,7 @@ it('the app-level lock that ran returns its result after the slot was cancelled'
   const c = w.client()
   const app = {deployment: {chainId: 31337, addresses: {KeyRegistry: REGISTRY}}, chain: {client: holder.client, addresses: {KeyRegistry: REGISTRY}}} as never
   const kept = new Map<string, unknown>()
-  const store = {load: async (k: string) => structuredClone(kept.get(k)), save: async (k: string, v: unknown) => { kept.set(k, structuredClone(v)) }, withLock: async (_: string, f: () => Promise<unknown>) => f()} as never
+  const store = {load: async (k: string) => structuredClone(kept.get(k)), claim: async (k: string) => !kept.has(k) && !!kept.set(k, {claimed: true}), save: async (k: string, v: unknown) => { kept.set(k, structuredClone(v)) }, withLock: async (_: string, f: () => Promise<unknown>) => f()} as never
   const opts = {wallet: {wallet: c.wallet, address: owner.address, waitForTransaction: async (j: unknown) => j} as never, store, relay: c.relay as never}
   const first = await lockKeyRotation(app, SLOT as Hex, opts).catch((x: unknown) => x as Error)
   const locked = await lockKeyRotation(app, SLOT as Hex, opts).catch((x: unknown) => x as Error)

@@ -14,6 +14,7 @@ export function memoryRelayStore(): RelayStore {
   const records = new Map<string, string>()
   return {
     load: async key => { const found = records.get(key); return found === undefined ? undefined : JSON.parse(found) as unknown },
+    claim: async key => !records.has(key) && !!records.set(key, '{"claimed":true}'),
     save: async (key, record) => { records.set(key, JSON.stringify(record)) },
   }
 }

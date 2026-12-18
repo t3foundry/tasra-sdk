@@ -152,9 +152,11 @@ declare class RelayExecutionRevertedError {
 
 ### RelayOperationConflictError
 
-The name already belongs to another call: nothing was signed or sent.
+The name already belongs to another call: this call signed and sent nothing. The call the name was
+first used for may have run, or may still run. Repeat that one with its original arguments to learn
+what became of it: the same work under a new name could be done twice.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L47)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L62)
 
 Import: `import {RelayOperationConflictError} from '@t3foundry/tasra-sdk/chain'`
 
@@ -5781,7 +5783,7 @@ Fields:
 
 The application's name for one relayed operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L34)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L45)
 
 ```ts
 export interface RelayOperation {
@@ -6232,25 +6234,33 @@ The application's private durable store for relayed operations. An `ApplicationS
 The records are the SDK's: keep them as they are, JSON-safe, for as long as a name may be used
 again. They hold signed requests and, for a slot creation, its secret `ruleSalt`: never publish
 or log them. `save` must have made the record durable before it resolves, and `load` must return
-the last one saved. The SDK reads each signed request back before it sends it, and sends nothing
-when the store does not return it.
+the last one saved, from the copy that `save` writes to and not from a replica or a cache that may
+be behind. The SDK reads each signed request back before it sends it, and sends nothing when the
+store does not return it.
+
+"Nothing" means that nothing was ever saved. A `load` that cannot read must reject: a record that
+reads as nothing would make a retry a second payment. `claim` is what catches it: the SDK signs
+for a name without a record only after the store has created one for it, and refuses when the store
+says that the key exists.
 
 Processes that sign for the same account must hold a lock of your own around every call. A call
 ends only when its writes have ended, so `save` must come to an end: give it a time limit in your
 store. A `save` that has failed must not take effect later, nor one whose process has ended.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L26)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L32)
 
 ```ts
 export interface RelayStore {
     load(key: string): Promise<unknown>;
+    claim(key: string): Promise<boolean>;
     save(key: string, record: unknown): Promise<void>;
 }
 ```
 
 Fields:
 
-- **` load `**: Return the record last saved under this key, or nothing.
+- **` load `**: Return the record last saved under this key, or nothing when there never was one. Reject when it cannot be read.
+- **` claim `**: Atomically and durably create the record `{claimed: true}` under this key only if the key does not exist. Resolve `true` for the one call that created it, and `false` when the key exists.
 - **` save `**: Durably save the record under this key, in place of an earlier one, before resolving.
 
 ### RelaySubmitOptions
@@ -7349,7 +7359,7 @@ Account-bound operations for slot creation, lifecycle management, settlement fun
 With a relay, every write that takes `operation` requires it: the same name is the same operation and
 runs once, a new name is a new one.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L2075)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L2078)
 
 <details>
 <summary>Full declaration</summary>

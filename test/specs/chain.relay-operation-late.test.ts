@@ -24,7 +24,7 @@ describe('a read of the name that answers late', () => {
   const lateRead = (nth: number) => {
     const answer = gate(), asked = gate()
     let reads = 0
-    const store: RelayStore = {save: w.store.save, load: async key => { const held = await w.store.load(key); if (key === KEY && ++reads === nth) { asked.open(); await answer.opened } return held }}
+    const store: RelayStore = {save: w.store.save, claim: w.store.claim, load: async key => { const held = await w.store.load(key); if (key === KEY && ++reads === nth) { asked.open(); await answer.opened } return held }}
     return {store, asked, answer}
   }
   // The third read is the one after which the name is given to the call.
@@ -61,7 +61,7 @@ describe('a write that is still running when its call gives up', () => {
   const lateWrite = (kind: string) => {
     const landing = gate(), asked = gate()
     let slow = true
-    const store: RelayStore = {load: w.store.load, save: async (key, record) => {
+    const store: RelayStore = {load: w.store.load, claim: w.store.claim, save: async (key, record) => {
       const is = (record as {kind?: string}).kind ?? 'permit'
       if (slow && is === kind) { slow = false; asked.open(); await landing.opened }
       await w.store.save(key, record)
@@ -96,7 +96,7 @@ describe('a write that is still running when its call gives up', () => {
   })
   it('calls of the name that gave up meanwhile write nothing later', async () => {
     const landing = gate(), saved: unknown[] = []
-    const store: RelayStore = {load: w.store.load, save: async (key, record) => { if (key === KEY) { saved.push((record as {kind: string}).kind); await landing.opened } await w.store.save(key, record) }}
+    const store: RelayStore = {load: w.store.load, claim: w.store.claim, save: async (key, record) => { if (key === KEY) { saved.push((record as {kind: string}).kind); await landing.opened } await w.store.save(key, record) }}
     const calls = [1, 2, 3].map(() => failed(w.client({timeoutMs: 200, store}).writer.fundSlot(SLOT, 100n, X)))
     await pause(900)
     landing.open()
@@ -105,7 +105,7 @@ describe('a write that is still running when its call gives up', () => {
     expect(saved).toEqual(['intent'])
   })
   it('a result that is still being saved holds up nothing, also not a call that its name refuses', async () => {
-    const store: RelayStore = {load: w.store.load, save: async (key, record) => { if ((record as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(key, record) }}
+    const store: RelayStore = {load: w.store.load, claim: w.store.claim, save: async (key, record) => { if ((record as {receipt?: unknown}).receipt) await new Promise(() => {}); await w.store.save(key, record) }}
     const {writer} = w.client({timeoutMs: 200, store})
     await writer.cancelSlot(SLOT, X)
     const ended = await Promise.race([failed(writer.cancelSlot(hash('b1'), X)), pause(2_000).then(() => 'still running')])

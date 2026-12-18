@@ -106,14 +106,14 @@ finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
 Import: `import {createIndexedDbStore} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
-declare function createIndexedDbStore(options?: IndexedDbStoreOptions): ApplicationStore;
+declare function createIndexedDbStore(options?: IndexedDbStoreOptions): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>>;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` options? ` | ` IndexedDbStoreOptions ` | Database name, factory/lock overrides and lock-wait behavior. |
 
-Returns: ` ApplicationStore `.
+Returns: ` ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> `.
 
 ## Types
 
@@ -132,7 +132,7 @@ Options, data structures and return types.
 
 Implementations must save atomically and exclusively lock across processes/tabs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L41)
 
 ```ts
 export interface ApplicationStore {
@@ -146,11 +146,11 @@ export interface ApplicationStore {
 
 Fields:
 
-- **` load `**: Load a saved value, or return undefined when the key does not exist.
+- **` load `**: Load a saved value, or return undefined when the key does not exist. Reject when it cannot be read: an unreadable record that reads as absent can make a retry repeat a payment.
 - **` save `**: Atomically persist private state before resolving.
 - **` withLock `**: Exclusively serialize work for the key across all participating processes or tabs.
 - **` list `**: Optional: keys starting with `prefix`, in any order, for an application's own maintenance of its records. The SDK's flows never need it.
-- **` claim `**: Optional: atomically and durably create the record `key` only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. For an application's own one-use claims (e.g. "this record is sent once"); the SDK's flows never need it.
+- **` claim `**: Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. Required with a relay, which claims the name of an operation before anything is signed for it; optional otherwise, for an application's own one-use claims.
 
 ### BrowserTransportOptions
 

@@ -56,7 +56,7 @@ it.each(Array.from({length: SEEDS}, (_, i) => i + FROM))('seed %i', async seed =
     holder.client = Object.fromEntries(Object.entries(base).map(([k, f]) => [k, (q: unknown) => edge(p, () => f(q), 0.01, 0)]))
     const make = () => {
       // A store object made anew for every client, as a wrapper around one database.
-      const store = {load: (k: string) => edge(p, () => w.store.load(k)), save: (k: string, v: unknown) => edge(p, () => w.store.save(k, v), 0.03, 0.03)}
+      const store = {load: (k: string) => edge(p, () => w.store.load(k)), claim: (k: string) => edge(p, () => w.store.claim(k), 0.03, 0.03), save: (k: string, v: unknown) => edge(p, () => w.store.save(k, v), 0.03, 0.03)}
       const c = w.client({timeoutMs: 250, store})
       // Rebuild with a faulty transport.
       return c

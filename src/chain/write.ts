@@ -45,7 +45,7 @@ import {createRegisteredRelaySubmitter, RelayOutcomeUnknownError, RelaySignerBus
 import {createRawRelaySubmitter, RelayRawOutcomeUnknownError, type RelayRawAttempt, type RelayRawOutcome, type RelayRawSponsorshipConfig} from './relayRaw.js'
 import {allowanceTransaction, permitOutcomeProof, permitTransaction, settlePermitRecord, signPermitRelayCall, type RelayPermitRecord, type SignedPermit} from './relayPermit.js'
 import {inRelayName} from '../internal/relayLanes.js'
-import {assertRecordedCall, assertRelayOperation, assertRelayStore, keepRelayRecord, readRelayRecord, relayCallRecord, relayCreationRecord, RelayOperationConflictError, relayOperationKey, relayPermitKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation} from './relayOperation.js'
+import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayName, isRelayNameFree, keepRelayRecord, readRelayRecord, relayCallRecord, relayCreationRecord, RelayOperationConflictError, relayOperationKey, relayPermitKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation} from './relayOperation.js'
 import {describeRevert} from './revertReason.js'
 export type {RelayReceipt} from './registeredRelay.js'
 import {canonicalize, isOid4vpRule} from '../auth/oid4vp.js'
@@ -780,7 +780,9 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     await inRelayName(key, () => inStoreTime(async run => {
       const read = await readRelayRecord(relay.store, key, run)
       assertRecordedCall(read, of, {to, data})
-      if (read === undefined) await keepRelayRecord(relay.store, key, {schemaVersion: 1, kind: 'intent', ...of, to, data}, run)
+      if (!isRelayNameFree(read)) return
+      await claimRelayName(relay.store, key, read, of, run)
+      await keepRelayRecord(relay.store, key, {schemaVersion: 1, kind: 'intent', ...of, to, data}, run)
     }))
   }
   /** The store is the application's: one that never answers must not hold a call, or the owner's queue, for good. */
@@ -1196,8 +1198,9 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     const digest = keccak256(toHex(JSON.stringify([rule, args.k, args.n, modeIndex(args.mode), authTypeIndex(args.authType, args.mode), drawTags(args.tags), !!args.exportable,
       policy ? [policy.admin.toLowerCase(), (policy.guardian ?? ZERO_ADDRESS).toLowerCase(), Number(policy.timelockSecs)] : null])))
     return inRelayName(key, () => inStoreTime(async run => {
-      const saved = relayCreationRecord(await readRelayRecord(relay.store, key, run), of, what, digest, args)
+      const read = await readRelayRecord(relay.store, key, run), saved = relayCreationRecord(read, of, what, digest, args)
       if (saved) return {slotId: saved.slotId, salt: saved.salt, ruleSalt: saved.ruleSalt}
+      await claimRelayName(relay.store, key, read, of, run)
       const ids = fresh()
       await keepRelayRecord(relay.store, key, {schemaVersion: 1, kind: 'creation', ...of, method: what, ...ids, args: digest}, run)
       return ids

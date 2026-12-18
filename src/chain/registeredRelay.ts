@@ -7,7 +7,7 @@ import {retryDelayMs} from '../retry.js'
 import {assertRelayVoucher, assertRelayVoucherIntent, type RelayVoucher, type RelaySponsorshipConfig} from './relayVoucher.js'
 import {isRelayVoucherRefusal, relaySessionHeldBack, RELAY_SESSION_PRESENT_LIMIT_MS, RELAY_SESSION_PROMPT_OPEN, type RelaySession, type RelaySessionGrant} from './relaySession.js'
 import {inRelayLane, inRelayName, liftRelayLaneFence, relayLaneFence, type RelayLane} from '../internal/relayLanes.js'
-import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayRequest, keepRelayRecord, readRelayRecord, relayCallRecord, RelayOperationConflictError, relayOperationKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation, type RelayStore} from './relayOperation.js'
+import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayName, claimRelayRequest, keepRelayRecord, readRelayRecord, relayCallRecord, RelayOperationConflictError, relayOperationKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation, type RelayStore} from './relayOperation.js'
 
 /**
  * Guarded discovery and transaction relay transport with bounded response bodies.
@@ -729,7 +729,7 @@ export async function reconcileRelayAttempt(chain: TasraChainClient, attempt: Re
 /** A signed request that left this process, or that the store holds, and the store key of its operation. */
 type Fence = {attempt: RelayAttempt; key: string}
 /** One call of a named operation. */
-type Call = {to: Address; data: Hex; label: string; of: RelayOperation; key: string; context?: Record<string, string>}
+type Call = {to: Address; data: Hex; label: string; of: RelayOperation; key: string; context?: Record<string, string>; /** What the store last returned for `key`. */ read?: unknown}
 const relayLaneKey = (chainId: number, forwarder: Address, signer: Address): string => `${chainId}|${forwarder}|${signer}`.toLowerCase()
 /** The request cannot run again: it ran, with or without effect, or never can. */
 const isDecided = (result: RelayReconciliation): boolean => !!(result.receipt || result.reverted || result.expired || result.superseded)
@@ -840,7 +840,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
     lane.fence?.key === call.key && !(error instanceof RelayOperationConflictError) ? unknownOf(lane.fence.attempt, error) : error
   /** The record of a call's operation, checked: it is this very call, in a request its signer signed. */
   const recorded = async (call: Call, budget: Scope): Promise<RelayCallRecord | undefined> => {
-    const read = await readRelayRecord(store, call.key, work => budget.run(work))
+    const read = call.read = await readRelayRecord(store, call.key, work => budget.run(work))
     assertRecordedCall(read, call.of, call)
     const record = relayCallRecord(read, call.of)
     if (!record) return undefined
@@ -1051,6 +1051,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
         // node that is a block behind answers, and after a restart beside a request that is still out. The mark keeps the
         // digests of one process apart, and the claim those of every process that uses the store under one lock: the chain
         // then shows that the second request lost its nonce.
+        await claimRelayName(store, call.key, call.read, call.of, work => budget.run(work))
         for (let tries = 0; ; tries++) {
           request.gas = Number(most) + nextGasMark()
           if (await claimRelayRequest(store, {chainId, forwarder: cfg.forwarder, id: hashTypedData(typed(unsigned))}, call.of, work => budget.run(work))) break

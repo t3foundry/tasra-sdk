@@ -202,7 +202,7 @@ readonly wallets: {
 
 A creation state that requires inspection or reconciliation before resuming.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L20)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L21)
 
 Import: `import {ApplicationSlotRecoveryError} from '@t3foundry/tasra-sdk/app'`
 
@@ -777,7 +777,7 @@ Return details: Wallet bound to the authorized account and matching chain.
 
 Durable creation, key readiness, rule delivery and explicit verifier policy in one operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L210)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L212)
 
 Import: `import {createApplicationSlot} from '@t3foundry/tasra-sdk/app'`
 
@@ -858,10 +858,10 @@ key by waiting, in call order.
 Import: `import {createMemoryStore} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
-declare function createMemoryStore(): ApplicationStore;
+declare function createMemoryStore(): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>>;
 ```
 
-Returns: ` ApplicationStore `.
+Returns: ` ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> `.
 
 ### createPreparedSlot
 
@@ -2156,7 +2156,7 @@ Fields:
 
 Relay configuration of an application: the records of its relayed operations are kept in the `ApplicationStore` the call already has.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L67)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L69)
 
 ```ts
 export type ApplicationRelayConfig = Omit<RelayConfig, 'store'>;
@@ -2184,7 +2184,7 @@ Fields:
 
 Stable recovery categories for a durable named slot creation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L15)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L16)
 
 ```ts
 export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_MISMATCH' | 'VERIFIER_POLICY_OUTCOME_UNKNOWN' | 'VERIFIER_POLICY_RECEIPT_PENDING' | 'VERIFIER_POLICY_REVERTED' | 'VERIFIER_POLICY_MISMATCH';
@@ -2194,7 +2194,7 @@ export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_
 
 Implementations must save atomically and exclusively lock across processes/tabs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L41)
 
 ```ts
 export interface ApplicationStore {
@@ -2208,11 +2208,11 @@ export interface ApplicationStore {
 
 Fields:
 
-- **` load `**: Load a saved value, or return undefined when the key does not exist.
+- **` load `**: Load a saved value, or return undefined when the key does not exist. Reject when it cannot be read: an unreadable record that reads as absent can make a retry repeat a payment.
 - **` save `**: Atomically persist private state before resolving.
 - **` withLock `**: Exclusively serialize work for the key across all participating processes or tabs.
 - **` list `**: Optional: keys starting with `prefix`, in any order, for an application's own maintenance of its records. The SDK's flows never need it.
-- **` claim `**: Optional: atomically and durably create the record `key` only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. For an application's own one-use claims (e.g. "this record is sent once"); the SDK's flows never need it.
+- **` claim `**: Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. Required with a relay, which claims the name of an operation before anything is signed for it; optional otherwise, for an application's own one-use claims.
 
 ### ApprovalPolicy
 
@@ -2326,7 +2326,7 @@ Fields:
 
 Named slot intent with an authorization rule, key threshold and verifier quorum.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L71)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L73)
 
 ```ts
 export interface CreateApplicationSlot {
@@ -2362,7 +2362,7 @@ Fields:
 
 Creator wallet, durable storage and network controls for creating a ready slot.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L138)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L140)
 
 ```ts
 export interface CreateApplicationSlotOptions {
@@ -3231,7 +3231,7 @@ Fields:
 
 Private creation journal tracking rule delivery and verifier-policy installation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L102)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L104)
 
 ```ts
 export interface ReadySlotJournal {
@@ -3617,7 +3617,7 @@ Fields:
 
 Public milestone emitted while a named slot is created or resumed.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L125)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L127)
 
 ```ts
 export interface SlotCreationProgress {

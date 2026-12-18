@@ -112,11 +112,18 @@ before authorizing another operation. See [relay recovery](chain.md#recover-regi
 ## Relay every write
 
 **A relayed call now needs a name and a store.** This is the one change that every
-application with a relay must make; an application without a relay changes nothing.
+application with a relay must make.
+
+**Without a relay, check one thing: the store you give `wallet.transfer`.** For a name it has no
+journal of, `wallet.transfer` now reads a second key, `relay-<digest>`, to see whether a relayed
+call was made under that name. Pass that read to your store like any other. A wrapper that throws
+for a key it does not know makes every such transfer fail before it is signed, and one that always
+answers "nothing" removes the check.
 
 1. Replace `persistAttempt` and `resumeAttempt` in the relay configuration by one `store`
-   with `load(key)` and `save(key, record)` (see [The store](chain.md#the-store)). An
-   `ApplicationStore` is one. The application layer (`/app`) uses the store you already pass.
+   with `load(key)`, `save(key, record)` and `claim(key)` (see [The store](chain.md#the-store)).
+   The stores of this SDK are such stores; an `ApplicationStore` of your own needs its `claim`,
+   which is optional without a relay. The application layer (`/app`) uses the store you already pass.
 2. Give every relayed write a name: `operation` in the arguments of `createSlot` and
    `createSlotCommitReveal`, and as the last argument of every other method
    (`fundSlot(slotId, amount, {operation: row.id})`). Use the id of the work in your own

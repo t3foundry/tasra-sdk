@@ -37,7 +37,7 @@ it.each(Array.from({length: SEEDS}, (_, i) => i + FROM))('seed %i', async seed =
     holder.client = Object.fromEntries(Object.entries(base).map(([k, f]) => [k, (q: unknown) => edge(p, () => f(q), 0.01, 0)]))
     const make = () => {
       // A store object made anew for every client, as a wrapper around one database.
-      const store = {load: (k: string) => edge(p, async () => { const v = await w.store.load(k); if (faults && r() < 0.04) await new Promise(res => setTimeout(res, r() * 300)); return v }), save: (k: string, v: unknown) => edge(p, async () => { if (faults && r() < 0.05) await new Promise(res => setTimeout(res, 200 + r() * 400)); if (p.dead) throw new Error('dead'); await w.store.save(k, v) }, 0.03, 0.03)}
+      const store = {load: (k: string) => edge(p, async () => { const v = await w.store.load(k); if (faults && r() < 0.04) await new Promise(res => setTimeout(res, r() * 300)); return v }), claim: (k: string) => edge(p, () => w.store.claim(k), 0.03, 0.03), save: (k: string, v: unknown) => edge(p, async () => { if (faults && r() < 0.05) await new Promise(res => setTimeout(res, 200 + r() * 400)); if (p.dead) throw new Error('dead'); await w.store.save(k, v) }, 0.03, 0.03)}
       const c = w.client({timeoutMs: 250, store, ...(r() < 0.3 ? {forwarder: NEXT_FORWARDER} : {})})
       // Rebuild with a faulty transport.
       return c

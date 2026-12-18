@@ -532,6 +532,7 @@ describe('a store that does not answer', () => {
   /** The world's store, where one operation on the permits' record or on the forwarded calls' records behaves differently. */
   const changed = (which: 'permits' | 'calls', over: Partial<RelayStore>): RelayStore => ({
     load: key => (key === PERMIT) === (which === 'permits') && over.load ? over.load(key) : w.store.load(key),
+    claim: key => w.store.claim(key),
     save: (key, record) => (key === PERMIT) === (which === 'permits') && over.save ? over.save(key, record) : w.store.save(key, record),
   })
   /** A write client of the same owner with a store of its own. */

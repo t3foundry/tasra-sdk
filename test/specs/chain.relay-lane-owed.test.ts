@@ -152,6 +152,7 @@ describe('a store write that outlives its call', () => {
     let finish = () => {}, slow = true
     const store: RelayStore = {
       load: async key => { if (key === call) order.push('read'); return w.store.load(key) },
+      claim: w.store.claim,
       save: async (key, record) => {
         if (key !== call) return w.store.save(key, record)
         if (slow) { slow = false; await new Promise<void>(resolve => { finish = resolve }) }

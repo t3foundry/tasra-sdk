@@ -12,6 +12,18 @@ describe('private application file store', () => {
     await store.save('paid-op-1', 1); await store.save('paid-op-index', 2); await store.save('other', 3)
     expect(await store.withLock('paid-op-2', async () => (await store.list!('paid-op-')).sort())).toEqual(['paid-op-1', 'paid-op-index'])
   })
+  it('reads a claim whose process ended before it wrote the content as a claim, and saves over it', async () => {
+    const dir = await directory(), store = createFileStore(dir)
+    await store.save('other', 1)
+    await writeFile(join(dir, 'torn.json'), '', {mode: 0o600})
+    expect(await store.load('torn')).toEqual({claimed: true})
+    expect(await store.claim('torn')).toBe(false)
+    await store.save('torn', {n: 1})
+    expect(await store.load('torn')).toEqual({n: 1})
+    // Anything else that is not a complete record is still damage.
+    await writeFile(join(dir, 'damaged.json'), '{"schemaVersion"', {mode: 0o600})
+    await expect(store.load('damaged')).rejects.toThrow()
+  })
   it('durably round trips nested bigint, byte arrays and reserved-looking keys without collisions', async () => {
     const dir = await directory(), store = createFileStore(dir)
     const original = {commit: {amount: 42n, hash: undefined}, bytes: new Uint8Array([0, 255]), list: [null, true, -2.3], value: {type: 'bigint', value: '123'}, __proto__: null}

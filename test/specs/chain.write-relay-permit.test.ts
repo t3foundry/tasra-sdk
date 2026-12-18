@@ -57,6 +57,7 @@ const store: RelayStore = {
     if (kept.has(key)) { const found = kept.get(key); if (token) kept.delete(key); return found }
     return token && resumeRaw({chainId: 31337, token, owner: owner.address})
   },
+  claim: async key => !kept.has(key) && !!kept.set(key, {claimed: true}),
   save: async (key, record) => { if ((record as RelayPermitRecord).permit) await persistRaw(record as RelayPermitRecord); kept.set(key, record) },
 }
 const NOW = 1_800_000_000

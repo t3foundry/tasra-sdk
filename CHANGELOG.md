@@ -30,7 +30,7 @@ never does.
   needs the native coin, and no operation runs twice.
   - **BREAKING: a relayed call needs a name and a store.** Every write that goes through a
     relay takes `operation`, your own id of it, and the relay configuration takes a
-    `store` (`load`, `save`) in place of `persistAttempt` and `resumeAttempt`. The same name is
+    `store` (`load`, `save`, `claim`) in place of `persistAttempt` and `resumeAttempt`. The same name is
     the same operation and runs once, also after a restart, a lost answer or a failed
     retry; a new name is a new operation. A name used for another call is refused with the new
     `RelayOperationConflictError`. Without a name or a store nothing is signed. Two equal
@@ -43,6 +43,13 @@ never does.
     request ran, with the transaction of its allowance. A call that fails ends only when no
     `save` of it is running any more, so a write cannot land after the application released
     the lock its processes share: give `save` a time limit.
+  - **A store that returns nothing for a record it holds cannot cause a second payment.** The
+    SDK claims a name in the store before it signs for it, and refuses when the key exists.
+    The stores of this SDK have `claim`; a store of your own must have it when there is a relay.
+    `load` must reject when it cannot read. The file store now reads a claim whose process
+    ended before it was written as `{claimed: true}` and no longer fails on it.
+  - `wallet.transfer` reads a second key, `relay-<digest>`, for a name it has no journal of,
+    also without a relay: a store wrapper must pass that read on. See `docs/consumer-migrations.md`.
   - **A slot creation keeps its ids.** `createSlot` and `createSlotCommitReveal` through a
     relay save `slotId`, `salt` and `ruleSalt` under the operation's name before anything is
     signed: a retry pays no second deposit and does not lose the `ruleSalt`. A reveal that

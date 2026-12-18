@@ -221,11 +221,23 @@ describe('a retry after an unknown outcome runs the operation once', () => {
   })
 })
 
+/** A store that reads a connection error as "no record", or a replica that is behind, until something is saved. */
+const forgetful = (store: RelayStore): RelayStore => { let blind = true; return {load: async key => blind ? undefined : store.load(key), claim: key => store.claim(key), save: async (key, record) => { blind = false; await store.save(key, record) }} }
+
+it('a changed minimum under the same name is refused without advice to pay under another one', async () => {
+  w.relayer.holdForward = true
+  await failed(w.client({timeoutMs: 400}).writer.redeemTsra(100n, 50n, one))
+  const e = await failed(w.client({timeoutMs: 400}).writer.redeemTsra(100n, 49n, one))
+  expect(e).toBeInstanceOf(RelayOperationConflictError)
+  expect(e.message).toMatch(/may have run or may still run: repeat it with its original arguments/)
+  expect(e.message).not.toMatch(/use a new name/)
+})
+
 describe('the store', () => {
-  const failing = (over: Partial<RelayStore>): RelayStore => ({load: key => w.store.load(key), save: (key, record) => w.store.save(key, record), ...over})
+  const failing = (over: Partial<RelayStore>): RelayStore => ({load: key => w.store.load(key), claim: key => w.store.claim(key), save: (key, record) => w.store.save(key, record), ...over})
   it('is required', () => {
     const c = w.client({relay: 'forward'})
-    for (const store of [undefined, null, {}, {load: () => {}}]) {
+    for (const store of [undefined, null, {}, {load: () => {}}, {load: () => {}, save: () => {}}]) {
       expect(() => createRegisteredRelaySubmitter(reader(), {...c.relay, store} as never, c.wallet as never)).toThrow(/needs `store`/)
       expect(() => createTasraWriteClient({rpcUrl: 'http://localhost:1', chainId: CHAIN_ID, addresses: {}, wallet: c.wallet as never, relay: {...c.relay, store} as never})).toThrow(/needs `store`/)
     }
@@ -252,6 +264,36 @@ describe('the store', () => {
     expect(w.posted('/forward')).toEqual([])
     await submitter().submit(REGISTRY, A, one)
     expect(ran(A)).toBe(1)
+  })
+  describe('that returns nothing for a record it holds', () => {
+    it('pays once: the retry signs nothing and says what is wrong with the store', async () => {
+      await w.client().writer.fundSlot(SLOT, 100n, one)
+      forgetRelayLanes()
+      const c = w.client({store: forgetful(w.store)})
+      expect((await failed(c.writer.fundSlot(SLOT, 100n, one))).message).toMatch(/returned no record of operation "one", but it holds one\. Nothing was signed or sent/)
+      expect(c.signTypedData).not.toHaveBeenCalled()
+      forgetRelayLanes()
+      await w.client().writer.fundSlot(SLOT, 100n, one)
+      expect(w.chain.credit).toBe(100n)
+    })
+    it('signs no second request in a submitter, whether the first one ran or not', async () => {
+      const ran = runs()
+      await submitter().submit(REGISTRY, A, one)
+      forgetRelayLanes()
+      const posts = w.posted('/forward').length
+      expect((await failed(submitter({store: forgetful(w.store)}).submit(REGISTRY, A, one))).message).toContain('but it holds one')
+      expect(w.posted('/forward')).toHaveLength(posts)
+      expect(ran(A)).toBe(1)
+    })
+  })
+  it('goes on with a name that was claimed by a process that ended before it saved anything', async () => {
+    const ran = runs()
+    expect(await w.store.claim(relayOperationKey(CHAIN_ID, owner.address, one))).toBe(true)
+    await submitter().submit(REGISTRY, A, one)
+    expect(await w.store.claim(relayOperationKey(CHAIN_ID, owner.address, two))).toBe(true)
+    await w.client().writer.fundSlot(SLOT, 100n, two)
+    expect(ran(A)).toBe(1)
+    expect(w.chain.credit).toBe(100n)
   })
   it('that fails to save only the result: the caller still gets the receipt of what ran, and a retry after a restart the same', async () => {
     const ran = runs()
@@ -508,7 +550,9 @@ describe('a slot creation', () => {
     const ids = {slotId: hash('04'), salt: hash('05'), ruleSalt: hash('06')}, c = w.client({timeoutMs: 1000})
     c.signTypedData.mockRejectedValue(new Error('declined'))
     expect((await failed(c.writer.createSlot({...args, ...ids, ...one}))).message).toContain('declined')
-    expect([...w.stored.records.values()].filter(r => (r as {kind: string}).kind !== 'request')).toEqual([{schemaVersion: 1, kind: 'creation', operation: 'one', method: 'createSlot', ...ids, args: expect.stringMatching(/^0x[0-9a-f]{64}$/) as string}])
+    expect([...w.stored.records.values()].filter(r => (r as {kind: string}).kind !== 'request')).toEqual([{schemaVersion: 1, kind: 'creation', operation: 'one', method: 'createSlot', ...ids, args: expect.stringMatching(/^0x[0-9a-f]{64}$/) as string},
+      // The name of the one call of it, taken before the wallet was asked.
+      {claimed: true}])
     for (const name of ['slotId', 'salt', 'ruleSalt'] as const) expect(await failed(creator().createSlot({...args, ...ids, [name]: hash('09'), ...one})), name).toBeInstanceOf(RelayOperationConflictError)
     expect(await failed(creator().createSlotCommitReveal({...args, ...seeds, ...one}))).toBeInstanceOf(RelayOperationConflictError)
     expect(await failed(creator().fundSlot(SLOT, 1n, one))).toBeInstanceOf(RelayOperationConflictError)
@@ -517,8 +561,17 @@ describe('a slot creation', () => {
     expect(await failed(creator().createSlot({...args, rule: 'verify:other', ...one}))).toBeInstanceOf(RelayOperationConflictError)
     expect(created).toHaveLength(1)
   })
+  it('creates no second slot when the store returns nothing for the record it holds, and keeps the ids of the first', async () => {
+    const created = await creator().createSlot({...args, ...one})
+    forgetRelayLanes()
+    const c = w.client({timeoutMs: 1000, store: forgetful(w.store)})
+    expect((await failed(c.writer.createSlot({...args, ...one}))).message).toContain('but it holds one')
+    expect(c.signTypedData).not.toHaveBeenCalled()
+    forgetRelayLanes()
+    expect((await creator().createSlot({...args, ...one})).slotId).toBe(created.slotId)
+  })
   it('signs nothing when the store cannot keep the ids', async () => {
-    const c = w.client({timeoutMs: 1000, store: {load: async () => undefined, save: async () => {}}})
+    const c = w.client({timeoutMs: 1000, store: {load: async () => undefined, claim: async () => true, save: async () => {}}})
     expect((await failed(c.writer.createSlotCommitReveal({...args, ...seeds, ...one}))).message).toContain('did not return the record it had just saved')
     expect(c.signTypedData).not.toHaveBeenCalled()
     expect(c.signMessage).not.toHaveBeenCalled()

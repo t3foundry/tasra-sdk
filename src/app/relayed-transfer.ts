@@ -6,6 +6,7 @@
 
 import {keccak256, toHex, type Address, type Hex} from 'viem'
 import {createRegisteredRelaySubmitter} from '../chain/registeredRelay.js'
+import {relayStoreOf} from '../chain/relayOperation.js'
 import {TasraError} from '../errors.js'
 import type {TasraApplication} from './client.js'
 import type {ApplicationRelayConfig, ApplicationStore} from './ready-slot.js'
@@ -35,7 +36,7 @@ export async function relayedTransfer(app: Pick<TasraApplication, 'deployment' |
       // A journal under this name is observed, as a transfer's is: nothing is signed or sent again.
       return wallet.waitForTransaction(saved, {persist: journal => store.save(key, journal)})
     }
-    const relayed = await createRegisteredRelaySubmitter(app.chain, {...relay, store}, wallet.wallet).submit(call.to, call.data, {operation: name, label: call.label})
+    const relayed = await createRegisteredRelaySubmitter(app.chain, {...relay, store: relayStoreOf(store)}, wallet.wallet).submit(call.to, call.data, {operation: name, label: call.label})
     const receipt = await app.chain.client.getTransactionReceipt({hash: relayed.txHash})
     const journal: WalletTransactionJournal = {schemaVersion: 1, chainId, from: address, request: {to: call.to, data: call.data}, phase: 'confirmed', hash: relayed.txHash, receipt, relay: relayed}
     await store.save(key, journal)
