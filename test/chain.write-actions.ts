@@ -21,6 +21,7 @@
 //
 // Run: tsx test/chain.write-actions.ts — exits non-zero on any failure.
 
+import {eachCall, memoryRelayStore, nameWrites} from './support/namedWrites.js'
 import {
   decodeFunctionData,
   encodeFunctionResult,
@@ -558,7 +559,7 @@ try {
     // action by whether it tried. The approvals name a different chain id than the client,
     // so `submit` fails at its first check — before any transport, signing or discovery.
     // That makes "did this call go through the relay?" a clean yes/no.
-    const relayClient = createTasraWriteClient({
+    const relayClient = nameWrites(createTasraWriteClient({
       rpcUrl,
       addresses,
       privateKey,
@@ -578,8 +579,9 @@ try {
           request: () => Promise.reject(new Error('transport must not be reached')),
           relayRequest: () => Promise.reject(new Error('transport must not be reached')),
         },
+        store: memoryRelayStore(),
       },
-    })
+    }), eachCall)
     eq('relayEnabled is true with a relay configured', relayClient.relayEnabled, true)
 
     const rule = 'any'
@@ -643,13 +645,14 @@ try {
       [lastTx().to, lastTx().data.slice(0, 10)],
       [EURC.toLowerCase(), selectorOf('MockEurc', 'approve')],
     )
-    // fundSlot is mixed on purpose: the approve is local, the fund is forwarded.
+    // fundSlot is mixed on purpose: the approve is local, the fund is forwarded. The relay is asked
+    // first: no approve is sent for a fund it cannot carry (chain.write-relay-permit has the one it can).
     reset()
     let fundFailed = ''
     await relayClient.fundSlot(slotId, 10n).catch((e: unknown) => {
       fundFailed = e instanceof Error ? e.message : String(e)
     })
-    ok('fundSlot signs its approve locally', txs.length === 1 && txs[0]?.to === TOKEN.toLowerCase())
+    eq('fundSlot sends no approve for a fund that cannot be forwarded', txs.length, 0)
     ok('fundSlot forwards the fund itself', /Relay chain mismatch/.test(fundFailed))
     reset()
   }

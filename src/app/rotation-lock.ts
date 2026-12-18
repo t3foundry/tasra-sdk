@@ -3,9 +3,8 @@ import {keyRegistryAbi} from '../chain/abis/index.js'
 import {RotationLockError, readRotationLockOnChain} from '../chain/rotationLock.js'
 import {protocolHex} from '../committee/receipts.js'
 import type {TasraApplication} from './client.js'
-import type {ApplicationStore} from './ready-slot.js'
+import type {ApplicationRelayConfig, ApplicationStore} from './ready-slot.js'
 import type {TasraWallet, WalletTransactionJournal} from './wallet.js'
-import type {RelayConfig} from '../chain/write.js'
 import {relayedTransfer} from './relayed-transfer.js'
 
 /** The slot was already locked against rotation: nothing was sent (the lock is set-once). */
@@ -41,15 +40,16 @@ export interface RotationAlreadyLocked {
  * @param options Creator wallet, durable store for the named lock transaction, and the relay configuration when a relayer carries it.
  */
 export async function lockKeyRotation(app: Pick<TasraApplication, 'deployment' | 'chain'>, slotId: Hex,
-  options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: RelayConfig}): Promise<WalletTransactionJournal | RotationAlreadyLocked> {
+  options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig}): Promise<WalletTransactionJournal | RotationAlreadyLocked> {
   protocolHex(slotId, 32, 'slot id')
   const {wallet, store} = options, name = options.name ?? `rotation-lock-${slotId.slice(2)}`
   if (wallet.wallet.chain.id !== app.deployment.chainId) throw new Error('Rotation lock wallet uses a different chain')
   const registry = app.deployment.addresses.KeyRegistry!, read = app.chain.client.readContract
   // Set-once: judge what is on chain before anything is signed or sent.
   const before = await readRotationLockOnChain(read, registry, slotId)
-  if (before.cancelled) throw new RotationLockError('cancelled', slotId, `slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
+  // The lock first: cancelling a slot does not undo it, and a retry of the lock is no failure.
   if (before.locked) return {phase: 'already-locked', slotId, lockedByCreator: before.lockedByCreator, lockedByMode: before.lockedByMode}
+  if (before.cancelled) throw new RotationLockError('cancelled', slotId, `slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
   if (before.creator.toLowerCase() !== wallet.address.toLowerCase()) {
     throw new RotationLockError('not-creator', slotId, `slot ${slotId} has creator ${before.creator}, but the wallet is ${wallet.address}`)
   }

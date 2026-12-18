@@ -63,6 +63,8 @@ export interface ApplicationStore {
    */
   claim?(key: string): Promise<boolean>
 }
+/** Relay configuration of an application: the records of its relayed operations are kept in the `ApplicationStore` the call already has. */
+export type ApplicationRelayConfig = Omit<RelayConfig, 'store'>
 /**
  * Named slot intent with an authorization rule, key threshold and verifier quorum.
  */
@@ -117,7 +119,7 @@ export interface ReadySlotJournal {
   /**
    * Durable verifier-policy transaction phase and hash.
    */
-  verifierPolicy?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}
+  verifierPolicy?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex; relayed?: true}
 }
 /** Public milestone emitted while a named slot is created or resumed. */
 export interface SlotCreationProgress {
@@ -167,7 +169,7 @@ export interface CreateApplicationSlotOptions {
   /**
    * Approved relay configuration. With it the commit, the reveal and the verifier policy are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too.
    */
-  relay?: RelayConfig
+  relay?: ApplicationRelayConfig
 }
 
 function validate(request: CreateApplicationSlot) {
@@ -215,7 +217,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Invalid slot creation timeout')
   const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
   signal.throwIfAborted()
-  const key = `slot-${request.name}`
+  const key = `slot-${request.name}`, relay: RelayConfig | undefined = options.relay && {...options.relay, store: options.store}
   return options.store.withLock(key, async () => {
     signal.throwIfAborted()
     const {deployment, chain} = app
@@ -256,7 +258,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
             progress({step, phase: transaction.phase, slotId, ...(transaction.hash ? {transactionHash: transaction.hash} : {})})
           }
         }
-      }, options: {signal}, ...(options.relay !== undefined ? {relay: options.relay} : {})})
+      }, options: {signal}, ...(relay !== undefined ? {relay} : {})})
       await save()
     }
     let slot = await app.slots.get(slotId)
@@ -285,6 +287,8 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
       progress({step: 'rule_provisioning', phase: 'complete', slotId})
     }
     signal.throwIfAborted()
+    // A relayed step has a record under its name: the same call settles it. Only a step the wallet sent itself cannot be told.
+    if (state.verifierPolicy?.phase === 'submitting' && !state.verifierPolicy.hash && relay && state.verifierPolicy.relayed) delete state.verifierPolicy
     if (state.verifierPolicy?.phase === 'submitting' && !state.verifierPolicy.hash) throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; reconcile its transaction hash before resuming`, {slotId})
     if (state.verifierPolicy?.hash && state.verifierPolicy.phase !== 'confirmed') {
       progress({step: 'verifier_policy', phase: 'submitted', slotId, transactionHash: state.verifierPolicy.hash})
@@ -296,19 +300,19 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
       progress({step: 'verifier_policy', phase: 'confirmed', slotId, transactionHash: state.verifierPolicy.hash})
     }
     if (!state.verifierPolicy) {
-      const writer = createTasraWriteClient({...deployment, wallet: options.wallet, ...(options.relay !== undefined ? {relay: options.relay} : {})})
+      const writer = createTasraWriteClient({...deployment, wallet: options.wallet, ...(relay !== undefined ? {relay} : {})})
       const currentPolicy = () => state.verifierPolicy
       try {
         await writer.setVerifierPolicy(slotId, request.verifiers.committee, request.verifiers.quorum, async event => {
           if (event.phase === 'submitting') signal.throwIfAborted()
-          state.verifierPolicy = event
+          state.verifierPolicy = relay ? {...event, relayed: true as const} : event
           await save()
           progress({step: 'verifier_policy', phase: event.phase, slotId, ...(event.hash ? {transactionHash: event.hash} : {})})
-        })
+        }, relay && {operation: `verifier-policy:${slotId}`})
       } catch (cause) {
         const policy = currentPolicy()
         if (policy?.phase === 'submitting' && !policy.hash) {
-          throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; reconcile its transaction hash before resuming`, {slotId, cause})
+          throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; ${relay ? 'create the slot again under the same name to settle it' : 'reconcile its transaction hash before resuming'}`, {slotId, cause})
         }
         if (policy?.phase === 'submitted' && policy.hash) {
           throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_RECEIPT_PENDING', request.name, `Verifier policy receipt pending for ${slotId}; resume the saved transaction hash`, {slotId, transactionHash: policy.hash, cause})

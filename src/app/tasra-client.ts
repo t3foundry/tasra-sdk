@@ -1,11 +1,10 @@
 import type {Hex} from 'viem'
 import {createTasra, type TasraApplication, type TasraApplicationConfig, type AuthorizedOperationOptions} from './client.js'
 import {resolveApplicationManifest, loadApplicationManifest, type ApplicationManifest, type ResolveApplicationManifestOptions, type LoadApplicationManifestOptions} from './manifest.js'
-import {createApplicationSlot, type ApplicationStore, type CreateApplicationSlot, type SlotCreationProgress} from './ready-slot.js'
+import {createApplicationSlot, type ApplicationRelayConfig, type ApplicationStore, type CreateApplicationSlot, type SlotCreationProgress} from './ready-slot.js'
 import {createLocalWallet, connectWallet, createSlotWallet} from './wallet.js'
 import {createIdentity, issueCredential, verifyCredential, credentialPolicy, credentialAuthorization, presentCredentials} from './identity.js'
 import {openStatusList} from './status-lists.js'
-import type {RelayConfig} from '../chain/write.js'
 
 /**
  * Network manifest and optional wallet, storage and transport adapters for an application.
@@ -27,7 +26,7 @@ export interface TasraClientOptions extends ResolveApplicationManifestOptions {
    * with `relay.raw` the creation deposit is permitted instead of approved. Without it the creator
    * wallet sends every transaction itself.
    */
-  relay?: RelayConfig
+  relay?: ApplicationRelayConfig
   /**
    * Optional existing read client; deployment consistency is checked.
    */
@@ -60,7 +59,7 @@ export interface CreateSlotOptions {
   /**
    * Relay configuration override for this creation request; the client's when omitted.
    */
-  relay?: RelayConfig
+  relay?: ApplicationRelayConfig
   /**
    * Cancel pending creation work; submitted transactions remain on-chain.
    */

@@ -26,6 +26,7 @@ import {compoundTokenHash, decodeCompoundToken, type StatusAttestationWire} from
 import {requestHash} from '../../src/oid4vp/binding.js'
 import {bytesToHex, hexToBytes} from '../../src/crypto/hex.js'
 import {onPausedClock, settledError, settledValue} from '../support/pausedClock.js'
+import {createSelfNamedSubmitter, type SelfNamedConfig} from '../support/selfNamedRelay.js'
 
 vi.mock('../../src/chain/serviceIdentity.js', async original => ({...await original<typeof import('../../src/chain/serviceIdentity.js')>(), authenticateApprovedService: vi.fn()}))
 // The next session key's seed, when a test must know it (to compare with the vectors, or to look for it).
@@ -1014,7 +1015,7 @@ function fleet() {
     onForward: (_request: Record<string, unknown>, _count: number): RelayHttpResponse | 'accept' | Promise<RelayHttpResponse | 'accept'> => 'accept',
     transport: undefined as unknown as RelayTransport,
     wallet: (index: number) => { const w = createWalletClient({account: accounts[index]!, chain: chainDef, transport: http('http://localhost:1')}); return {wallet: w, sign: vi.spyOn(w, 'signTypedData')} },
-    submitter: (wallet: ReturnType<typeof createWalletClient>, session: RelaySession, overrides: Partial<RegisteredRelayConfig> = {}) => createRegisteredRelaySubmitter(chain,
+    submitter: (wallet: ReturnType<typeof createWalletClient>, session: RelaySession, overrides: Partial<SelfNamedConfig> = {}) => createSelfNamedSubmitter(chain,
       {approvals: [approval('01')], forwarder, transport: f.transport, attemptMs: 1, pollMs: 10, timeoutMs: 2_000, session,
         persistAttempt: async a => { persisted.push(structuredClone(a)) }, ...overrides}, wallet as never),
   }
@@ -1416,13 +1417,13 @@ describe('forwarded requests under a relay session', () => {
     expect((g.forwards()[0]!.json.voucher_session as {session_key: SessionKeyJwk}).session_key).toEqual(fresh.sessionKey)
   })
 
-  it('refuses a session beside per-request sponsorship, without durable persistence, or for another chain', async () => {
+  it('refuses a session beside per-request sponsorship, without a store, or for another chain', async () => {
     const f = fleet(), authorize = presenter()
     const session = createRelaySession({chainId: 31337, slotId: slot, authorize})
     const {wallet} = f.wallet(0)
     expect(() => f.submitter(wallet, session, {sponsorship: {slotId: slot, authorize: async () => voucherFor(hash('ee'))}})).toThrow(/excludes per-request sponsorship/)
-    expect(() => f.submitter(wallet, session, {persistAttempt: undefined})).toThrow(/requires durable persistence/)
-    expect(() => f.submitter(wallet, {} as RelaySession)).toThrow(/excludes per-request sponsorship and requires durable persistence/)
+    expect(() => createRegisteredRelaySubmitter(f.chain, {approvals: [approval('01')], forwarder, transport: f.transport, session} as never, wallet as never)).toThrow(/needs `store`/)
+    expect(() => f.submitter(wallet, {} as RelaySession)).toThrow(/excludes per-request sponsorship/)
     const elsewhere = createRelaySession({chainId: 43113, slotId: slot, authorize})
     await expect(f.submitter(wallet, elsewhere).submit(target, '0x12345678')).rejects.toThrow('Relay chain mismatch')
     expect(f.posts).toHaveLength(0)

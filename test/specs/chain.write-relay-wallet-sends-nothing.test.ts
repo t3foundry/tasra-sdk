@@ -19,7 +19,7 @@ beforeEach(() => { w = createRelayWorld(holder) })
 
 describe('an application with a relay, a relay session and relayed permits', () => {
   it('funds a slot with two signatures for the permit, one for the fund, one presentation, and no transaction of its own', async () => {
-    const c = w.client()
+    const c = w.retrying()
     const result = await c.writer.fundSlot(SLOT, 700n)
     // The chain holds the effect: the permit set the allowance, the forwarded fund used it up.
     expect(w.chain.credit).toBe(700n)
@@ -50,7 +50,7 @@ describe('an application with a relay, a relay session and relayed permits', () 
   })
 
   it('keeps one presentation across a fund, a second fund and a redeem, each with a fresh permit at the token\'s next nonce', async () => {
-    const c = w.client()
+    const c = w.retrying()
     await c.writer.fundSlot(SLOT, 700n)
     await c.writer.fundSlot(SLOT, 50n)
     const redeemed = await c.writer.redeemTsra(300n, 0n)
@@ -68,7 +68,7 @@ describe('an application with a relay, a relay session and relayed permits', () 
   })
 
   it('sends nothing at all when the relayer refuses the permit: no direct approve, no fund', async () => {
-    const c = w.client()
+    const c = w.retrying()
     w.relayer.refuse = 'policy: target not sponsored'
     await expect(c.writer.fundSlot(SLOT, 700n)).rejects.toThrow(/relayer refused: policy: target not sponsored/)
     expect(w.chain.credit).toBe(0n)
@@ -79,7 +79,7 @@ describe('an application with a relay, a relay session and relayed permits', () 
   })
 
   it('signs nothing, stores nothing and sends nothing when no relayer authenticates', async () => {
-    const c = w.client()
+    const c = w.retrying()
     vi.mocked(authenticateApprovedService).mockRejectedValue(new Error('registry record revoked'))
     await expect(c.writer.fundSlot(SLOT, 700n)).rejects.toThrow(/^fundSlot: the TSRA permit for .* was not relayed \(No approved relayer authenticated\); no approve transaction was sent in its place$/)
     expect(c.signTypedData).not.toHaveBeenCalled()
@@ -91,7 +91,7 @@ describe('an application with a relay, a relay session and relayed permits', () 
   })
 
   it('presents before the wallet is asked for the permit, and signs nothing when the presentation fails', async () => {
-    const c = w.client()
+    const c = w.retrying()
     c.authorize.mockRejectedValueOnce(new Error('the holder declined'))
     await expect(c.writer.fundSlot(SLOT, 700n)).rejects.toThrow(/the holder declined/)
     expect(c.signTypedData).not.toHaveBeenCalled()

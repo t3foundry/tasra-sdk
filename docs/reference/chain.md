@@ -9,12 +9,13 @@ Generated from public TypeScript exports.
 Clients, adapters and error classes.
 
 <details>
-<summary>Browse 17 classes</summary>
+<summary>Browse 18 classes</summary>
 
 - [AgentSessionCreationUnknownError](#agentsessioncreationunknownerror)
 - [CreatorReadError](#creatorreaderror)
 - [CustodyHealthError](#custodyhealtherror)
 - [RelayExecutionRevertedError](#relayexecutionrevertederror)
+- [RelayOperationConflictError](#relayoperationconflicterror)
 - [RelayOutcomeUnknownError](#relayoutcomeunknownerror)
 - [RelayRawOutcomeUnknownError](#relayrawoutcomeunknownerror)
 - [RelaySignerBusyError](#relaysignerbusyerror)
@@ -127,7 +128,7 @@ A relayed request executed inside a forwarder batch and its inner call reverted.
 definitive failure: the forwarder nonce is spent, the call had no effect and the signer is free
 to sign another operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L241)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L212)
 
 Import: `import {RelayExecutionRevertedError} from '@t3foundry/tasra-sdk/chain'`
 
@@ -149,11 +150,37 @@ declare class RelayExecutionRevertedError {
 
 - ` cause?: unknown; `
 
+### RelayOperationConflictError
+
+The name already belongs to another call: nothing was signed or sent.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L47)
+
+Import: `import {RelayOperationConflictError} from '@t3foundry/tasra-sdk/chain'`
+
+```ts
+declare class RelayOperationConflictError {
+    constructor(operation: string, detail: string);
+}
+```
+
+- ` readonly operation: string; ` — The name that is taken.
+
+- ` readonly retryable: boolean; ` — `false` when retrying the identical request cannot succeed.
+
+- ` name: string; `
+
+- ` message: string; `
+
+- ` stack?: string; `
+
+- ` cause?: unknown; `
+
 ### RelayOutcomeUnknownError
 
 A relay request has no verified terminal result and must be reconciled before replacement.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L229)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L200)
 
 Import: `import {RelayOutcomeUnknownError} from '@t3foundry/tasra-sdk/chain'`
 
@@ -206,7 +233,7 @@ request of its own: there is nothing to keep and nothing to reconcile for it. Ca
 blocking request is decided; while it can still run, that is at the latest when a block's time
 is past `blocking.deadline`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L268)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L239)
 
 Import: `import {RelaySignerBusyError} from '@t3foundry/tasra-sdk/chain'`
 
@@ -242,7 +269,7 @@ Another request of the same signer spent this request's forwarder nonce. This re
 and never can: a definitive result, unlike an unknown outcome, and unlike an expiry the nonce is
 gone. The signer is free; signing the same call again makes a new request at the next nonce.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L253)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L224)
 
 Import: `import {RelaySupersededError} from '@t3foundry/tasra-sdk/chain'`
 
@@ -1281,34 +1308,34 @@ Returns:
 
 ### createRegisteredRelaySubmitter
 
-One signer per instance. Serializes nonces and blocks new signatures after an uncertain result.
-Submitters of one signer on one forwarder and chain share one queue and one fence within a process.
+Submit named calls of one signer through approved relayers, each operation at most once.
 
-Contract for an uncertain outcome (a lost relayer answer, a status of `unknown`, a relay
-deadline): `submit` throws `RelayOutcomeUnknownError` carrying the signed attempt and its id.
-Nothing was signed twice, and from then on nothing is signed for this signer in this process
-while that request can still run. Before that point the IDENTICAL signed bytes may have been
-offered to up to three approved providers, by design: the forwarder spends the request's nonce
-once, so the same request cannot execute twice whoever sends it.
+The name. Every call carries `operation`, the application's own id of what it is for. The same
+name is the same operation, whenever and however often it is submitted, in this process or after
+a restart; a new name is a new operation, also when its target and calldata are equal. A name
+that already belongs to another call ends in `RelayOperationConflictError`.
 
-The fence. A signed request fences its signer, on its forwarder and chain and for the whole
-process, from the moment before the first endpoint receives it (a relayer's forward route, or
-its voucher-intent route with a per-request sponsorship) until the chain decides it. Every
-`submit` of that signer, on any submitter in the process, first reads the fenced request from the
-chain, once and inside its own time limit:
-- the fenced request is this very call (same target, calldata and label): executed returns that
-  receipt and signs nothing; reverted throws `RelayExecutionRevertedError`; expired or
-  superseded lets the call be signed anew; undecided throws `RelayOutcomeUnknownError` for the
-  fenced request, and with a session or a sponsorship the same signed bytes are sent again;
-- the fenced request is another call: decided in any of those four ways, the call goes on, and a
-  request that ran keeps its result for the same call and for `reconcile()`;
-  while it can still run, the call ends in `RelaySignerBusyError`, which says that nothing of
-  this call was signed or sent and names the blocking request and its deadline.
-A fenced request whose nonce the chain shows spent, without showing by what, cannot run again:
-other submitters go on with other calls, while the same call, and every call on the submitter
-that signed it, ends in `RelayOutcomeUnknownError` until `reconcile()` reads a verified result.
-The fence holds within one process. Across processes and after a restart the application keeps
-the stored attempts: reconcile every stored undecided attempt of a signer before sending for it.
+The record. A signed request is saved in `store` under its name, and read back, before any
+relayer receives it. A call whose name has a record first reads from the chain what became of
+that request: executed returns its receipt and signs nothing; undecided throws
+`RelayOutcomeUnknownError` for it, and with a session or a sponsorship the same signed bytes are
+sent again; only a request that had no effect and can have none (it expired, lost its nonce to
+another request, or reverted inside a batch) is replaced by a new one. A verified result is saved
+as well. When only that last save fails, `submit` still returns the receipt: the record of the
+request stays, and the next call reads the result from the chain again.
+
+An uncertain outcome (a lost relayer answer, a status of `unknown`, a relay deadline) ends in
+`RelayOutcomeUnknownError` carrying the signed attempt. Call again under the same name. Before
+that point the IDENTICAL signed bytes may have been offered to up to three approved providers, by
+design: the forwarder spends the request's nonce once, so the same request cannot execute twice
+whoever sends it.
+
+The signer. Submitters of one signer on one forwarder and chain share one queue within a process.
+A signed request holds the signer from the moment before the first endpoint receives it until it
+can no longer run. Another operation submitted meanwhile ends in `RelaySignerBusyError`, which
+says that nothing of it was signed or sent and names the blocking request and its deadline.
+Processes do not share the queue: two that sign for one account must not run the same operation
+at the same time, so hold a lock of your own around the call.
 
 A request is confirmed from its own `execute` transaction or from a forwarder batch
 (`executeBatch`) that carries this request, to the pinned forwarder, with the forwarder's
@@ -1317,16 +1344,14 @@ a definitive failure: `submit` throws `RelayExecutionRevertedError` and the sign
 So is a request whose nonce another request of the signer spent: `submit` throws
 `RelaySupersededError`, and the same call can be signed again.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L771)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L787)
 
 Import: `import {createRegisteredRelaySubmitter} from '@t3foundry/tasra-sdk/chain'`
 
 ```ts
-declare function createRegisteredRelaySubmitter(chain: TasraChainClient, config: RegisteredRelayConfig, wallet: WalletClient<Transport, Chain, Account>, options?: {
-    persistAttempt?: (attempt: RelayAttempt) => Promise<void>;
-}): {
-    submit: (to: Address, data: Hex, label?: string, journal?: () => Promise<void>) => Promise<RelayReceipt>;
-    standing: (to: Address, data: Hex, label?: string) => Promise<RelayCallStanding>;
+declare function createRegisteredRelaySubmitter(chain: TasraChainClient, config: RegisteredRelayConfig, wallet: WalletClient<Transport, Chain, Account>): {
+    submit: (to: Address, data: Hex, options: RelaySubmitOptions) => Promise<RelayReceipt>;
+    standing: (to: Address, data: Hex, options: RelaySubmitOptions) => Promise<RelayCallStanding>;
     pendingAttempt: () => RelayAttempt | undefined;
     reconcile(): Promise<RelayReconciliation | undefined>;
 };
@@ -1337,14 +1362,13 @@ declare function createRegisteredRelaySubmitter(chain: TasraChainClient, config:
 | ` chain ` | ` TasraChainClient ` | Trusted chain reader used for nonce and receipt verification. |
 | ` config ` | ` RegisteredRelayConfig ` | Approved relay providers, pinned forwarder and recovery controls. |
 | ` wallet ` | ` WalletClient<Transport, Chain, Account> ` | Account-bound and chain-bound wallet that signs forward requests. |
-| ` options? ` | ` { persistAttempt?: (attempt: RelayAttempt) => Promise<void>; } ` | Optional durable callback invoked before submitting a signed request. |
 
 Returns:
 
 ```ts
 {
-    submit: (to: Address, data: Hex, label?: string, journal?: () => Promise<void>) => Promise<RelayReceipt>;
-    standing: (to: Address, data: Hex, label?: string) => Promise<RelayCallStanding>;
+    submit: (to: Address, data: Hex, options: RelaySubmitOptions) => Promise<RelayReceipt>;
+    standing: (to: Address, data: Hex, options: RelaySubmitOptions) => Promise<RelayCallStanding>;
     pendingAttempt: () => RelayAttempt | undefined;
     reconcile(): Promise<RelayReconciliation | undefined>;
 }
@@ -1437,7 +1461,7 @@ Return details: Client exposing the viem public client, readers, event queries a
 
 Create an account-bound client for slot lifecycle, settlement and token transactions. Use deployed addresses and the chain ID from a tasra-releases network manifest.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L697)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L709)
 
 Import: `import {createTasraWriteClient} from '@t3foundry/tasra-sdk/chain'`
 
@@ -1958,7 +1982,7 @@ Returns: ` string `.
 
 Fresh 0x-prefixed 32-byte private key for a new sovereign client account.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L664)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L676)
 
 Import: `import {generateClientKey} from '@t3foundry/tasra-sdk/chain'`
 
@@ -2011,7 +2035,7 @@ journal or an unavailable shared sponsorship budget. The relayer answers these 4
 with `Retry-After` before journaling anything. "shared daily spend cap reached", quota and
 policy refusals are not busy.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L135)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L106)
 
 Import: `import {isRelayBusyReason} from '@t3foundry/tasra-sdk/chain'`
 
@@ -2339,7 +2363,7 @@ A log for the permitted amount is also what a direct `approve` of that amount, o
 for it, leaves. Reading `executed` for it is safe for the same reason: the allowance was set to
 the amount wanted, and the call that spends it reads the allowance itself.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L193)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L183)
 
 Import: `import {permitOutcomeProof} from '@t3foundry/tasra-sdk/chain'`
 
@@ -2790,7 +2814,10 @@ contract of the deployment that the reader's address book names (`KeyRegistry`, 
 `NodeRegistry` or `BondingCurve`) must trust the record's forwarder; a reader that names none of
 them is refused. A record that fails is refused with an error; nothing is read from the forwarder it names.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L716)
+It reads one signed request. To learn what became of a named operation, make its call again under
+the same name: it returns the result when the operation ran, and signs nothing then.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L713)
 
 Import: `import {reconcileRelayAttempt} from '@t3foundry/tasra-sdk/chain'`
 
@@ -2823,7 +2850,7 @@ the chain read, and the permit's signature must be the owner's under the token's
 `DOMAIN_SEPARATOR()`, read from that chain. A record that fails is refused with an error naming
 the stored permit record. The token may be any EIP-2612 token.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L312)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L302)
 
 Import: `import {reconcileRelayedPermit} from '@t3foundry/tasra-sdk/chain'`
 
@@ -2836,7 +2863,7 @@ declare function reconcileRelayedPermit(chain: TasraChainClient, record: RelayPe
 | Parameter | Type | Description |
 |---|---|---|
 | ` chain ` | ` TasraChainClient ` | Trusted reader for the chain of the token. |
-| ` record ` | ` RelayPermitRecord ` | The stored record, as `relay.raw.persistAttempt` received it. |
+| ` record ` | ` RelayPermitRecord ` | The stored record, as the relay store holds it. |
 | ` timeoutMs? ` | ` number ` | Maximum duration in milliseconds; defaults to 30000. |
 | ` options? ` | ` { finality?: RelayFinality; } ` | Block tag to read the outcome at; `latest` when omitted. |
 
@@ -3124,7 +3151,7 @@ Return details: Verifier endpoints, public keys and snapshot indices.
 
 Compute the salted rule commitment. OID4VP queries and `kk_oauth` policy envelopes use canonical JSON; other rule formats retain their exact bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L638)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L650)
 
 Import: `import {ruleCommitment} from '@t3foundry/tasra-sdk/chain'`
 
@@ -3213,7 +3240,7 @@ replay-safe, with [permitOutcomeProof](#permitoutcomeproof) as its outcome proof
 `DOMAIN_SEPARATOR()` must equal the domain signed here, so a wrong name or version is refused
 before the wallet is asked. Pass `domain` for another EIP-2612 token.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L237)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L227)
 
 Import: `import {signPermitRelayCall} from '@t3foundry/tasra-sdk/chain'`
 
@@ -3470,7 +3497,7 @@ Returns: ` VerifiedMeteringStatement `.
 
 Return whether the disclosed rule and salt reproduce the on-chain commitment. Invalid inputs and mismatches return false.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L651)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L663)
 
 Import: `import {verifyRuleCommitment} from '@t3foundry/tasra-sdk/chain'`
 
@@ -3532,7 +3559,7 @@ Returns: ` ServiceManifest `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 155 types</summary>
+<summary>Browse 157 types</summary>
 
 - [Address](#address)
 - [AddressBook](#addressbook)
@@ -3610,10 +3637,10 @@ Options, data structures and return types.
 - [RelayAttempt](#relayattempt)
 - [RelayCallStanding](#relaycallstanding)
 - [RelayConfig](#relayconfig)
+- [RelayedWriteOptions](#relayedwriteoptions)
 - [RelayFinality](#relayfinality)
 - [RelayHttpResponse](#relayhttpresponse)
-- [RelayIntent](#relayintent)
-- [RelayPermitIntent](#relaypermitintent)
+- [RelayOperation](#relayoperation)
 - [RelayPermitRecord](#relaypermitrecord)
 - [RelayRawAttempt](#relayrawattempt)
 - [RelayRawCall](#relayrawcall)
@@ -3631,6 +3658,8 @@ Options, data structures and return types.
 - [RelaySessionKey](#relaysessionkey)
 - [RelaySessionProof](#relaysessionproof)
 - [RelaySponsorshipConfig](#relaysponsorshipconfig)
+- [RelayStore](#relaystore)
+- [RelaySubmitOptions](#relaysubmitoptions)
 - [RelayTransport](#relaytransport)
 - [RelayVoucher](#relayvoucher)
 - [RelayVoucherBinding](#relayvoucherbinding)
@@ -4041,7 +4070,7 @@ Fields:
 
 Recovery and timing controls for commit-reveal creation. Creation uses only the accountant-seeded path: the seed is asked for concurrently, retried within a bounded window, and its absence is a typed error ([SlotSeedUnavailableError](#slotseedunavailableerror)); there is no beacon-epoch wait.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L230)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L240)
 
 ```ts
 export interface CommitRevealOptions {
@@ -4252,7 +4281,7 @@ Fields:
 
 Slot key mode, keeper threshold, private authorization rule and creation policies.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L266)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L276)
 
 ```ts
 export interface CreateSlotArgs extends RuleInput {
@@ -4290,7 +4319,7 @@ Slot creation from an authored Rego policy instead of a rule string. The SDK pac
 it when a keeper would not store it, and commits the envelope. Requires `authType: 'oauth'`.
 The packed envelope is returned as `rule`: provision exactly that string.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L318)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L328)
 
 ```ts
 export type CreateSlotFromPolicyArgs = Omit<CreateSlotArgs, 'rule'> & {
@@ -5243,7 +5272,7 @@ Fields:
 A rule amendment: the new rule (a clear rule string, or an authored Rego policy the SDK packs
 into a `kk_oauth` envelope) for an existing slot, committed with the slot's saved rule salt.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L420)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L430)
 
 ```ts
 export type ProposeRuleArgs = ({
@@ -5265,7 +5294,7 @@ Fields:
 
 A confirmed `proposeRuleUpdate`, decoded from its `RuleUpdateProposed` event.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L476)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L486)
 
 ```ts
 export interface ProposeRuleResult {
@@ -5480,9 +5509,9 @@ Fields:
 
 ### RegisteredRelayConfig
 
-Approved relay providers, pinned forwarder and durable recovery callbacks.
+Approved relay providers, pinned forwarder and the durable store of relayed operations.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L52)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L35)
 
 ```ts
 export interface RegisteredRelayConfig {
@@ -5490,9 +5519,8 @@ export interface RegisteredRelayConfig {
     approvals: readonly ServiceApproval[];
     transport: RelayTransport;
     forwarder: Address;
+    store: RelayStore;
     label?: string;
-    persistAttempt?: (attempt: RelayAttempt) => Promise<void>;
-    resumeAttempt?: (intent: RelayIntent) => Promise<RelayAttempt | undefined>;
     pollMs?: number;
     timeoutMs?: number;
     maxAttempts?: number;
@@ -5507,19 +5535,18 @@ export interface RegisteredRelayConfig {
 
 Fields:
 
-- **` sponsorship `**: Holder-bound voucher flow for user-class calls; requires durable persistAttempt.
+- **` sponsorship `**: Holder-bound voucher flow for user-class calls.
 - **` approvals `**: Application approvals, in preference order. Registry membership alone never selects a service.
 - **` transport `**: Guarded HTTP transport for service authentication and relay submission.
 - **` forwarder `**: Independently pinned deployment forwarder; never supplied by a relayer manifest.
-- **` label `**: Default operation label used when persisting or resuming relay attempts.
-- **` persistAttempt `**: Persist the signed reconciliation handle before its first POST. The record is ONE operation of the application: keep it until the result the SDK returned for that operation is durably recorded, then drop it.
-- **` resumeAttempt `**: Load this durable operation's previous attempt before signing, including after a restart. Unknown execution blocks replacement, including a consumed nonce whose log the chain does not show. A record is ONE operation. While this callback offers it, the same call (target, calldata) is that operation: `submit` returns its result and signs nothing when it executed, and signs again only once the chain shows that it can no longer run. The SDK cannot tell a retry from a new operation with the same calldata; the application can. Drop the record once the result the SDK returned is durably recorded, or key the store by the application's own operation id, so that a later identical call is offered nothing and runs as a new operation.
+- **` store `**: Private durable store of relayed operations. A request is saved in it, and read back, before any relayer receives it.
+- **` label `**: Default label shown to the relayer. It names the kind of call and identifies nothing.
 - **` pollMs `**: Relay status polling interval in milliseconds; defaults to 1500.
 - **` timeoutMs `**: Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. Sponsorship authorization does not count: the clock stops while it runs (bounded instead by the signed request's own deadline, less 60 s to forward it) and the full deadline restarts once the voucher is in.
 - **` maxAttempts `**: At most three authenticated providers receive the identical signed request.
 - **` attemptMs `**: Status polling budget per provider in milliseconds; defaults to 10000 and cannot exceed 30000.
 - **` busyRetries `**: Re-sends of the identical signed request to one provider after a busy refusal, 0..5 (default 3). Waits honor `Retry-After`, at most 10 s in total per provider.
-- **` session `**: Relay session whose voucher sponsors every request of this submitter (and of any other submitter sharing it), instead of one presentation per request. Excludes `sponsorship`; requires durable `persistAttempt`. When the voucher lapses or a relayer refuses it, the session presents again and the SAME signed request is sent under the new voucher; a second voucher refusal of one request is a refusal, not another presentation.
+- **` session `**: Relay session whose voucher sponsors every request of this submitter (and of any other submitter sharing it), instead of one presentation per request. Excludes `sponsorship`. When the voucher lapses or a relayer refuses it, the session presents again and the SAME signed request is sent under the new voucher; a second voucher refusal of one request is a refusal, not another presentation.
 - **` signTimeoutMs `**: Separate limit for the wallet signature in milliseconds, 1..900000. When set, the relay clock is stopped while the wallet signs, the full `timeoutMs` starts once the signature is in, and the signed deadline is extended by this limit so that a slow signature still leaves 300 s to relay. Unset, signing counts against `timeoutMs` as before. The SDK cannot cancel `wallet.signTypedData`: without an abortable `signer`, a signature may still be produced after `submit` has failed. Such a signature is never sent, and the forwarder nonce stays unused.
 - **` signer `**: Abortable replacement for the wallet's own signing calls; it receives the signal that ends the signing step.
 - **` finality `**: Block the outcome is read at: `latest` (default), `safe` or `finalized`. With `safe` or `finalized`, a request mined in a newer block is neither reported executed nor reported expired: `submit` keeps watching and ends in `RelayOutcomeUnknownError` when the block is not final within `timeoutMs`; `reconcile()` settles it later.
@@ -5587,7 +5614,7 @@ Fields:
 Signing calls that stop when their signal aborts, for wallets whose signer can be cancelled (a
 remote signer, a hardware prompt). A signature must be by the submitter wallet's account.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L121)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L92)
 
 ```ts
 export interface RelayAbortableSigner {
@@ -5615,7 +5642,7 @@ Fields:
 
 JSON-safe reconciliation handle. Persist before POST to resume safely after a client restart.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L211)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L182)
 
 ```ts
 export interface RelayAttempt {
@@ -5649,32 +5676,35 @@ Fields:
 
 ### RelayCallStanding
 
-Where a forwarded call stands before anything is signed for it. `free`: nothing stands in its
-way and `submit` would sign it. `executed`: this very call already executed, in the request the
-signer's fence or the store holds; `submit` returns that receipt and signs nothing. `resumes`:
-its signed request is undecided and `submit` sends the same signed bytes again (with a relay
-session or a per-request sponsorship).
+Where a named call stands before anything is signed for it. `free`: nothing stands in its way
+and `submit` would sign it. `executed`: the operation ran, and `submit` returns that receipt and
+signs nothing. `resumes`: its signed request is undecided and `submit` sends the same signed
+bytes again (with a relay session or a per-request sponsorship).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L544)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L530)
 
 ```ts
 export type RelayCallStanding = {
-    state: 'free' | 'resumes';
+    state: 'free';
+} | {
+    state: 'resumes';
+    context?: Record<string, string>;
 } | {
     state: 'executed';
     receipt: RelayReceipt;
+    context?: Record<string, string>;
 };
 ```
 
 Fields:
 
-- **` state `**: Nothing stands in the way of the call, or its signed request is undecided and goes out again. This very call already executed.
+- **` state `**: Nothing stands in the way of the call. Its signed request is undecided and goes out again. The operation already executed.
 
 ### RelayConfig
 
-Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. With `raw`, the TSRA allowances the write client needs are granted by signed permit through the relayer as well; without it they still require direct `approve` transactions.
+Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. Every relayed call names its `operation`, and `store` keeps what was signed under each name, so calling again under the same name never runs it twice. With `raw`, the TSRA allowances the write client needs are granted by signed permit through the relayer as well; without it they still require direct `approve` transactions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L165)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L170)
 
 ```ts
 export interface RelayConfig extends RegisteredRelayConfig {
@@ -5685,28 +5715,43 @@ export interface RelayConfig extends RegisteredRelayConfig {
 Fields:
 
 - **` raw `**: Grant TSRA allowances by signed permit through the relayer's raw route, in place of direct `approve` transactions. Its presence enables it: the creation deposit, `fundSlot` and `redeemTsra` then send no transaction from the wallet. The raw route shares this configuration's approvals, transport, relay session and limits. Once enabled, a permit that cannot be relayed fails the call; a direct `approve` is never sent in its place.
-- **` sponsorship `**: Holder-bound voucher flow for user-class calls; requires durable persistAttempt.
+- **` sponsorship `**: Holder-bound voucher flow for user-class calls.
 - **` approvals `**: Application approvals, in preference order. Registry membership alone never selects a service.
 - **` transport `**: Guarded HTTP transport for service authentication and relay submission.
 - **` forwarder `**: Independently pinned deployment forwarder; never supplied by a relayer manifest.
-- **` label `**: Default operation label used when persisting or resuming relay attempts.
-- **` persistAttempt `**: Persist the signed reconciliation handle before its first POST. The record is ONE operation of the application: keep it until the result the SDK returned for that operation is durably recorded, then drop it.
-- **` resumeAttempt `**: Load this durable operation's previous attempt before signing, including after a restart. Unknown execution blocks replacement, including a consumed nonce whose log the chain does not show. A record is ONE operation. While this callback offers it, the same call (target, calldata) is that operation: `submit` returns its result and signs nothing when it executed, and signs again only once the chain shows that it can no longer run. The SDK cannot tell a retry from a new operation with the same calldata; the application can. Drop the record once the result the SDK returned is durably recorded, or key the store by the application's own operation id, so that a later identical call is offered nothing and runs as a new operation.
+- **` store `**: Private durable store of relayed operations. A request is saved in it, and read back, before any relayer receives it.
+- **` label `**: Default label shown to the relayer. It names the kind of call and identifies nothing.
 - **` pollMs `**: Relay status polling interval in milliseconds; defaults to 1500.
 - **` timeoutMs `**: Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. Sponsorship authorization does not count: the clock stops while it runs (bounded instead by the signed request's own deadline, less 60 s to forward it) and the full deadline restarts once the voucher is in.
 - **` maxAttempts `**: At most three authenticated providers receive the identical signed request.
 - **` attemptMs `**: Status polling budget per provider in milliseconds; defaults to 10000 and cannot exceed 30000.
 - **` busyRetries `**: Re-sends of the identical signed request to one provider after a busy refusal, 0..5 (default 3). Waits honor `Retry-After`, at most 10 s in total per provider.
-- **` session `**: Relay session whose voucher sponsors every request of this submitter (and of any other submitter sharing it), instead of one presentation per request. Excludes `sponsorship`; requires durable `persistAttempt`. When the voucher lapses or a relayer refuses it, the session presents again and the SAME signed request is sent under the new voucher; a second voucher refusal of one request is a refusal, not another presentation.
+- **` session `**: Relay session whose voucher sponsors every request of this submitter (and of any other submitter sharing it), instead of one presentation per request. Excludes `sponsorship`. When the voucher lapses or a relayer refuses it, the session presents again and the SAME signed request is sent under the new voucher; a second voucher refusal of one request is a refusal, not another presentation.
 - **` signTimeoutMs `**: Separate limit for the wallet signature in milliseconds, 1..900000. When set, the relay clock is stopped while the wallet signs, the full `timeoutMs` starts once the signature is in, and the signed deadline is extended by this limit so that a slow signature still leaves 300 s to relay. Unset, signing counts against `timeoutMs` as before. The SDK cannot cancel `wallet.signTypedData`: without an abortable `signer`, a signature may still be produced after `submit` has failed. Such a signature is never sent, and the forwarder nonce stays unused.
 - **` signer `**: Abortable replacement for the wallet's own signing calls; it receives the signal that ends the signing step.
 - **` finality `**: Block the outcome is read at: `latest` (default), `safe` or `finalized`. With `safe` or `finalized`, a request mined in a newer block is neither reported executed nor reported expired: `submit` keeps watching and ends in `RelayOutcomeUnknownError` when the block is not final within `timeoutMs`; `reconcile()` settles it later.
+
+### RelayedWriteOptions
+
+The name of a write that a relayer carries.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L188)
+
+```ts
+export interface RelayedWriteOptions {
+    operation?: string;
+}
+```
+
+Fields:
+
+- **` operation `**: Your own id of this operation, 1 to 128 printable ASCII characters without spaces. Required with a relay, and refused without one: a transaction the wallet sends itself is not recorded under a name. Choose it before the first call, and use the same one for every retry: the operation then runs once, also after a restart. A new name is a new operation.
 
 ### RelayFinality
 
 Block tag a relay outcome is read at.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L115)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L86)
 
 ```ts
 export type RelayFinality = 'latest' | 'safe' | 'finalized';
@@ -5716,7 +5761,7 @@ export type RelayFinality = 'latest' | 'safe' | 'finalized';
 
 Bounded relayer reply with the wait it requested, if any.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L22)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L23)
 
 ```ts
 export interface RelayHttpResponse {
@@ -5732,51 +5777,23 @@ Fields:
 - **` body `**: Bounded JSON body.
 - **` retryAfterMs `**: Parsed `Retry-After` in ms, when sent.
 
-### RelayIntent
+### RelayOperation
 
-Chain, forwarder, signer and exact calldata identifying a relay operation.
+The application's name for one relayed operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L34)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L34)
 
 ```ts
-export interface RelayIntent {
-    chainId: number;
-    forwarder: Address;
-    from: Address;
-    to: Address;
-    data: Hex;
-    label: string;
+export interface RelayOperation {
+    operation: string;
+    step?: string;
 }
 ```
 
 Fields:
 
-- **` chainId `**: Chain on which the forwarded call is intended to execute.
-- **` forwarder `**: Independently pinned forwarding contract.
-- **` from `**: Account authorizing the forwarded operation.
-- **` to `**: Target contract of the forwarded operation.
-- **` data `**: Exact encoded calldata to execute.
-- **` label `**: Application label used to locate the operation recovery record.
-
-### RelayPermitIntent
-
-The owner, token and chain whose last relayed permit a store is asked for.
-
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayPermit.ts#L151)
-
-```ts
-export interface RelayPermitIntent {
-    chainId: number;
-    token: Address;
-    owner: Address;
-}
-```
-
-Fields:
-
-- **` chainId `**: Chain of the token.
-- **` token `**: Token whose permit nonce the owner's permits share.
-- **` owner `**: Account that signs the permits.
+- **` operation `**: Your own id of this operation, 1 to 128 printable ASCII characters without spaces; the id of the row that asks for it is a good one. Choose it before the first call and use it again for every retry: the same name is the same operation and runs once, and a new name is a new operation. It is private to your store: no relayer receives it.
+- **` step `**: One call of an operation that makes several, such as the commit and the reveal of a slot creation.
 
 ### RelayPermitRecord
 
@@ -5928,26 +5945,20 @@ export type RelayRawOutcomeProof = (context: {
 
 ### RelayRawPermitConfig
 
-Durable storage, and per-request sponsorship where used, for the permits a write client relays.
-The store keeps ONE record for one owner on one token and chain: the last permit signed. Both
-callbacks are required. Without the second, a new write client (after a restart, or the next
-application call) could not know that a permit of unknown outcome is still out, and would sign
-another at the same token nonce.
+Relayed permits. The last permit signed by one owner on one token and chain is kept in the relay's
+`store` and settled from the chain before another is signed, because a token accepts an owner's
+permits one nonce at a time.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L179)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L182)
 
 ```ts
 export interface RelayRawPermitConfig {
-    persistAttempt: (record: RelayPermitRecord) => Promise<void>;
-    resumeAttempt: (intent: RelayPermitIntent) => Promise<RelayPermitRecord | undefined>;
     sponsorship?: RelayRawSponsorshipConfig;
 }
 ```
 
 Fields:
 
-- **` persistAttempt `**: Durably store the record of a signed permit before any relayer receives it, in place of the last record of the same owner, token and chain.
-- **` resumeAttempt `**: Return the stored record of this owner's last permit on this token and chain, or nothing. It is asked before every permit is signed, and its answer is checked and settled from the chain.
 - **` sponsorship `**: One presentation per permit. Required exactly when the relay configuration uses per-request `sponsorship`; a relay session sponsors permits itself.
 
 ### RelayRawReceipt
@@ -6002,7 +6013,7 @@ Fields:
 
 Verified forwarded transaction result with optional gas and native-token cost.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L168)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L139)
 
 ```ts
 export interface RelayReceipt {
@@ -6034,7 +6045,7 @@ Every result that lets the call be signed again rests on something the chain sho
 nonce at a block past the deadline, or the forwarder's own log of the nonce. A log that was not
 found decides nothing: the outcome then stays unknown.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L507)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L478)
 
 ```ts
 export interface RelayReconciliation {
@@ -6214,11 +6225,61 @@ Fields:
 - **` slotId `**: Expected slot, reviewed independently of the relayer's reply.
 - **` authorize `**: Complete an OID4VP session through an approved verifier-agent using this sponsor intent. Authenticate the agent, its Request Object and creator authorization before presenting credentials. Persist wallet-session recovery under attempt.id; honor signal cancellation. Return the resulting wire voucher, without a new forward signature or payment reservation. The relayer independently verifies committee signatures, membership and revocation status.
 
+### RelayStore
+
+The application's private durable store for relayed operations. An `ApplicationStore` is one.
+
+The records are the SDK's: keep them as they are, JSON-safe, for as long as a name may be used
+again. They hold signed requests and, for a slot creation, its secret `ruleSalt`: never publish
+or log them. `save` must have made the record durable before it resolves, and `load` must return
+the last one saved. The SDK reads each signed request back before it sends it, and sends nothing
+when the store does not return it.
+
+Processes that sign for the same account must hold a lock of your own around every call. A call
+ends only when its writes have ended, so `save` must come to an end: give it a time limit in your
+store. A `save` that has failed must not take effect later, nor one whose process has ended.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/relayOperation.ts#L26)
+
+```ts
+export interface RelayStore {
+    load(key: string): Promise<unknown>;
+    save(key: string, record: unknown): Promise<void>;
+}
+```
+
+Fields:
+
+- **` load `**: Return the record last saved under this key, or nothing.
+- **` save `**: Durably save the record under this key, in place of an earlier one, before resolving.
+
+### RelaySubmitOptions
+
+How a forwarded call is named, shown and recorded.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L509)
+
+```ts
+export interface RelaySubmitOptions extends RelayOperation {
+    label?: string;
+    journal?: () => Promise<void>;
+    context?: Record<string, string>;
+}
+```
+
+Fields:
+
+- **` label `**: Label shown to the relayer; the submitter's default when omitted.
+- **` journal `**: Awaited once, before anything new is signed or sent and before an earlier result of this operation is returned, for an application that records the step. It is not called when the call is refused with nothing of its own signed (`RelaySignerBusyError`, or a chain or store that could not be read). Its failure ends the call with the journal's own error, and an earlier request of the operation stays as it was.
+- **` context `**: Facts to keep in the record of a request signed now; `standing` gives them back.
+- **` operation `**: Your own id of this operation, 1 to 128 printable ASCII characters without spaces; the id of the row that asks for it is a good one. Choose it before the first call and use it again for every retry: the same name is the same operation and runs once, and a new name is a new operation. It is private to your store: no relayer receives it.
+- **` step `**: One call of an operation that makes several, such as the commit and the reveal of a slot creation.
+
 ### RelayTransport
 
 Guarded discovery and transaction relay transport with bounded response bodies.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L14)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/registeredRelay.ts#L15)
 
 ```ts
 export interface RelayTransport extends ServiceDiscoveryTransport {
@@ -6354,7 +6415,7 @@ Fields:
 
 Options of ` TasraWriteClient.rotateKey `.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L512)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L522)
 
 ```ts
 export interface RotateKeyOptions {
@@ -6382,7 +6443,7 @@ export type RotationLockErrorCode = 'no-slot' | 'cancelled' | 'unsupported' | 'n
 Outcome of ` TasraWriteClient.lockKeyRotation `: the lock was sent and confirmed, or the
 slot was already locked and nothing was sent.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L431)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L441)
 
 ```ts
 export type RotationLockResult = {
@@ -6852,7 +6913,7 @@ Fields:
 
 Authorization family recorded at creation. The default unspecified value declares no family. This label is not included in the committee-selection commitment.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L133)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L138)
 
 ```ts
 export type SlotAuthType = 'unspecified' | 'oid4vp' | 'oauth' | 'governance';
@@ -7047,7 +7108,7 @@ The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
 `bls-bn254`, and `tecdsa-p256` (ES256). A deployment need not run keepers for
 every mode; creating a slot the network cannot key leaves it without a group key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L120)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L125)
 
 ```ts
 export type SlotMode = 'frost' | 'bls' | 'tecdsa' | 'bls-bn254' | 'tecdsa-p256';
@@ -7193,7 +7254,7 @@ Fields:
 
 Outcome of ` TasraWriteClient.proposeSlotTransfer `.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L456)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L466)
 
 ```ts
 export interface SlotTransferProposal {
@@ -7285,8 +7346,10 @@ Fields:
 ### TasraWriteClient
 
 Account-bound operations for slot creation, lifecycle management, settlement funding and token transactions.
+With a relay, every write that takes `operation` requires it: the same name is the same operation and
+runs once, a new name is a new one.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L1907)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L2075)
 
 <details>
 <summary>Full declaration</summary>
@@ -7297,14 +7360,14 @@ export interface TasraWriteClient {
     address: Address;
     wallet: WalletClient<Transport, Chain, Account>;
     pub: PublicClient;
-    createSlot(args: CreateSlotArgs | CreateSlotFromPolicyArgs): Promise<{
+    createSlot(args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & RelayedWriteOptions): Promise<{
         slotId: Hex;
         txHash: Hex;
         ruleSalt: Hex;
         rule: string;
         relay?: RelayReceipt;
     }>;
-    createSlotCommitReveal(args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions): Promise<{
+    createSlotCommitReveal(args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions & RelayedWriteOptions): Promise<{
         slotId: Hex;
         commitTx: Hex;
         revealTx: Hex;
@@ -7315,7 +7378,7 @@ export interface TasraWriteClient {
         depositApproveTx?: Hex;
     }>;
     slotCreationDeposit(): Promise<bigint>;
-    fundSlot(slotId: Hex, amount: bigint): Promise<{
+    fundSlot(slotId: Hex, amount: bigint, options?: RelayedWriteOptions): Promise<{
         approveTx: Hex;
         fundTx: Hex;
         relay?: RelayReceipt;
@@ -7324,29 +7387,29 @@ export interface TasraWriteClient {
     transferTsra(to: Address, amount: bigint): Promise<Hex>;
     rotateKey(slotId: Hex, reason?: string, options?: RotateKeyOptions): Promise<Hex>;
     reshareKey(slotId: Hex, newOperators: Address[], k: number, n: number, reason?: string): Promise<Hex>;
-    cancelSlot(slotId: Hex): Promise<Hex>;
-    renewSlot(slotId: Hex): Promise<Hex>;
+    cancelSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    renewSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
     setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {
         phase: 'submitting' | 'submitted' | 'confirmed';
         hash?: Hex;
-    }) => Promise<void>): Promise<Hex>;
-    setRulePolicy(slotId: Hex, policy: RulePolicyArgs): Promise<Hex>;
-    proposeRuleUpdate(a: ProposeRuleArgs): Promise<ProposeRuleResult>;
-    endorseRuleUpdate(slotId: Hex): Promise<Hex>;
-    vetoRuleUpdate(slotId: Hex): Promise<Hex>;
-    activateRuleUpdate(slotId: Hex): Promise<Hex>;
-    proposeSlotTransfer(slotId: Hex, to: Address): Promise<SlotTransferProposal>;
-    withdrawSlotTransfer(slotId: Hex): Promise<Hex>;
-    acceptSlotTransfer(slotId: Hex): Promise<Hex>;
-    proposeRuleAdminTransfer(slotId: Hex, to: Address): Promise<Hex>;
-    withdrawRuleAdminTransfer(slotId: Hex): Promise<Hex>;
-    acceptRuleAdminTransfer(slotId: Hex): Promise<Hex>;
-    lockKeyRotation(slotId: Hex): Promise<RotationLockResult>;
-    buyTsra(eurcAmount: bigint, minTsraOut: bigint): Promise<Hex>;
+    }) => Promise<void>, options?: RelayedWriteOptions): Promise<Hex>;
+    setRulePolicy(slotId: Hex, policy: RulePolicyArgs, options?: RelayedWriteOptions): Promise<Hex>;
+    proposeRuleUpdate(a: ProposeRuleArgs, options?: RelayedWriteOptions): Promise<ProposeRuleResult>;
+    endorseRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    vetoRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    activateRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    proposeSlotTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<SlotTransferProposal>;
+    withdrawSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    acceptSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    proposeRuleAdminTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<Hex>;
+    withdrawRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    acceptRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>;
+    lockKeyRotation(slotId: Hex, options?: RelayedWriteOptions): Promise<RotationLockResult>;
+    buyTsra(eurcAmount: bigint, minTsraOut: bigint, options?: RelayedWriteOptions): Promise<Hex>;
     approveEurcForCurve(amount: bigint): Promise<Hex>;
     mintMockEurc(to: Address, amount: bigint): Promise<Hex>;
     eurcBalance(a: Address): Promise<bigint>;
-    redeemTsra(tsraAmount: bigint, minEurcOut?: bigint): Promise<{
+    redeemTsra(tsraAmount: bigint, minEurcOut?: bigint, options?: RelayedWriteOptions): Promise<{
         approveTx: Hex;
         redeemTx: Hex;
     }>;
@@ -7415,9 +7478,9 @@ Fields:
 - **` settlementBalance `**: Read the TSRA balance a slot holds at the Settlement (its metered funding).
 - **` relayEnabled `**: Whether writes are submitted through a registered relay rather than directly.
 - **` lastRelay `**: Return the last verified relay receipt, if any.
-- **` pendingRelayAttempt `**: Return the signed relay attempt awaiting reconciliation, if any.
+- **` pendingRelayAttempt `**: Return the signed relay attempt whose outcome this client has not reported, if any. Calling the write again under its `operation` settles it.
 - **` reconcileRelay `**: Inspect the pending attempt against the chain without signing a replacement.
-- **` pendingRawRelayAttempt `**: Return the signed permit request whose outcome is not yet proven, if any: the one this write client sent, or the one it found stored (`relay.raw.resumeAttempt`) and still undecided when it was last asked for a permit. While one is pending no further permit is signed.
+- **` pendingRawRelayAttempt `**: Return the signed permit request whose outcome is not yet proven, if any: the one this write client sent, or the one it found in the store and still undecided when it was last asked for a permit. While one is pending no further permit is signed.
 - **` reconcileRawRelay `**: Read that permit's outcome from the chain without signing or sending anything. `executed` and `void` release the signer; `undecided` keeps it held. Every call that may need a permit does the same read first, from the stored record. Without a write client, `reconcileRelayedPermit` reads a stored record the same way.
 
 ### TecdsaReshareRosterInput
@@ -7583,7 +7646,7 @@ Fields:
 
 Either a private-key signer or an account-bound wallet with network write configuration.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L225)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L235)
 
 ```ts
 export type WriteClientConfig = WriteClientKeyConfig | WriteClientWalletConfig;
@@ -7602,7 +7665,7 @@ Fields:
 
 Sovereign-key variant: the SDK owns the account and signs with `privateKey`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L205)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L215)
 
 ```ts
 export interface WriteClientKeyConfig extends WriteClientConfigBase {
@@ -7624,7 +7687,7 @@ Fields:
 
 Account-bound and chain-bound viem wallet used for signing without exposing its private key. Reads and receipt polling use the separately configured RPC.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L215)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/write.ts#L225)
 
 ```ts
 export interface WriteClientWalletConfig extends WriteClientConfigBase {

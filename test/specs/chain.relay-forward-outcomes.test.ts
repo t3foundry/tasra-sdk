@@ -12,13 +12,15 @@ import {privateKeyToAccount} from 'viem/accounts'
 import {secp256k1} from '@noble/curves/secp256k1'
 import type {TasraChainClient} from '../../src/chain/client.js'
 import {authenticateApprovedService} from '../../src/chain/serviceIdentity.js'
-import {createRegisteredRelaySubmitter, reconcileRelayAttempt, relayForwarderAbi, RelayExecutionRevertedError, RelayOutcomeUnknownError, RelaySignerBusyError, RelaySupersededError,
+import {reconcileRelayAttempt, relayForwarderAbi, RelayExecutionRevertedError, RelayOutcomeUnknownError, RelaySignerBusyError, RelaySupersededError,
   type RegisteredRelayConfig, type RelayAttempt, type RelayTransport} from '../../src/chain/registeredRelay.js'
 import type {ServiceApproval} from '../../src/chain/services.js'
 import {forgetRelayLanes, inRelayLane, liftRelayLaneFence, relayLaneCount, relayLaneFence} from '../../src/internal/relayLanes.js'
 import {requestHash} from '../../src/oid4vp/binding.js'
 import {bytesToHex, hexToBytes} from '../../src/crypto/hex.js'
 import {onPausedClock, settledError, settledValue} from '../support/pausedClock.js'
+import {RelayOperationConflictError} from '../../src/chain/relayOperation.js'
+import {createSelfNamedSubmitter, forgetRecords, type SelfNamedConfig} from '../support/selfNamedRelay.js'
 
 vi.mock('../../src/chain/serviceIdentity.js', async original => ({...await original<typeof import('../../src/chain/serviceIdentity.js')>(), authenticateApprovedService: vi.fn()}))
 
@@ -56,6 +58,8 @@ beforeEach(() => {
 
 /** A chain and one relayer under the test's control. Nothing executes unless the test says so. A new harness is a new process: nothing fenced under an earlier one holds its signer. */
 function harness() {
+  // A world of its own, with a store of its own.
+  forgetRecords()
   forgetRelayLanes()
   const wallet = createWalletClient({account, chain: chainDef, transport: http('http://localhost:1')})
   const sign = vi.spyOn(wallet, 'signTypedData')
@@ -113,7 +117,7 @@ function harness() {
   const h = {chain, client, wallet, sign, state, transport, posts, persisted, gets: () => gets,
     onPost: (_url: string): Uint8Array => encode({state: 'queued'}),
     attemptId: undefined as (() => string | undefined) | undefined,
-    submitter: (overrides: Partial<RegisteredRelayConfig> = {}) => createRegisteredRelaySubmitter(chain,
+    submitter: (overrides: Partial<SelfNamedConfig> = {}) => createSelfNamedSubmitter(chain,
       {approvals: [approval('01')], forwarder, transport, attemptMs: 1, pollMs: 10, timeoutMs: 300,
         persistAttempt: async a => { persisted.push(structuredClone(a)) }, ...overrides}, wallet),
     /** The relayer reports the request mined in `txHash`; the chain holds `input` there with these logs. */
@@ -616,7 +620,7 @@ describe('the forwarded submitter: each check on its own', () => {
   }
   const approvals = (count: number) => Array.from({length: count}, (_, i) => approval((i + 1).toString(16).padStart(2, '0')))
 
-  it.each<[string, Partial<RegisteredRelayConfig>]>([
+  it.each<[string, Partial<SelfNamedConfig>]>([
     ['more than sixteen providers', {approvals: approvals(17)}],
     ['a fractional number of attempts', {approvals: approvals(2), maxAttempts: 1.5}],
     ['no attempt', {maxAttempts: 0}],
@@ -1175,15 +1179,15 @@ describe('forwarded requests of one signer from several submitters', () => {
     const held = h.submitter({timeoutMs: 20_000}).submit(target, '0x01').then(() => new Error('executed'), (e: unknown) => e as Error)
     const signer = createWalletClient({account: other, chain: chainDef, transport: http('http://localhost:1')})
     const elsewhere = createWalletClient({account, chain: defineChain({...chainDef, id: 31338}), transport: http('http://localhost:1')})
-    const reached = (submitter: ReturnType<typeof createRegisteredRelaySubmitter>) => Promise.race([
+    const reached = (submitter: ReturnType<typeof createSelfNamedSubmitter>) => Promise.race([
       submitter.submit(target, '0x02').then(() => 'executed', (e: unknown) => (e as Error).message),
       new Promise<string>(resolve => { setTimeout(() => resolve('waited for the held request'), 3_000) }),
     ])
     const config = {approvals: [approval('01')], forwarder, transport: h.transport, attemptMs: 1, pollMs: 10, timeoutMs: 300, persistAttempt: async () => {}}
     // Another signer and another forwarder get as far as the relayer (no outcome is arranged for them); another chain is refused at its own check.
-    expect(await reached(createRegisteredRelaySubmitter(h.chain, config, signer))).toMatch(/reconcile request/)
-    expect(await reached(createRegisteredRelaySubmitter(h.chain, {...config, forwarder: address('12')}, h.wallet))).toMatch(/reconcile request/)
-    expect(await reached(createRegisteredRelaySubmitter(h.chain, config, elsewhere))).toBe('Relay chain mismatch')
+    expect(await reached(createSelfNamedSubmitter(h.chain, config, signer))).toMatch(/reconcile request/)
+    expect(await reached(createSelfNamedSubmitter(h.chain, {...config, forwarder: address('12')}, h.wallet))).toMatch(/reconcile request/)
+    expect(await reached(createSelfNamedSubmitter(h.chain, config, elsewhere))).toBe('Relay chain mismatch')
     decline()
     expect((await held).message).toBe('declined')
   })
@@ -1255,7 +1259,7 @@ describe('the fence of a signer: one undecided request for the whole process', (
   const counts = (h: ReturnType<typeof harness>) => ({signed: h.sign.mock.calls.length, posts: h.posts.length, statuses: h.gets(),
     authenticated: vi.mocked(authenticateApprovedService).mock.calls.length, stored: h.persisted.length})
   /** One request that reached the relayer and that nothing decides: the relayer does not know it and the chain shows its nonce unused. */
-  async function undecided(h: ReturnType<typeof harness>, overrides: Partial<RegisteredRelayConfig> = {}) {
+  async function undecided(h: ReturnType<typeof harness>, overrides: Partial<SelfNamedConfig> = {}) {
     h.state.status = {state: 'unknown'}
     const relay = h.submitter({timeoutMs: 150, ...overrides})
     const error = await relay.submit(target, '0x01').catch((e: unknown) => e) as RelayOutcomeUnknownError
@@ -1300,9 +1304,9 @@ describe('the fence of a signer: one undecided request for the whole process', (
       // The refused submitter holds nothing: the request is not its own.
       if (submitter !== relay) expect(submitter.pendingAttempt()).toBeUndefined()
     }
-    // The same target and calldata under another label is another call.
-    await expect(h.submitter().submit(target, '0x01', 'another operation')).rejects.toBeInstanceOf(RelaySignerBusyError)
-    // So is the same calldata for another target.
+    // A label is shown to the relayer and names nothing: the same operation under another label is the fenced request.
+    await expect(h.submitter().submit(target, '0x01', 'another label')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
+    // The same calldata for another target is another operation.
     await expect(h.submitter().submit(address('23'), '0x01')).rejects.toBeInstanceOf(RelaySignerBusyError)
     expect(counts(h)).toEqual(before)
     expect(relay.pendingAttempt()).toEqual(attempt)
@@ -1318,7 +1322,7 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect(await second.reconcile()).toEqual({expired: false})
   })
 
-  it('returns the receipt of the fenced request to the same call and signs nothing, once the chain shows it executed: the submitter that signed it is released too', async () => {
+  it('returns the receipt of the fenced request to the same call and signs nothing, once the chain shows it executed: the signer is free, and the submitter that signed it can still report it', async () => {
     const h = harness(), {relay, attempt} = await undecided(h)
     executes(h, attempt.request)
     const before = counts(h)
@@ -1326,10 +1330,12 @@ describe('the fence of a signer: one undecided request for the whole process', (
     const receipt = await h.submitter().submit(target, '0x01')
     expect(receipt).toMatchObject({id: attempt.id, txHash})
     expect(counts(h)).toEqual(before)
-    // Cleared by another submitter's reading: cleared for the one that signed it, and the lane is gone.
+    // The signer is free at once: nothing of it is kept in the process.
+    expect(relayLaneCount()).toBe(0)
+    // The submitter that signed it has not reported the outcome yet, and does so once.
+    expect((await relay.reconcile())?.receipt).toMatchObject({id: attempt.id, txHash})
     expect(relay.pendingAttempt()).toBeUndefined()
     expect(await relay.reconcile()).toBeUndefined()
-    expect(relayLaneCount()).toBe(0)
   })
 
   it('lets another call through at the next nonce once the fenced request executed', async () => {
@@ -1350,6 +1356,9 @@ describe('the fence of a signer: one undecided request for the whole process', (
     await h.submitter({timeoutMs: 150}).submit(target, '0x01').catch(() => {})
     expect(h.sign).toHaveBeenCalledTimes(2)
     expect(forwards(h).map(r => [r.data, r.nonce])).toEqual([['0x01', 0], ['0x01', 0]])
+    // The submitter that signed the first one learns what became of it, and holds nobody up meanwhile.
+    expect(relay.pendingAttempt()).toEqual(attempt)
+    expect(await relay.reconcile()).toEqual({expired: true})
     expect(relay.pendingAttempt()).toBeUndefined()
   })
 
@@ -1365,17 +1374,16 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect(forwards(h)[1]!.signature).not.toBe(attempt.request.signature)
   })
 
-  it('ends the same call with RelayExecutionRevertedError when the fenced request executed in a batch and its call reverted, and frees the signer', async () => {
+  it('signs the same call anew, at the next nonce, when the fenced request executed in a batch and its call reverted: it had no effect', async () => {
     const h = harness(), {relay, attempt} = await undecided(h)
     spentIn(h, batchInput([entry(attempt.request)]), false)
-    const before = counts(h)
-    const error = await h.submitter().submit(target, '0x01').catch((e: unknown) => e) as RelayExecutionRevertedError
-    expect(error).toBeInstanceOf(RelayExecutionRevertedError)
-    expect(error.attempt).toEqual(attempt)
-    expect(error.receipt).toMatchObject({txHash, blockNumber: '12'})
-    expect(counts(h)).toEqual(before)
+    // The submitter that signed it reports the revert, with the transaction it happened in.
+    expect((await relay.reconcile())?.reverted).toMatchObject({txHash, blockNumber: '12'})
     expect(relay.pendingAttempt()).toBeUndefined()
     expect(relayLaneCount()).toBe(0)
+    await expect(h.submitter({timeoutMs: 150}).submit(target, '0x01')).rejects.toBeInstanceOf(RelayOutcomeUnknownError)
+    expect(forwards(h).map(r => [r.data, r.nonce])).toEqual([['0x01', 0], ['0x01', 1]])
+    expect(forwards(h)[1]!.signature).not.toBe(attempt.request.signature)
     // Another call is not held back by it, and is not told about it.
     const g = harness(), lost = await undecided(g)
     spentIn(g, batchInput([entry(lost.attempt.request)]), false)
@@ -1383,14 +1391,13 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect(forwards(g).map(r => [r.data, r.nonce])).toEqual([['0x01', 0], ['0x02', 1]])
   })
 
-  it('keeps a request whose nonce is spent with nothing to show by what unknown for the same call and for the submitter that signed it, and lets other submitters go on with other calls', async () => {
+  it('keeps a request whose nonce is spent with nothing to show by what unknown for the same call, on every submitter, and lets other calls go on', async () => {
     const h = harness(), {relay, attempt} = await undecided(h)
     h.state.nonce = 1n
     h.client.getLogs.mockImplementation(async () => [])
     const before = counts(h)
-    // The submitter that signed it signs nothing more, whatever the call.
-    await expect(relay.submit(target, '0x02')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
-    // The same call on another submitter may have executed: it is not signed again there either.
+    // It may have executed: it is not signed again, neither where it was signed nor elsewhere.
+    await expect(relay.submit(target, '0x01')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
     const second = h.submitter()
     const same = await second.submit(target, '0x01').catch((e: unknown) => e) as RelayOutcomeUnknownError
     expect(same).toBeInstanceOf(RelayOutcomeUnknownError)
@@ -1398,30 +1405,32 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect(same.message).toContain('Nonce consumed without a matching successful forward request')
     expect(second.pendingAttempt()).toEqual(attempt)
     expect(counts(h)).toEqual(before)
-    // The spent nonce cannot be used by that request any more: a third submitter's other call is signed at the next one.
+    // The spent nonce cannot be used by that request any more: another call is signed at the next one.
     await expect(h.submitter({timeoutMs: 150}).submit(target, '0x02')).rejects.toBeInstanceOf(RelayOutcomeUnknownError)
     expect(forwards(h).map(r => [r.data, r.nonce])).toEqual([['0x01', 0], ['0x02', 1]])
-    // The first request is still held where it was signed and where it was taken over.
+    // The first call stays unknown all the same, and is never signed again.
     expect(relay.pendingAttempt()).toEqual(attempt)
     expect(second.pendingAttempt()).toEqual(attempt)
-    await expect(relay.submit(target, '0x03')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
+    await expect(relay.submit(target, '0x01')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
+    expect(forwards(h)).toHaveLength(2)
   })
 
   /** The request of `undecided` has its nonce spent with nothing to show by what, and another call has since taken the fence and executed. */
   async function remembered(h: ReturnType<typeof harness>) {
-    const {relay, attempt} = await undecided(h)
+    const {attempt} = await undecided(h)
     h.state.nonce = 1n
     h.client.getLogs.mockImplementation(async () => [])
     await expect(h.submitter({timeoutMs: 150}).submit(target, '0x02')).rejects.toBeInstanceOf(RelayOutcomeUnknownError)
     executes(h, forwards(h)[1]!)
     expect((await h.submitter().submit(target, '0x02')).id).toBe(h.persisted.at(-1)!.id)
-    return {relay, attempt}
+    return {attempt}
   }
 
-  it('remembers that request for the same call after the request that followed it is decided, and forgets it once the chain shows its own execution', async () => {
+  it('remembers that request for the same call after the request that followed it is decided, and after a restart, until the chain shows its own execution', async () => {
     const h = harness(), {attempt} = await remembered(h)
-    // No fence is left, and the log of the first request is still not shown: the lane is kept for it.
-    expect(relayLaneCount()).toBe(1)
+    // Nothing of it is left in the process: the record of the operation is what remembers.
+    expect(relayLaneCount()).toBe(0)
+    forgetRelayLanes()
     const before = counts(h)
     await expect(h.submitter().submit(target, '0x01')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
     expect(counts(h)).toEqual(before)
@@ -1431,18 +1440,19 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect((await h.submitter().submit(target, '0x01')).id).toBe(attempt.id)
     expect(counts(h)).toEqual(before)
     expect(relayLaneCount()).toBe(0)
-    // Decided and reported: the same call is now a new operation, signed at the next nonce.
-    await expect(h.submitter({timeoutMs: 150}).submit(target, '0x01')).rejects.toBeInstanceOf(RelayOutcomeUnknownError)
-    expect(forwards(h).map(r => [r.data, r.nonce])).toEqual([['0x01', 0], ['0x02', 1], ['0x01', 2]])
+    // Decided and reported: the same operation keeps its result, whatever the chain can still show.
+    h.client.getLogs.mockImplementation(async () => [])
+    expect((await h.submitter().submit(target, '0x01')).id).toBe(attempt.id)
+    expect(counts(h)).toEqual(before)
   })
 
-  it('fences the signer again when the chain shows the nonce of such a request unused after all: it can run again', async () => {
-    const h = harness(), {relay, attempt} = await remembered(h)
+  it('fences the signer again when its call is asked for and the chain shows the nonce unused after all: it can run again', async () => {
+    const h = harness(), {attempt} = await remembered(h)
     // The blocks in which the nonces were spent were replaced.
     h.state.nonce = 0n
     h.client.getLogs.mockImplementation(async () => [])
     const before = counts(h), blocking = {id: attempt.id, deadline: attempt.request.deadline}
-    await expect(relay.submit(target, '0x03')).rejects.toMatchObject({name: 'RelaySignerBusyError', blocking})
+    await expect(h.submitter().submit(target, '0x01')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
     await expect(h.submitter().submit(target, '0x04')).rejects.toMatchObject({name: 'RelaySignerBusyError', blocking})
     expect(counts(h)).toEqual(before)
   })
@@ -1499,8 +1509,9 @@ describe('the fence of a signer: one undecided request for the whole process', (
     const stands = await h.submitter().standing(target, '0x01')
     expect(stands).toMatchObject({state: 'executed', receipt: {id: attempt.id, txHash}})
     expect(relay.pendingAttempt()).toEqual(attempt)
-    expect(relayLaneCount()).toBe(1)
-    expect(await h.submitter().submit(target, '0x01')).toMatchObject({id: attempt.id, txHash})
+    // It holds nobody up any more.
+    expect(relayLaneCount()).toBe(0)
+    expect(await relay.submit(target, '0x01')).toMatchObject({id: attempt.id, txHash})
     expect(relay.pendingAttempt()).toBeUndefined()
     expect(counts(h)).toEqual(before)
     // For another call the executed request is simply out of the way.
@@ -1522,8 +1533,10 @@ describe('the fence of a signer: one undecided request for the whole process', (
     expect(attempt.voucher).toBeDefined()
     const second = h.submitter({timeoutMs: 150, ...config})
     expect(await second.standing(target, '0x01')).toEqual({state: 'resumes'})
-    expect(second.pendingAttempt()).toEqual(attempt)
+    // Asking makes nothing this submitter's to report; sending it again does.
+    expect(second.pendingAttempt()).toBeUndefined()
     await expect(second.submit(target, '0x01')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt})
+    expect(second.pendingAttempt()).toEqual(attempt)
     // One signature, one consent; the forward route received the same bytes twice.
     expect(h.sign).toHaveBeenCalledTimes(1)
     expect(authorize).toHaveBeenCalledTimes(1)
@@ -1620,23 +1633,26 @@ describe('a stored forwarded attempt is checked where it enters', () => {
     expect(h.client.getBlock).not.toHaveBeenCalled()
     // The resume path of a submitter: refused, nothing signed, nothing held, nothing fenced.
     const offered = h.submitter({resumeAttempt: async () => record})
-    await expect(offered.submit(target, record.request.data)).rejects.toThrow(what === 'another forwarder under the old id' ? 'Persisted relay operation does not match this request' : message)
+    await expect(offered.submit(target, record.request.data)).rejects.toThrow(message)
     expect(h.sign).not.toHaveBeenCalled()
     expect(h.posts).toHaveLength(0)
     expect(offered.pendingAttempt()).toBeUndefined()
     expect(relayLaneCount()).toBe(0)
   })
 
-  it('is refused for another chain: as a mismatch by the standalone reader, as another operation by a submitter', async () => {
+  it('is refused for another chain: as a mismatch by the standalone reader, as another operation by a submitter; one for another call as a taken name', async () => {
     const h = harness(), elsewhere = await signed(h, {chainId: 1})
     await expect(reconcileRelayAttempt(h.chain, elsewhere)).rejects.toThrow(MISMATCH)
     const offered = h.submitter({resumeAttempt: async () => elsewhere})
     await expect(offered.submit(target, '0x12345678')).rejects.toThrow('Persisted relay operation does not match this request')
-    // A validly signed record for another forwarder, sender, target or calldata is another operation too.
+    // A validly signed record for another sender, target or calldata is another operation too. One for another
+    // forwarder is this operation, signed before the deployment changed it: see chain.relay-operation-faults.test.ts.
     const sender = {...(await signed(h)), request: {...(await signed(h)).request, from: other.address}}
-    for (const [record, to, data] of [[await signed(h, {forwarder: address('12')}), target, '0x12345678'], [sender, target, '0x12345678'],
+    for (const [record, to, data] of [[sender, target, '0x12345678'],
       [await signed(h), address('23'), '0x12345678'], [await signed(h), target, '0x12345679']] as [RelayAttempt, Address, Hex][]) {
-      await expect(h.submitter({resumeAttempt: async () => record}).submit(to, data)).rejects.toThrow('Persisted relay operation does not match this request')
+      const refusal = await h.submitter({resumeAttempt: async () => record}).submit(to, data).catch((e: unknown) => e) as Error
+      if (record.request.to === to && record.request.data === data) expect(refusal.message).toContain('Persisted relay operation does not match this request')
+      else expect(refusal).toBeInstanceOf(RelayOperationConflictError)
     }
     expect(h.sign).not.toHaveBeenCalled()
     expect(h.client.getBlock).not.toHaveBeenCalled()

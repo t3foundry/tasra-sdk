@@ -1,23 +1,26 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Hex} from 'viem'
-import {createRegisteredRelaySubmitter, RelayOutcomeUnknownError, RelaySignerBusyError, type RelayAttempt, type RegisteredRelayConfig} from '../../src/chain/registeredRelay.js'
+import {createRegisteredRelaySubmitter, RelayOutcomeUnknownError, RelaySignerBusyError, type RegisteredRelayConfig} from '../../src/chain/registeredRelay.js'
 import {authenticateApprovedService} from '../../src/chain/serviceIdentity.js'
+import {relayOperationKey, type RelayStore} from '../../src/chain/relayOperation.js'
 import {createRelaySession, createRelaySessionKey} from '../../src/chain/relaySession.js'
 import {createTasraChainClient} from '../../src/chain/client.js'
 import {forgetRelayLanes, relayLaneCount} from '../../src/internal/relayLanes.js'
-import {CHAIN_ID, createRelayWorld, REGISTRY, SETTLEMENT, SLOT, SPONSOR_SLOT, TOKEN, CURVE, hash, type RelayWorld} from '../support/relayWorld.js'
+import {CHAIN_ID, createRelayWorld, REGISTRY, SETTLEMENT, SLOT, SPONSOR_SLOT, TOKEN, CURVE, hash, owner, type RelayWorld} from '../support/relayWorld.js'
 
 const holder = vi.hoisted(() => ({client: undefined as unknown}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => holder.client}))
 vi.mock('../../src/chain/serviceIdentity.js', async original => ({...await original<typeof import('../../src/chain/serviceIdentity.js')>(), authenticateApprovedService: vi.fn()}))
 
-// What a signer's lane owes: the result of a request that another call read in passing, the truth
-// about a call that has a signed request of its own, and an end to every call.
+// What a call is owed, whatever the other calls of its signer do: its own result, the truth about a
+// signed request of its own, and an end.
 let w: RelayWorld
 beforeEach(() => { w = createRelayWorld(holder) })
+afterEach(() => { vi.mocked(authenticateApprovedService).mockReset() })
 const failed = async (p: Promise<unknown>): Promise<Error> => p.then(() => { throw new Error('did not fail') }, e => e as Error)
 const reader = () => createTasraChainClient({rpcUrl: 'http://localhost:1', chainId: CHAIN_ID, addresses: {KeyRegistry: REGISTRY, ServiceRegistry: REGISTRY, Settlement: SETTLEMENT, TasraToken: TOKEN, BondingCurve: CURVE}})
 const A = '0xaaaa0001' as Hex, B = '0xbbbb0002' as Hex
+const a = {operation: 'a'}, b = {operation: 'b'}
 const submitter = (over: Partial<RegisteredRelayConfig> = {}, timeoutMs = 300) => {
   const c = w.client({timeoutMs, relay: 'forward'})
   return createRegisteredRelaySubmitter(reader(), {...c.relay, ...over} as RegisteredRelayConfig, c.wallet as never)
@@ -26,7 +29,7 @@ const submitter = (over: Partial<RegisteredRelayConfig> = {}, timeoutMs = 300) =
 const unknownA = async (over: Partial<RegisteredRelayConfig> = {}) => {
   const relay = submitter(over)
   w.relayer.holdForward = true
-  const error = await failed(relay.submit(REGISTRY, A)) as RelayOutcomeUnknownError
+  const error = await failed(relay.submit(REGISTRY, A, a)) as RelayOutcomeUnknownError
   expect(error).toBeInstanceOf(RelayOutcomeUnknownError)
   return {relay, attempt: error.attempt}
 }
@@ -35,36 +38,39 @@ describe('a request that ran while another call was being made', () => {
   const funded = async () => {
     const one = w.client({timeoutMs: 400, relay: 'forward'})
     w.relayer.holdForward = true
-    expect(await failed(one.writer.fundSlot(SLOT, 100n))).toBeInstanceOf(RelayOutcomeUnknownError)
+    expect(await failed(one.writer.fundSlot(SLOT, 100n, {operation: 'top-up'}))).toBeInstanceOf(RelayOutcomeUnknownError)
     await w.release()
     expect(w.chain.credit).toBe(100n)
     return one
   }
-  it('is still reported by reconcileRelay, once', async () => {
+  it('is reported by reconcileRelay until another call is made, once', async () => {
     const one = await funded()
-    await one.writer.cancelSlot(hash('b1'))
     expect((await one.writer.reconcileRelay())?.receipt).toBeDefined()
     expect(await one.writer.reconcileRelay()).toBeUndefined()
     expect(relayLaneCount()).toBe(0)
   })
-  it.each([false, true])('is returned to the same call, which is not paid twice (other write client: %s)', async other => {
+  it.each([false, true])('is returned under its name, and is not paid twice (other write client: %s)', async other => {
     const one = await funded()
-    await one.writer.cancelSlot(hash('b1'))
-    await (other ? w.client({timeoutMs: 400, relay: 'forward'}) : one).writer.fundSlot(SLOT, 100n)
+    await one.writer.cancelSlot(hash('b1'), {operation: 'cancel'})
+    const asked = (other ? w.client({timeoutMs: 400, relay: 'forward'}) : one).writer
+    const first = await asked.fundSlot(SLOT, 100n, {operation: 'top-up'})
+    expect((await one.writer.fundSlot(SLOT, 100n, {operation: 'top-up'})).fundTx).toBe(first.fundTx)
     expect(w.chain.credit).toBe(100n)
     expect(relayLaneCount()).toBe(0)
-    // Told: the next one is a new operation.
-    await one.writer.fundSlot(SLOT, 100n)
+    await one.writer.fundSlot(SLOT, 100n, {operation: 'next-top-up'})
     expect(w.chain.credit).toBe(200n)
   })
-  it('outlives an undecided request that the same submitter signs later, and both are reported', async () => {
+  it('outlives an undecided request that the same submitter signs later: each name has its own result', async () => {
     const {relay, attempt} = await unknownA()
     await w.release()
     w.relayer.holdForward = true
-    const second = await failed(relay.submit(REGISTRY, B)) as RelayOutcomeUnknownError
+    const second = await failed(relay.submit(REGISTRY, B, b)) as RelayOutcomeUnknownError
     expect(second.attempt.id).not.toBe(attempt.id)
+    // The submitter names the last one it signed.
+    expect(relay.pendingAttempt()?.id).toBe(second.attempt.id)
     await w.release()
-    expect([(await relay.reconcile())?.receipt?.id, (await relay.reconcile())?.receipt?.id, await relay.reconcile()]).toEqual([second.attempt.id, attempt.id, undefined])
+    expect([(await relay.submit(REGISTRY, B, b)).id, (await relay.submit(REGISTRY, A, a)).id]).toEqual([second.attempt.id, attempt.id])
+    expect(w.chain.executions).toHaveLength(2)
     expect(relayLaneCount()).toBe(0)
   })
 })
@@ -74,7 +80,7 @@ describe('a session key that does not answer', () => {
     const key = await createRelaySessionKey(), c = w.client({relay: 'forward'})
     const stuck = createRelaySession({chainId: CHAIN_ID, slotId: SPONSOR_SLOT, key: {...key, sign: () => new Promise(() => {})}, authorize: c.authorize as never})
     const one = submitter({session: stuck}, 200), two = submitter()
-    const first = failed(one.submit(REGISTRY, A)), second = two.submit(REGISTRY, B)
+    const first = failed(one.submit(REGISTRY, A, a)), second = two.submit(REGISTRY, B, b)
     // It was never sent, so it is a plain failure and holds nobody.
     expect(await first).not.toBeInstanceOf(RelayOutcomeUnknownError)
     expect((await second).txHash).toBeDefined()
@@ -87,18 +93,17 @@ describe('a call with a signed request of its own', () => {
     await w.release()
     w.chain.logsLost = true
     w.relayer.holdForward = true
-    expect(await failed(submitter().submit(REGISTRY, B))).toBeInstanceOf(RelayOutcomeUnknownError)
-    const error = await failed(submitter().submit(REGISTRY, A)) as RelayOutcomeUnknownError
+    expect(await failed(submitter().submit(REGISTRY, B, b))).toBeInstanceOf(RelayOutcomeUnknownError)
+    const error = await failed(submitter().submit(REGISTRY, A, a)) as RelayOutcomeUnknownError
     expect(error).toBeInstanceOf(RelayOutcomeUnknownError)
     expect(error.attempt.id).toBe(attempt.id)
   })
   it('is told its own unknown outcome when only the store knows the request', async () => {
     const {attempt} = await unknownA()
     forgetRelayLanes()
-    const resumeAttempt = async (i: {data: Hex}): Promise<RelayAttempt | undefined> => i.data === A ? structuredClone(attempt) : undefined
-    const other = await failed(submitter({resumeAttempt}).submit(REGISTRY, B)) as RelayOutcomeUnknownError
+    const other = await failed(submitter().submit(REGISTRY, B, b)) as RelayOutcomeUnknownError
     const sends = w.relayer.held.forward.length
-    const error = await failed(submitter({resumeAttempt}).submit(REGISTRY, A)) as RelayOutcomeUnknownError
+    const error = await failed(submitter().submit(REGISTRY, A, a)) as RelayOutcomeUnknownError
     expect(error).toBeInstanceOf(RelayOutcomeUnknownError)
     expect(error.attempt.id).toBe(attempt.id)
     expect(error.message).toContain(other.attempt.id)
@@ -107,7 +112,7 @@ describe('a call with a signed request of its own', () => {
   it('fails as unknown when its retry cannot reach a relayer', async () => {
     const {relay, attempt} = await unknownA()
     vi.mocked(authenticateApprovedService).mockRejectedValue(new Error('down'))
-    const error = await failed(relay.submit(REGISTRY, A)) as RelayOutcomeUnknownError
+    const error = await failed(relay.submit(REGISTRY, A, a)) as RelayOutcomeUnknownError
     expect(error).toBeInstanceOf(RelayOutcomeUnknownError)
     expect(error.attempt.id).toBe(attempt.id)
   })
@@ -116,11 +121,11 @@ describe('a call with a signed request of its own', () => {
     await w.release()
     w.chain.logsLost = true
     const asker = submitter()
-    expect(await failed(asker.standing(REGISTRY, A))).toBeInstanceOf(RelayOutcomeUnknownError)
+    expect(await failed(asker.standing(REGISTRY, A, a))).toBeInstanceOf(RelayOutcomeUnknownError)
     expect(asker.pendingAttempt()).toBeUndefined()
     w.relayer.holdForward = true
     // The other call is signed and sent: its own outcome is what is unknown, not the first request's.
-    const error = await failed(asker.submit(REGISTRY, B)) as RelayOutcomeUnknownError
+    const error = await failed(asker.submit(REGISTRY, B, b)) as RelayOutcomeUnknownError
     expect(error.attempt.request.data).toBe(B)
   })
 })
@@ -133,58 +138,52 @@ describe('a forwarder nonce that moved back', () => {
     w.relayer.holdForward = false
     w.chain.forwarderNonce = 4n
     const two = submitter({}, 1000)
-    expect(await failed(two.submit(REGISTRY, B))).toBeInstanceOf(RelaySignerBusyError)
+    expect(await failed(two.submit(REGISTRY, B, b))).toBeInstanceOf(RelaySignerBusyError)
     w.chain.ahead += 4000
-    expect(await two.standing(REGISTRY, B)).toEqual({state: 'free'})
+    expect(await two.standing(REGISTRY, B, b)).toEqual({state: 'free'})
     w.chain.ahead -= 4000
-    expect((await two.submit(REGISTRY, B)).txHash).toBeDefined()
+    expect((await two.submit(REGISTRY, B, b)).txHash).toBeDefined()
   })
 })
 
 describe('a store write that outlives its call', () => {
   it('ends before the same call reads the store again, so it never replaces a later record', async () => {
-    const order: string[] = []
-    let record: RelayAttempt | undefined, finish = () => {}
-    const persistAttempt = vi.fn(async (attempt: RelayAttempt) => {
-      if (persistAttempt.mock.calls.length === 1) await new Promise<void>(resolve => { finish = resolve })
-      record = attempt
-      order.push(`stored ${persistAttempt.mock.calls.findIndex(c => c[0] === attempt)}`)
-    })
-    const resumeAttempt = async (): Promise<RelayAttempt | undefined> => { order.push('read'); return record }
-    const relay = submitter({persistAttempt, resumeAttempt})
-    expect(await failed(relay.submit(REGISTRY, A))).not.toBeInstanceOf(RelayOutcomeUnknownError)
+    const order: string[] = [], call = relayOperationKey(CHAIN_ID, owner.address, a)
+    let finish = () => {}, slow = true
+    const store: RelayStore = {
+      load: async key => { if (key === call) order.push('read'); return w.store.load(key) },
+      save: async (key, record) => {
+        if (key !== call) return w.store.save(key, record)
+        if (slow) { slow = false; await new Promise<void>(resolve => { finish = resolve }) }
+        await w.store.save(key, record)
+        order.push('saved')
+      },
+    }
+    const relay = submitter({store}, 1000)
+    const first = failed(relay.submit(REGISTRY, A, a))
+    await new Promise(resolve => setTimeout(resolve, 1_200))
     expect(order).toEqual(['read'])
-    expect(relayLaneCount()).toBe(1)
-    const again = relay.submit(REGISTRY, A)
+    // It was never sent, so it holds nobody.
+    expect(relayLaneCount()).toBe(0)
+    const again = relay.submit(REGISTRY, A, a)
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(order).toEqual(['read'])
     finish()
+    expect(await first).not.toBeInstanceOf(RelayOutcomeUnknownError)
     const receipt = await again
-    // The late record is the one that was sent: there is no second request, and none is overwritten.
-    expect(order.slice(0, 3)).toEqual(['read', 'stored 0', 'read'])
-    expect(record?.id).toBe(receipt.id)
+    // The late record is the one that is found and that the result belongs to, or it was replaced by the one that was sent.
+    expect(order.slice(0, 3)).toEqual(['read', 'saved', 'read'])
+    expect([...w.stored.records.values()].filter(r => (r as {kind: string}).kind === 'call')).toMatchObject([{attempt: {id: receipt.id}, receipt: {id: receipt.id}}])
     expect(w.chain.executions).toHaveLength(1)
-    expect(relayLaneCount()).toBe(0)
-  })
-})
-
-describe('a lane whose only work was a store write', () => {
-  it('is forgotten once the write ends', async () => {
-    let finish = () => {}
-    const relay = submitter({persistAttempt: () => new Promise<void>(resolve => { finish = resolve })})
-    await failed(relay.submit(REGISTRY, A))
-    expect(relayLaneCount()).toBe(1)
-    finish()
-    await vi.waitFor(() => expect(relayLaneCount()).toBe(0))
   })
 })
 
 describe('the journal of a step', () => {
   const policy = async (hold: boolean) => {
     const one = w.client({timeoutMs: 400, relay: 'forward'}), two = w.client({timeoutMs: 400, relay: 'forward'})
-    if (hold) { w.relayer.holdForward = true; await failed(one.writer.cancelSlot(hash('b1'))) }
+    if (hold) { w.relayer.holdForward = true; await failed(one.writer.cancelSlot(hash('b1'), {operation: 'cancel'})) }
     const events: string[] = []
-    const error = await two.writer.setVerifierPolicy(SLOT, 3, 2, async event => { events.push(event.phase) }).then(() => undefined, (e: Error) => e)
+    const error = await two.writer.setVerifierPolicy(SLOT, 3, 2, async event => { events.push(event.phase) }, {operation: 'policy'}).then(() => undefined, (e: Error) => e)
     return {events, error: error?.name}
   }
   it('records nothing for a step that is refused because another request holds the signer', async () => {
@@ -205,16 +204,16 @@ describe('the journal of a step', () => {
     const {relay} = await unknownA(), journal = vi.fn(async () => {})
     w.chain.logsLost = true
     await w.release()
-    expect(await failed(relay.submit(REGISTRY, A, undefined, journal))).toBeInstanceOf(RelayOutcomeUnknownError)
+    expect(await failed(relay.submit(REGISTRY, A, {...a, journal}))).toBeInstanceOf(RelayOutcomeUnknownError)
     expect(journal).toHaveBeenCalledTimes(1)
   })
   it('signs nothing when it fails, and keeps an earlier result to be asked for again', async () => {
     const {relay, attempt} = await unknownA()
     await w.release()
     const sends = w.relayer.posts.length
-    expect((await failed(relay.submit(REGISTRY, A, undefined, async () => { throw new Error('disk full') }))).message).toBe('disk full')
-    expect((await relay.submit(REGISTRY, A)).id).toBe(attempt.id)
-    expect((await failed(relay.submit(REGISTRY, B, undefined, async () => { throw new Error('disk full') }))).message).toBe('disk full')
+    expect((await failed(relay.submit(REGISTRY, A, {...a, journal: async () => { throw new Error('disk full') }}))).message).toBe('disk full')
+    expect((await relay.submit(REGISTRY, A, a)).id).toBe(attempt.id)
+    expect((await failed(relay.submit(REGISTRY, B, {...b, journal: async () => { throw new Error('disk full') }}))).message).toBe('disk full')
     expect(w.relayer.posts.length).toBe(sends)
   })
 })

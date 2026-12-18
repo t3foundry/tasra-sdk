@@ -14,7 +14,7 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {ContractFunctionExecutionError, ContractFunctionRevertedError, createWalletClient, decodeFunctionData, defineChain, http, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {SlotCreationDepositError} from '../../src/chain/index.js'
 
@@ -52,7 +52,7 @@ function writer() {
     return hash('a1')
   }) as never)
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet,
     // The address book names a DIFFERENT token: the registry pulls `NodeRegistry.token()`, so that is the one to approve.

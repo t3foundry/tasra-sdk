@@ -11,11 +11,13 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {createWalletClient, decodeFunctionData, defineChain, http, type Address, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {createTasraWriteClient, type RelayConfig} from '../../src/chain/write.js'
+import {relayPermitKey, type RelayStore} from '../../src/chain/relayOperation.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {SlotCreationDepositError} from '../../src/chain/index.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {settlementAbi} from '../../src/chain/abis/settlement.js'
 import {bondingCurveAbi} from '../../src/chain/abis/bondingCurve.js'
-import {RelayExecutionRevertedError, RelayOutcomeUnknownError, RelaySignerBusyError, type RelayAttempt} from '../../src/chain/registeredRelay.js'
+import {RelayOutcomeUnknownError, RelaySignerBusyError, type RelayAttempt} from '../../src/chain/registeredRelay.js'
 import {RelayRawOutcomeUnknownError, type RawRelayConfig, type RelayRawAttempt, type RelayRawSponsorshipConfig} from '../../src/chain/relayRaw.js'
 import type {PermitRelayParams, RelayPermitRecord, SignedPermit} from '../../src/chain/relayPermit.js'
 import type {RelaySession} from '../../src/chain/relaySession.js'
@@ -46,21 +48,31 @@ const session = {chainId: 31337} as unknown as RelaySession
 const persistRaw = vi.fn(async (_record: RelayPermitRecord) => {})
 /** The store's answer for the owner's last permit on a token: nothing, unless a test stored one. */
 const resumeRaw = vi.fn(async (_intent: {chainId: number; token: Address; owner: Address}): Promise<RelayPermitRecord | undefined> => undefined)
-const rawStore = {persistAttempt: persistRaw, resumeAttempt: resumeRaw}
+/** One store: the owner's last permit by these two, and every other record kept as it is. */
+let kept = new Map<string, unknown>()
+const store: RelayStore = {
+  load: async key => {
+    const token = [TOKEN, DEPOSIT_TOKEN].find(t => relayPermitKey(31337, t, owner.address) === key)
+    // What was just saved is read back; otherwise the test answers.
+    if (kept.has(key)) { const found = kept.get(key); if (token) kept.delete(key); return found }
+    return token && resumeRaw({chainId: 31337, token, owner: owner.address})
+  },
+  save: async (key, record) => { if ((record as RelayPermitRecord).permit) await persistRaw(record as RelayPermitRecord); kept.set(key, record) },
+}
 const NOW = 1_800_000_000
 
 let wallet: ReturnType<typeof createWalletClient>
 let state: {chainTime: number; deposit: bigint; balance: bigint; allowance: bigint}
 
 /** A write client whose wallet may sign and may never send. */
-function writer(relay: Partial<RelayConfig> = {session, raw: rawStore}) {
+function writer(relay: Partial<RelayConfig> = {session, raw: {}}) {
   wallet = createWalletClient({account: owner, chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockImplementation((async (call: {functionName: string}) => { mocks.order.push(`direct ${call.functionName}`); return hash('d1') }) as never)
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1', wallet: wallet as never,
     addresses: {KeyRegistry: KEY_REGISTRY, Settlement: SETTLEMENT, TasraToken: TOKEN, BondingCurve: CURVE, ThresholdRandomBeacon: KEY_REGISTRY, ServiceRegistry: KEY_REGISTRY},
-    relay: {forwarder: FORWARDER, approvals, transport, ...relay},
+    relay: {forwarder: FORWARDER, approvals, transport, store, ...relay},
   })
 }
 const signed = (params: PermitRelayParams): SignedPermit => ({token: params.token, owner: owner.address, spender: params.spender, value: params.value.toString(), nonce: '4', deadline: params.deadline, v: 27, r: hash('c1'), s: hash('c2')})
@@ -70,6 +82,7 @@ const direct = () => vi.mocked(wallet.writeContract).mock.calls.length + vi.mock
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  kept = new Map()
   vi.clearAllMocks()
   vi.useRealTimers()
   mocks.made.length = 0
@@ -99,7 +112,7 @@ describe('fundSlot with relayed permits', () => {
   it('prepares the relay, then signs a permit for the exact amount, relays it and forwards the fund: the wallet sends nothing', async () => {
     const result = await writer().fundSlot(SLOT, 700n)
     // Everything that can fail without sending comes before the wallet is asked for the permit.
-    expect(mocks.order).toEqual(['store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.order).toEqual(['call stands free', 'store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed', expect.stringMatching(/^forwarded 0x/) as string])
     expect(permits()).toEqual([expect.objectContaining({token: TOKEN, spender: SETTLEMENT, value: 700n, label: 'permit'})])
     // The relayed call is the permit just signed, as it was signed.
     expect(mocks.raw.submit).toHaveBeenCalledExactlyOnceWith(await mocks.sign.mock.results[0]!.value)
@@ -110,7 +123,7 @@ describe('fundSlot with relayed permits', () => {
 
   it('keeps the direct approve, exactly as before, for a relay configuration without `raw`', async () => {
     const result = await writer({session}).fundSlot(SLOT, 700n)
-    expect(mocks.order).toEqual(['call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.order).toEqual(['call stands free', 'call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
     expect(vi.mocked(wallet.writeContract).mock.calls[0]![0]).toMatchObject({address: TOKEN, functionName: 'approve', args: [SETTLEMENT, 700n]})
     expect(result.approveTx).toBe(hash('d1'))
     expect(mocks.made).toHaveLength(0)
@@ -123,13 +136,13 @@ describe('fundSlot with relayed permits', () => {
     ['twice the signing limit on top, for the two signatures', NOW, 90_500, NOW + 600 + 2 * 91],
   ])('sets the permit deadline ten minutes after %s', async (_name, chainTime, signTimeoutMs, deadline) => {
     state.chainTime = chainTime
-    await writer({session, raw: rawStore, ...(signTimeoutMs !== undefined ? {signTimeoutMs} : {})}).fundSlot(SLOT, 1n)
+    await writer({session, raw: {}, ...(signTimeoutMs !== undefined ? {signTimeoutMs} : {})}).fundSlot(SLOT, 1n)
     expect(permits()[0]!.deadline).toBe(deadline)
   })
 
   it('gives the raw submitter this configuration\'s approvals, transport, relay session and limits, and its own persistence', async () => {
     const signer = {signTypedData: vi.fn(), signMessage: vi.fn()}
-    const client = writer({session, raw: rawStore, persistAttempt: vi.fn(), resumeAttempt: vi.fn(), label: 'application',
+    const client = writer({session, raw: {}, label: 'application',
       pollMs: 700, timeoutMs: 90_000, maxAttempts: 1, attemptMs: 9_000, busyRetries: 2, signTimeoutMs: 30_000, signer, finality: 'finalized'})
     await client.fundSlot(SLOT, 1n)
     await client.fundSlot(SLOT, 2n)
@@ -163,7 +176,7 @@ describe('fundSlot with relayed permits', () => {
         mocks.sign.mockImplementationOnce(async (_chain: unknown, _wallet: unknown, params: PermitRelayParams) => new Promise((_, reject) => {
           params.signal!.addEventListener('abort', () => reject(params.signal!.reason as Error), {once: true})
         }))
-        const client = writer({session, raw: rawStore, ...(signTimeoutMs !== undefined ? {signTimeoutMs} : {})})
+        const client = writer({session, raw: {}, ...(signTimeoutMs !== undefined ? {signTimeoutMs} : {})})
         const funded = client.fundSlot(SLOT, 700n).then(() => new Error('funded'), (e: unknown) => e as Error)
         // The clock stands still until the wallet has been asked.
         while (mocks.sign.mock.calls.length === 0) await new Promise<void>(resolve => { setImmediate(resolve) })
@@ -189,7 +202,7 @@ describe('fundSlot with relayed permits', () => {
   it('mirrors per-request sponsorship: the permit has its own voucher flow, and no relay session', async () => {
     const forwardSponsorship = {slotId: hash('91'), authorize: vi.fn()}
     const rawSponsorship: RelayRawSponsorshipConfig = {slotId: hash('91'), authorize: vi.fn()}
-    await writer({sponsorship: forwardSponsorship, persistAttempt: vi.fn(), raw: {...rawStore, sponsorship: rawSponsorship}}).fundSlot(SLOT, 1n)
+    await writer({sponsorship: forwardSponsorship, raw: {sponsorship: rawSponsorship}}).fundSlot(SLOT, 1n)
     const made = mocks.made[0]!.config as RawRelayConfig
     expect(made.sponsorship).toBe(rawSponsorship)
     expect(made).not.toHaveProperty('session')
@@ -220,22 +233,18 @@ describe('fundSlot with relayed permits', () => {
 
   it('refuses a `raw` member that cannot work, when the client is made', () => {
     const sponsorship = {slotId: hash('91'), authorize: vi.fn()}
-    const message = /^createTasraWriteClient: relay\.raw requires persistAttempt and resumeAttempt; permits are relayed only with a durable record of the last one signed$/
-    expect(() => writer({session, raw: {} as never})).toThrow(message)
+    const message = /^createTasraWriteClient: relay\.raw must be an object$/
     expect(() => writer({session, raw: null as never})).toThrow(message)
     expect(() => writer({session, raw: 'yes' as never})).toThrow(message)
-    // Not an object, although it carries the members: a function is no configuration.
-    expect(() => writer({session, raw: Object.assign(() => undefined, rawStore) as never})).toThrow(message)
-    expect(() => writer({session, raw: {...rawStore, persistAttempt: 'store' as never}})).toThrow(message)
-    // A store that is only written is no fence: the record must be readable after a restart.
-    expect(() => writer({session, raw: {persistAttempt: persistRaw} as never})).toThrow(message)
-    expect(() => writer({session, raw: {...rawStore, resumeAttempt: 'store' as never}})).toThrow(message)
-    expect(() => writer({session, raw: {resumeAttempt: resumeRaw} as never})).toThrow(message)
+    // A function is no configuration.
+    expect(() => writer({session, raw: (() => undefined) as never})).toThrow(message)
+    // Permits are stored where every relayed call is: a relay without a store that can be read back is refused.
+    for (const broken of [undefined, {save: store.save}, {load: store.load}, {...store, load: 'store'}]) expect(() => writer({session, raw: {}, store: broken as never})).toThrow(/^A relay needs `store`/)
     // Per-request sponsorship on one route only would leave the other without a voucher.
-    expect(() => writer({sponsorship, raw: rawStore})).toThrow(/relay\.raw\.sponsorship is required exactly when relay\.sponsorship is set/)
-    expect(() => writer({session, raw: {...rawStore, sponsorship}})).toThrow(/relay\.raw\.sponsorship is required exactly when relay\.sponsorship is set/)
-    expect(() => writer({raw: rawStore})).not.toThrow()
-    expect(() => writer({session, raw: {} as never})).toThrow(TasraError)
+    expect(() => writer({sponsorship, raw: {}})).toThrow(/relay\.raw\.sponsorship is required exactly when relay\.sponsorship is set/)
+    expect(() => writer({session, raw: {sponsorship}})).toThrow(/relay\.raw\.sponsorship is required exactly when relay\.sponsorship is set/)
+    expect(() => writer({raw: {}})).not.toThrow()
+    expect(() => writer({session, raw: null as never})).toThrow(TasraError)
   })
 })
 
@@ -338,7 +347,7 @@ describe('one owner, one permit nonce', () => {
     const inFlight = [...mocks.order]
     free()
     await Promise.all([fund, redeem])
-    expect(inFlight).toEqual(['store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed'])
+    expect(inFlight).toEqual(['call stands free', 'call stands free', 'store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed'])
     expect(mocks.order.filter(step => step === 'permit signed' || step === 'permit relayed')).toEqual(['permit signed', 'permit relayed', 'permit signed', 'permit relayed'])
     // Which of the two went first is the scheduler's business; that they did not overlap is the rule.
     expect(permits().map(p => p.spender).sort()).toEqual([SETTLEMENT, CURVE].sort())
@@ -359,7 +368,7 @@ describe('one owner, one permit nonce', () => {
     expect(client.pendingRawRelayAttempt()).toBeUndefined()
     await expect(client.reconcileRawRelay()).resolves.toBeUndefined()
     await client.fundSlot(SLOT, 700n)
-    expect(mocks.order.slice(0, 5)).toEqual(['store asked', 'call stands free', 'ready', 'block', 'permit signed'])
+    expect(mocks.order.slice(0, 6)).toEqual(['call stands free', 'store asked', 'call stands free', 'ready', 'block', 'permit signed'])
     expect(resumeRaw).toHaveBeenCalledExactlyOnceWith({chainId: 31337, token: TOKEN, owner: owner.address})
     expect(mocks.settle).not.toHaveBeenCalled()
     // A store that answers null has nothing either.
@@ -375,9 +384,9 @@ describe('one owner, one permit nonce', () => {
       mocks.order.length = 0
       mocks.settle.mockClear()
       mocks.settle.mockImplementation(async () => { mocks.order.push('stored permit settled'); return {state, blockNumber: '500', blockHash: hash('e0')} })
-      const client = writer({session, raw: rawStore, finality: 'safe'})
+      const client = writer({session, raw: {}, finality: 'safe'})
       await client.fundSlot(SLOT, 700n)
-      expect(mocks.order.slice(0, 6), state).toEqual(['store asked', 'stored permit settled', 'call stands free', 'ready', 'block', 'permit signed'])
+      expect(mocks.order.slice(0, 7), state).toEqual(['call stands free', 'store asked', 'stored permit settled', 'call stands free', 'ready', 'block', 'permit signed'])
       // The record is read with the owner and token the store was asked for, at the relay's finality, within thirty seconds.
       expect(mocks.settle.mock.calls[0]!.slice(1), state).toEqual([stored, {token: TOKEN, owner: owner.address}, 30_000, 'safe'])
       expect(client.pendingRawRelayAttempt(), state).toBeUndefined()
@@ -391,7 +400,7 @@ describe('one owner, one permit nonce', () => {
     mocks.order.length = 0
     await client.fundSlot(SLOT, 700n)
     expect(mocks.settle).toHaveBeenCalledTimes(1)
-    expect(mocks.order.slice(0, 4)).toEqual(['store asked', 'call stands free', 'ready', 'block'])
+    expect(mocks.order.slice(0, 5)).toEqual(['call stands free', 'store asked', 'call stands free', 'ready', 'block'])
     // Another record is read.
     resumeRaw.mockResolvedValue(record('fa'))
     await client.fundSlot(SLOT, 700n)
@@ -466,14 +475,14 @@ describe('one owner, one permit nonce', () => {
     // The application asks: the stored record is read, and a decided one releases the submitter with that reading.
     resumeRaw.mockResolvedValue(stored)
     await expect(client.reconcileRawRelay()).resolves.toEqual({state: 'executed', blockNumber: '500', blockHash: hash('e0')})
-    expect(mocks.settle.mock.calls.at(-1)![1]).toBe(stored)
+    expect(mocks.settle.mock.calls.at(-1)![1]).toEqual(stored)
     expect(mocks.raw.reconcile).toHaveBeenCalledTimes(1)
     await expect((mocks.raw.reconcile.mock.calls[0]![0] as () => Promise<unknown>)()).resolves.toEqual({state: 'executed', blockNumber: '500', blockHash: hash('e0')})
     // The next call releases the submitter itself when it still holds the request.
     mocks.order.length = 0
     mocks.raw.reconcile.mockClear()
     await client.fundSlot(SLOT, 700n)
-    expect(mocks.order.slice(0, 3)).toEqual(['call stands free', 'reconcile', 'ready'])
+    expect(mocks.order.slice(0, 4)).toEqual(['call stands free', 'call stands free', 'reconcile', 'ready'])
     expect(mocks.raw.reconcile).toHaveBeenCalledTimes(1)
     // A submitter that holds nothing, or another request than the one this client stored, is not asked.
     mocks.raw.pendingAttempt.mockReturnValue({...attempt, id: hash('f7')})
@@ -492,7 +501,7 @@ describe('redeemTsra with relayed permits', () => {
     expect(permits()).toEqual([expect.objectContaining({token: TOKEN, spender: CURVE, value: 900n})])
     expect(forwarded(bondingCurveAbi)).toEqual([{to: CURVE, functionName: 'redeem', args: [900n, 40n]}])
     expect(result).toEqual({approveTx: PERMIT_TX, redeemTx: FORWARD_TX})
-    expect(mocks.order).toEqual(['store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.order).toEqual(['call stands free', 'store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed', expect.stringMatching(/^forwarded 0x/) as string])
     expect(direct()).toBe(0)
   })
 
@@ -505,10 +514,10 @@ describe('redeemTsra with relayed permits', () => {
 
   it('keeps the direct approve for a relay configuration without `raw`, and forwards the redeem', async () => {
     const result = await writer({session}).redeemTsra(900n, 40n)
-    expect(mocks.order).toEqual(['call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.order).toEqual(['call stands free', 'call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
     expect(result).toEqual({approveTx: hash('d1'), redeemTx: FORWARD_TX})
     expect(forwarded(bondingCurveAbi)).toEqual([{to: CURVE, functionName: 'redeem', args: [900n, 40n]}])
-    expect(mocks.forward.mock.calls[0]![2]).toBe('redeem')
+    expect(mocks.forward.mock.calls[0]![2]).toMatchObject({label: 'redeem'})
     expect(mocks.raw.submit).not.toHaveBeenCalled()
   })
 
@@ -530,7 +539,7 @@ describe('the creator\'s own calls with a relay', () => {
     await expect(client.cancelSlot(SLOT)).resolves.toBe(FORWARD_TX)
     await expect(client.setRulePolicy(SLOT, {admin: at('41'), guardian: at('42'), timelockSecs: 60})).resolves.toBe(FORWARD_TX)
     expect(forwarded(keyRegistryAbi)).toEqual([{to: KEY_REGISTRY, functionName: 'cancelSlot', args: [SLOT]}, {to: KEY_REGISTRY, functionName: 'setRulePolicy', args: [SLOT, at('41'), at('42'), 60]}])
-    expect(mocks.forward.mock.calls.map(call => call[2] as string)).toEqual(['cancelSlot', 'setRulePolicy'])
+    expect(mocks.forward.mock.calls.map(call => (call[2] as {label: string}).label)).toEqual(['cancelSlot', 'setRulePolicy'])
     expect(mocks.order.filter(step => step.startsWith('direct'))).toEqual([])
   })
 
@@ -573,7 +582,7 @@ describe('the slot creation deposit with relayed permits', () => {
     state.balance = 5n * 10n ** 18n
     const result = await writer().createSlotCommitReveal(args())
     expect(permits()).toEqual([expect.objectContaining({token: DEPOSIT_TOKEN, spender: KEY_REGISTRY, value: 10n ** 18n})])
-    expect(mocks.order.slice(0, 6)).toEqual(['store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed'])
+    expect(mocks.order.slice(0, 7)).toEqual(['call stands free', 'store asked', 'call stands free', 'ready', 'block', 'permit signed', 'permit relayed'])
     expect(resumeRaw).toHaveBeenCalledExactlyOnceWith({chainId: 31337, token: DEPOSIT_TOKEN, owner: owner.address})
     expect(forwarded(keyRegistryAbi).map(call => call.functionName)).toEqual(['commitKeySlotSeeded', 'revealKeySlotWithSeed'])
     expect(result.depositApproveTx).toBe(PERMIT_TX)
@@ -597,9 +606,9 @@ describe('the slot creation deposit with relayed permits', () => {
     const busy = new RelaySignerBusyError({id: hash('09'), deadline: NOW + 300})
     mocks.standing.mockRejectedValue(busy)
     await expect(writer().createSlotCommitReveal(args())).rejects.toBe(busy)
-    // The call asked about is the commit, under the label it is forwarded with.
-    const [to, data, label] = mocks.standing.mock.calls[0] as [Address, Hex, string]
-    expect({to, name: decodeFunctionData({abi: keyRegistryAbi, data}).functionName, label}).toEqual({to: KEY_REGISTRY, name: 'commitKeySlotSeeded', label: 'commitKeySlotSeeded'})
+    // The call asked about is the commit, under the name it is forwarded with.
+    const [to, data, {step}] = mocks.standing.mock.calls[0] as [Address, Hex, {step: string}]
+    expect({to, name: decodeFunctionData({abi: keyRegistryAbi, data}).functionName, step}).toEqual({to: KEY_REGISTRY, name: 'commitKeySlotSeeded', step: 'commit'})
     expect(mocks.read.mock.calls.map(([q]) => (q as {functionName: string}).functionName).filter(name => name === 'balanceOf' || name === 'allowance')).toEqual([])
     expect(mocks.sign).not.toHaveBeenCalled()
     expect(mocks.forward).not.toHaveBeenCalled()
@@ -609,15 +618,15 @@ describe('the slot creation deposit with relayed permits', () => {
   it('asks neither the balance nor a permit of a commit that already executed: its deposit is paid, and the creation goes on', async () => {
     state.deposit = 100n
     state.balance = 0n
-    mocks.standing.mockResolvedValue({state: 'executed', receipt: {id: hash('08'), txHash: FORWARD_TX, blockNumber: '480'}})
-    mocks.allowanceTx.mockResolvedValue(LOG_TX)
+    mocks.standing.mockResolvedValue({state: 'executed', receipt: {id: hash('08'), txHash: FORWARD_TX, blockNumber: '480'}, context: {approveTx: LOG_TX}})
     const result = await writer().createSlotCommitReveal(args())
     expect(result.depositApproveTx).toBe(LOG_TX)
-    expect(mocks.allowanceTx).toHaveBeenCalledExactlyOnceWith(expect.anything(), {token: DEPOSIT_TOKEN, owner: owner.address, spender: KEY_REGISTRY}, 100n, 480n)
+    // Its record names the transaction of its allowance: the log is not searched.
+    expect(mocks.allowanceTx).not.toHaveBeenCalled()
     expect(mocks.sign).not.toHaveBeenCalled()
     expect(forwarded(keyRegistryAbi).map(call => call.functionName)).toEqual(['commitKeySlotSeeded', 'revealKeySlotWithSeed'])
-    // Its allowance transaction is reported when the token's log names it, and left out when it does not.
-    mocks.allowanceTx.mockResolvedValue(undefined)
+    // A commit that found its allowance in place has no such transaction, and none is reported.
+    mocks.standing.mockResolvedValue({state: 'executed', receipt: {id: hash('08'), txHash: FORWARD_TX, blockNumber: '480'}})
     expect((await writer().createSlotCommitReveal(args())).depositApproveTx).toBeUndefined()
     expect(mocks.sign).not.toHaveBeenCalled()
   })
@@ -692,17 +701,17 @@ describe('where the forwarded call stands, before an allowance is signed for it'
     ['redeemTsra', relay => writer(relay).redeemTsra(700n, 40n), CURVE, 'redeem'],
   ]
 
-  it.each(calls)('%s asks about the exact call it forwards afterwards, under the same label', async (_name, run, spender, label) => {
+  it.each(calls)('%s asks about the exact call it forwards afterwards, under the same name', async (_name, run, spender, label) => {
     await run()
-    expect(mocks.standing).toHaveBeenCalledTimes(1)
-    expect(mocks.standing.mock.calls[0]).toEqual(mocks.forward.mock.calls[0])
-    expect(mocks.standing.mock.calls[0]!.slice(0, 1).concat(mocks.standing.mock.calls[0]!.slice(2))).toEqual([spender, label])
+    const [to, data, options] = mocks.forward.mock.calls[0] as [Address, Hex, {operation: string; label: string}]
+    expect({to, label: options.label}).toEqual({to: spender, label})
+    // Before the owner's permit queue, and again inside it.
+    expect(mocks.standing.mock.calls).toEqual([[to, data, {operation: options.operation}], [to, data, {operation: options.operation}]])
   })
 
   it.each(calls.flatMap(call => ([
     ['its own signed request is undecided', () => new RelayOutcomeUnknownError(attempt)],
     ['another request of the signer can still run', () => new RelaySignerBusyError({id: attempt.id, deadline: NOW + 300})],
-    ['its own signed request executed and its call reverted', () => new RelayExecutionRevertedError(attempt, executed as never)],
   ] as [string, () => Error][]).map(([what, make]) => [call[0], what, call[1], make] as const)))('%s signs no permit, sends no approve and forwards nothing when %s', async (_name, _what, run, make) => {
     const error = make()
     mocks.standing.mockRejectedValue(error)
@@ -716,7 +725,8 @@ describe('where the forwarded call stands, before an allowance is signed for it'
     expect(mocks.read).not.toHaveBeenCalled()
     expect(mocks.allowanceTx).not.toHaveBeenCalled()
     expect(mocks.forward).not.toHaveBeenCalled()
-    expect(mocks.order).toEqual(['store asked'])
+    // It does not even wait for the owner's other permits.
+    expect(mocks.order).toEqual([])
   })
 
   it('passes on any other failure of that step with relayed permits: nothing is signed for a call nothing is known about', async () => {
@@ -726,52 +736,45 @@ describe('where the forwarded call stands, before an allowance is signed for it'
     expect(mocks.forward).not.toHaveBeenCalled()
   })
 
-  it('leaves the wallet\'s approve in its place, for a relay without `raw`, when that step could not say where the call stands', async () => {
+  it('sends no approve from the wallet either, for a relay without `raw`, when that step could not say where the call stands', async () => {
     mocks.standing.mockRejectedValue(new Error('Relay chain mismatch'))
-    const result = await writer({session}).fundSlot(SLOT, 700n)
-    expect(mocks.order).toEqual(['direct approve', expect.stringMatching(/^forwarded 0x/) as string])
-    expect(result.approveTx).toBe(hash('d1'))
+    await expect(writer({session}).fundSlot(SLOT, 700n)).rejects.toThrow('Relay chain mismatch')
+    expect(direct()).toBe(0)
+    expect(mocks.forward).not.toHaveBeenCalled()
   })
 
-  it.each(calls)('%s returns the result of a call that already executed, with the transaction of its own allowance: no permit is signed', async (name, run, spender) => {
-    mocks.standing.mockResolvedValue({state: 'executed', receipt: executed})
+  it.each(calls)('%s returns the result of a call that already executed, with the transaction of its own allowance: no permit is signed', async (name, run) => {
+    mocks.standing.mockResolvedValue({state: 'executed', receipt: executed, context: {approveTx: LOG_TX}})
     mocks.forward.mockResolvedValue(executed)
-    mocks.allowanceTx.mockResolvedValue(LOG_TX)
     const result = await run()
     expect(result).toEqual(name === 'fundSlot' ? {approveTx: LOG_TX, fundTx: FORWARD_TX, relay: executed} : {approveTx: LOG_TX, redeemTx: FORWARD_TX})
-    // The allowance of that call is looked for up to the block it executed in, and the current allowance is not asked.
-    expect(mocks.allowanceTx).toHaveBeenCalledExactlyOnceWith(expect.anything(), {token: TOKEN, owner: owner.address, spender}, 700n, 480n)
+    // The record of the operation names it: no log is searched, the allowance is not read, and the owner's permits are not waited for.
+    expect(mocks.allowanceTx).not.toHaveBeenCalled()
+    expect(mocks.order).toEqual([])
     expect(mocks.read).not.toHaveBeenCalled()
     expect(mocks.sign).not.toHaveBeenCalled()
     expect(mocks.made).toHaveLength(0)
     expect(direct()).toBe(0)
-    // Without a block number in the receipt the search ends at the head.
-    mocks.standing.mockResolvedValue({state: 'executed', receipt: {id: hash('08'), txHash: FORWARD_TX}})
-    await run()
-    expect(mocks.allowanceTx.mock.calls[1]![3]).toBe(500n)
     // The same for a relay that leaves the approve to the wallet: the wallet sends nothing for a call that has run.
     await run({session})
     expect(direct()).toBe(0)
   })
 
-  it.each(calls)('%s goes on with a signed request that is sent again: its allowance is the one it was signed with, and no permit is signed', async (_name, run, spender) => {
-    mocks.standing.mockImplementation(async () => { mocks.order.push('call is sent again'); return {state: 'resumes'} })
-    mocks.allowanceTx.mockResolvedValue(LOG_TX)
+  it.each(calls)('%s goes on with a signed request that is sent again: its allowance is the one it was signed with, and no permit is signed', async (_name, run) => {
+    mocks.standing.mockImplementation(async () => { mocks.order.push('call is sent again'); return {state: 'resumes', context: {approveTx: LOG_TX}} })
     expect((await run()).approveTx).toBe(LOG_TX)
-    expect(mocks.order).toEqual(['store asked', 'call is sent again', expect.stringMatching(/^forwarded 0x/) as string])
-    expect(mocks.allowanceTx).toHaveBeenCalledExactlyOnceWith(expect.anything(), {token: TOKEN, owner: owner.address, spender}, 700n, 500n)
+    expect(mocks.order).toEqual(['call is sent again', 'store asked', 'call is sent again', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.allowanceTx).not.toHaveBeenCalled()
     expect(mocks.sign).not.toHaveBeenCalled()
     expect(mocks.read).not.toHaveBeenCalled()
   })
 
-  it('stops, retryable and with nothing signed, when the transaction of that allowance is not found: it never names another', async () => {
+  it('names no transaction it does not know: an operation signed outside the write client ends there, with nothing signed', async () => {
     mocks.standing.mockResolvedValue({state: 'executed', receipt: executed})
-    const ran = await writer().fundSlot(SLOT, 700n).catch((e: unknown) => e) as TasraError
-    expect(ran).toBeInstanceOf(TasraError)
-    expect(ran).toMatchObject({retryable: true, message: `fundSlot: this call already executed in ${FORWARD_TX}, and the transaction of its allowance was not found in the token's log. Nothing was signed or sent; call again`})
+    const unrecorded = (what: string) => `${what}: this operation was signed outside this write client, so the transaction of its allowance is not recorded`
+    await expect(writer().fundSlot(SLOT, 700n)).rejects.toThrow(`${unrecorded('fundSlot')}; it already executed in ${FORWARD_TX}. Nothing was signed or sent`)
     mocks.standing.mockResolvedValue({state: 'resumes'})
-    const resumed = await writer().redeemTsra(700n, 40n).catch((e: unknown) => e) as TasraError
-    expect(resumed).toMatchObject({retryable: true, message: 'redeemTsra: the signed request of this call is not decided yet, and the allowance it spends was not found in the token\'s log. Nothing was signed or sent; call again'})
+    await expect(writer().redeemTsra(700n, 40n)).rejects.toThrow(`${unrecorded('redeemTsra')}. Nothing was signed or sent`)
     expect(mocks.sign).not.toHaveBeenCalled()
     expect(mocks.forward).not.toHaveBeenCalled()
     expect(direct()).toBe(0)
@@ -784,7 +787,7 @@ describe('where the forwarded call stands, before an allowance is signed for it'
       allowance(value)
       expect((await run()).approveTx).toBe(LOG_TX)
       // Inside the owner's queue and behind the standing step.
-      expect(mocks.order).toEqual(['store asked', 'call stands free', 'allowance read', expect.stringMatching(/^forwarded 0x/) as string])
+      expect(mocks.order).toEqual(['call stands free', 'store asked', 'call stands free', 'allowance read', expect.stringMatching(/^forwarded 0x/) as string])
     }
     expect(mocks.read).toHaveBeenCalledWith(expect.objectContaining({address: TOKEN, functionName: 'allowance', args: [owner.address, spender]}))
     expect(mocks.allowanceTx).toHaveBeenLastCalledWith(expect.anything(), {token: TOKEN, owner: owner.address, spender}, 700n, 500n)
@@ -805,6 +808,6 @@ describe('where the forwarded call stands, before an allowance is signed for it'
   it('does not read the allowance for a relay without `raw`: the wallet approves the exact amount as before', async () => {
     allowance(10_000n)
     await writer({session}).fundSlot(SLOT, 700n)
-    expect(mocks.order).toEqual(['call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
+    expect(mocks.order).toEqual(['call stands free', 'call stands free', 'direct approve', expect.stringMatching(/^forwarded 0x/) as string])
   })
 })

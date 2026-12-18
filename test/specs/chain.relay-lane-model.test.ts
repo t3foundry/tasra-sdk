@@ -42,7 +42,7 @@ async function history(seed: number): Promise<string[]> {
   const step = async (name: string, data: Hex): Promise<void> => {
     const before = runs.get(data) ?? 0
     let result: unknown
-    try { result = await submitters[r.int(3)]!.submit(REGISTRY, data) } catch (e) { result = e }
+    try { result = await submitters[r.int(3)]!.submit(REGISTRY, data, {operation: data}) } catch (e) { result = e }
     const ran = runs.get(data) ?? 0
     if (ran > 1) wrong.push(`${name}: ran ${ran} times`)
     if (result instanceof RelaySignerBusyError) {
@@ -71,7 +71,7 @@ async function history(seed: number): Promise<string[]> {
   await w.release()
   w.chain.logsLost = false
   for (const s of submitters) for (let i = 0; i < 9 && await s.reconcile().then(x => { if (x?.receipt) { const ran = w.chain.executions.length; if (!ran) wrong.push(`seed ${seed}: a receipt of nothing`) } return x }); i++);
-  for (const s of submitters) if (s.pendingAttempt()) wrong.push(`seed ${seed}: a decided request is still owed`)
+  for (const s of submitters) if (s.pendingAttempt()) wrong.push(`seed ${seed}: a decided request is still named`)
   if (relayLaneCount() !== 0) wrong.push(`seed ${seed}: the lane is kept`)
   for (const [data, n] of runs) if (n > 1) wrong.push(`seed ${seed}: ${data} ran ${n} times`)
   return wrong
@@ -82,7 +82,7 @@ describe('the fence of a signer against random histories', () => {
     const first = Number(process.env.RELAY_LANE_SEED ?? 1), count = Number(process.env.RELAY_LANE_COUNT ?? 60), wrong: string[] = []
     for (let seed = first; seed < first + count; seed++) wrong.push(...await history(seed))
     expect(wrong.slice(0, 10)).toEqual([])
-    // The search is not empty: each kind of answer was given, requests lapsed, and results read in passing were told afterwards.
+    // The search is not empty: each kind of answer was given, requests lapsed, and a result was told after other operations ran.
     expect(Object.entries(tally).filter(([, n]) => n === 0)).toEqual([])
   }, 600_000)
 })

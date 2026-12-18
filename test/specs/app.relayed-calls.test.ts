@@ -17,11 +17,13 @@ import {identityApprover} from '../../src/app/approvals.js'
 import {createTasra, type TasraApplication} from '../../src/app/client.js'
 import type {TasraWallet, WalletTransactionJournal} from '../../src/app/wallet.js'
 import type {TasraChainClient} from '../../src/chain/client.js'
-import {ruleCommitment, type RelayConfig} from '../../src/chain/write.js'
-import type {RegisteredRelayConfig, RelayAttempt, RelayIntent} from '../../src/chain/registeredRelay.js'
+import {ruleCommitment} from '../../src/chain/write.js'
+import type {RegisteredRelayConfig} from '../../src/chain/registeredRelay.js'
+import type {ApplicationRelayConfig} from '../../src/app/ready-slot.js'
 import type {RelaySession} from '../../src/chain/relaySession.js'
 import {keyRegistryAbi} from '../../src/chain/abis/index.js'
 import {ROTATION_LOCK_SENTINEL} from '../../src/chain/rotationLock.js'
+import {RelayOperationConflictError} from '../../src/chain/relayOperation.js'
 import {TasraError} from '../../src/errors.js'
 
 const mocks = vi.hoisted(() => ({
@@ -42,12 +44,8 @@ const account = privateKeyToAccount(hash('01'))
 const chainDef = defineChain({id: 43112, name: 'test', nativeCurrency: {name: 'AVAX', symbol: 'AVAX', decimals: 18}, rpcUrls: {default: {http: ['http://localhost:1']}}})
 const viemWallet = createWalletClient({account, transport: http('http://localhost:1'), chain: chainDef})
 const session = {chainId: 43112} as unknown as RelaySession
-const relay: RelayConfig = {forwarder: FORWARDER, transport: {request: vi.fn(), relayRequest: vi.fn()}, session,
-  approvals: [{chainId: 43112, registry: REGISTRY, serviceId: hash('02'), owner: REGISTRY, serviceType: 0, revision: 1n, manifestHash: hash('03')}],
-  // The application's own callbacks, for its other relayed calls: a named call keeps its record in the store instead.
-  persistAttempt: vi.fn(), resumeAttempt: vi.fn()}
-const attempt = (to: Address, data: Hex): RelayAttempt => ({chainId: 43112, forwarder: FORWARDER, fromBlock: '10', id: hash('c1'),
-  request: {from: account.address, to, value: '0', gas: 100_000, nonce: 0, deadline: 2_000_000_000, data, signature: `0x${'ab'.repeat(65)}`, label: 'x'}})
+const relay: ApplicationRelayConfig = {forwarder: FORWARDER, transport: {request: vi.fn(), relayRequest: vi.fn()}, session,
+  approvals: [{chainId: 43112, registry: REGISTRY, serviceId: hash('02'), owner: REGISTRY, serviceType: 0, revision: 1n, manifestHash: hash('03')}]}
 const keyFor = (name: string) => keccak256(toHex(JSON.stringify([43112, account.address.toLowerCase(), name]))).slice(2)
 const receipt = {status: 'success', blockNumber: 12n, transactionHash: TX}
 
@@ -78,7 +76,7 @@ describe('a named call carried by the relayer', () => {
   it('forwards the call for the wallet account and journals it as a transfer of that name', async () => {
     const f = fixture()
     const journal = await relayedTransfer(f.app, f.wallet, relay, 'policy-1', call, f.store)
-    expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(REGISTRY, '0x12345678', 'setDualControlPolicy')
+    expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(REGISTRY, '0x12345678', {operation: 'policy-1', label: 'setDualControlPolicy'})
     expect(journal).toEqual({schemaVersion: 1, chainId: 43112, from: account.address, request: {to: REGISTRY, data: '0x12345678'}, phase: 'confirmed', hash: TX, receipt,
       relay: {id: hash('c1'), txHash: TX, blockNumber: '12'}})
     expect(f.getTransactionReceipt).toHaveBeenCalledExactlyOnceWith({hash: TX})
@@ -91,21 +89,13 @@ describe('a named call carried by the relayer', () => {
     expect(mocks.made[0]!.wallet).toBe(viemWallet)
   })
 
-  it('keeps the signed request in the store under the name, in place of the configuration\'s own callbacks', async () => {
+  it('keeps the records of the relayed call in the application store, and the rest of the relay configuration as it is', async () => {
     const f = fixture()
     await relayedTransfer(f.app, f.wallet, relay, 'policy-1', call, f.store)
     const config = mocks.made[0]!.config as RegisteredRelayConfig
-    // Everything else of the application's relay configuration is used as it is.
-    expect({...config, persistAttempt: undefined, resumeAttempt: undefined}).toEqual({...relay, persistAttempt: undefined, resumeAttempt: undefined})
+    expect(config).toEqual({...relay, store: f.store})
+    expect(config.store).toBe(f.store)
     expect(config.session).toBe(session)
-    expect(config.persistAttempt).not.toBe(relay.persistAttempt)
-    const signed = attempt(REGISTRY, '0x12345678')
-    expect(await config.resumeAttempt!({} as RelayIntent)).toBeUndefined()
-    await config.persistAttempt!(signed)
-    expect(await f.store.load(`relay-attempt-${keyFor('policy-1')}`)).toEqual(signed)
-    expect(await config.resumeAttempt!({} as RelayIntent)).toEqual(signed)
-    expect(relay.persistAttempt).not.toHaveBeenCalled()
-    expect(relay.resumeAttempt).not.toHaveBeenCalled()
   })
 
   it('only observes a transaction already journalled under the name: nothing is signed or sent again', async () => {
@@ -136,16 +126,13 @@ describe('a named call carried by the relayer', () => {
     for (const name of ['other-target', 'other-data', 'no-data', 'with-value']) {
       await expect(relayedTransfer(f.app, f.wallet, relay, name, call, f.store), name).rejects.toThrow('Transaction name already identifies a different request')
     }
-    await f.store.save(`relay-attempt-${keyFor('signed-other-target')}`, attempt(at('99'), '0x12345678'))
-    await f.store.save(`relay-attempt-${keyFor('signed-other-data')}`, attempt(REGISTRY, '0x12345679'))
-    for (const name of ['signed-other-target', 'signed-other-data']) {
-      await expect(relayedTransfer(f.app, f.wallet, relay, name, call, f.store), name).rejects.toThrow('Transaction name already identifies a different request')
-    }
     expect(mocks.made).toHaveLength(0)
     expect(f.waitForTransaction).not.toHaveBeenCalled()
-    // The same request under its name goes on: the submitter resumes it from the store.
-    await f.store.save(`relay-attempt-${keyFor('signed-same')}`, attempt(REGISTRY, '0x12345678'))
-    await expect(relayedTransfer(f.app, f.wallet, relay, 'signed-same', call, f.store)).resolves.toMatchObject({hash: TX})
+    // A name whose request is only signed is the submitter's to check, from the same store: its refusal is passed on and nothing is journalled.
+    const conflict = new RelayOperationConflictError('signed-other', 'already names a call with another target or calldata')
+    mocks.submit.mockRejectedValueOnce(conflict)
+    await expect(relayedTransfer(f.app, f.wallet, relay, 'signed-other', call, f.store)).rejects.toBe(conflict)
+    expect(await f.store.load(`transfer-${keyFor('signed-other')}`)).toBeUndefined()
   })
 
   it('journals nothing when the relayed call fails, and leaves the wallet alone', async () => {
@@ -184,7 +171,7 @@ describe('the approval policy with a relay', () => {
     const s = setup()
     const result = await setApprovalPolicy(s.app, SLOT, {quorum: 2, approvers: s.approvers}, {wallet: s.wallet, store: s.store, relay})
     expect(result).toMatchObject({phase: 'confirmed', hash: TX, relay: {txHash: TX}})
-    const [to, data, label] = mocks.submit.mock.calls[0]! as [Address, Hex, string]
+    const [to, data, {label}] = mocks.submit.mock.calls[0]! as [Address, Hex, {label: string}]
     expect(to).toBe(REGISTRY)
     expect(label).toBe('setDualControlPolicy')
     const decoded = decodeFunctionData({abi: keyRegistryAbi, data})
@@ -230,7 +217,7 @@ describe('the rotation lock with a relay', () => {
     const s = setup()
     const result = await lockKeyRotation(s.app, SLOT, {wallet: s.wallet, store: s.store, relay})
     expect(result).toMatchObject({phase: 'confirmed', hash: TX, relay: {txHash: TX}})
-    const [to, data, label] = mocks.submit.mock.calls[0]! as [Address, Hex, string]
+    const [to, data, {label}] = mocks.submit.mock.calls[0]! as [Address, Hex, {label: string}]
     expect(to).toBe(REGISTRY)
     expect(label).toBe('lockKeyRotation')
     expect(decodeFunctionData({abi: keyRegistryAbi, data})).toMatchObject({functionName: 'lockKeyRotation', args: [SLOT]})
@@ -254,11 +241,11 @@ describe('slot creation with a relay', () => {
   const deployment = {schemaVersion: 1 as const, name: 'local', rpcUrl: 'http://localhost:1', chainId: 43112, coordinator: 'lowest-operator-id' as const, addresses: {KeyRegistry: REGISTRY, NodeRegistry: at('22')}}
 
   it('gives the write client of a prepared creation the caller\'s relay configuration, and none when there is none', async () => {
-    const journal = prepareSlot(deployment, account.address, {rule: 'verify:demo', mode: 'frost', k: 2, n: 3})
+    const journal = prepareSlot(deployment, account.address, {rule: 'verify:demo', mode: 'frost', k: 2, n: 3}), writing = {...relay, store: createMemoryStore()}
     mocks.create.mockImplementation(async (args: {slotId: Hex; ruleSalt: Hex}) => ({slotId: args.slotId, ruleSalt: args.ruleSalt}))
-    await createPreparedSlot(journal, {wallet: viemWallet, persist: vi.fn(), relay})
+    await createPreparedSlot(journal, {wallet: viemWallet, persist: vi.fn(), relay: writing})
     expect(mocks.writers).toHaveLength(1)
-    expect(mocks.writers[0]!.relay).toBe(relay)
+    expect(mocks.writers[0]!.relay).toBe(writing)
     expect(mocks.writers[0]).toMatchObject({rpcUrl: deployment.rpcUrl, chainId: 43112, wallet: viemWallet})
     await createPreparedSlot(prepareSlot(deployment, account.address, {rule: 'verify:demo', mode: 'frost', k: 2, n: 3}), {wallet: viemWallet, persist: vi.fn()})
     expect(mocks.writers[1]).not.toHaveProperty('relay')
@@ -290,7 +277,8 @@ describe('slot creation with a relay', () => {
       // One write client for the creation, one for the verifier policy.
       expect(mocks.writers, name).toHaveLength(2)
       for (const made of mocks.writers) {
-        if (configured) expect(made.relay, name).toBe(relay)
+        // The records of its relayed calls go to the store of the creation.
+        if (configured) expect(made.relay, name).toEqual({...relay, store})
         else expect(made, name).not.toHaveProperty('relay')
       }
     }

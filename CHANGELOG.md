@@ -27,7 +27,26 @@ never does.
 ### Added
 
 - **Relay everything an application sends (`/chain`, `/committee`).** No application account
-  needs the native coin, and no request is sent twice.
+  needs the native coin, and no operation runs twice.
+  - **BREAKING: a relayed call needs a name and a store.** Every write that goes through a
+    relay takes `operation`, your own id of it, and the relay configuration takes a
+    `store` (`load`, `save`) in place of `persistAttempt` and `resumeAttempt`. The same name is
+    the same operation and runs once, also after a restart, a lost answer or a failed
+    retry; a new name is a new operation. A name used for another call is refused with the new
+    `RelayOperationConflictError`. Without a name or a store nothing is signed. Two equal
+    calls used to be told apart by guessing, and a retry could pay twice. `submit` of
+    `createRegisteredRelaySubmitter` takes `{operation, step?, label?, journal?, context?}`
+    in place of its label. Nothing changes for a write client without a relay, which refuses
+    a name. See `docs/consumer-migrations.md`.
+  - **A signed request is saved and read back before it is sent.** A store that does not
+    return what it was given is refused with nothing sent. The result is saved once the
+    request ran, with the transaction of its allowance. A call that fails ends only when no
+    `save` of it is running any more, so a write cannot land after the application released
+    the lock its processes share: give `save` a time limit.
+  - **A slot creation keeps its ids.** `createSlot` and `createSlotCommitReveal` through a
+    relay save `slotId`, `salt` and `ruleSalt` under the operation's name before anything is
+    signed: a retry pays no second deposit and does not lose the `ruleSalt`. A reveal that
+    was signed is resumed without asking the accountants for a seed again.
   - `createRawRelaySubmitter`: the relayer's raw route (`POST /v1/relay/raw`) for calls whose
     calldata carries its own authorisation. The signed `RelayRawAttempt` is persisted before the
     first POST; the caller supplies the outcome proof (`executed` / `void` / `undecided`);
@@ -65,7 +84,7 @@ never does.
     `authorize` returned is open, no second one starts, also when the request that started it
     has given up.
   - **The write client relays its token approvals as permits.** `relay.raw`
-    (`{persistAttempt, resumeAttempt, sponsorship?}`) on the write client's relay configuration makes
+    (`{sponsorship?}`) on the write client's relay configuration makes
     `fundSlot`, `redeemTsra` and the slot creation deposit of `createSlotCommitReveal` sign a
     permit for the same exact amount, relay it on the raw route and forward the call that
     spends it. The permit and the following call share the approvals, transport, limits and
@@ -73,9 +92,9 @@ never does.
     with a `TasraError`; a direct approve is never sent in its place. Without `raw` nothing
     changes. New on the write client: `pendingRawRelayAttempt()` and `reconcileRawRelay()`.
     `RelayConfig` is now an interface extending `RegisteredRelayConfig`.
-  - **A relayed permit is settled from its stored record.** `relay.raw` stores the signed
-    request together with its permit (`RelayPermitRecord`) and requires `resumeAttempt`,
-    which returns the owner's last record for a token (`RelayPermitIntent`). Every call that
+  - **A relayed permit is settled from its stored record.** The signed
+    request is kept with its permit (`RelayPermitRecord`) in the relay's `store`, one record
+    for each owner and token. Every call that
     can need a permit first reads that record's outcome from the chain, before the permit
     nonce is read and before the wallet is asked, also after a restart and in another write
     client: `executed` or `void` goes on, `undecided` ends in
@@ -112,31 +131,39 @@ never does.
     the first endpoint receives a signed forward request (the voucher-intent request of a
     per-request sponsorship included) until the chain decides it, no submitter or write
     client of the process signs another request of that signer on that forwarder and chain.
-    Another submitter used to sign the same nonce again. Every `submit` first settles the
-    held request from the chain. The same call returns its receipt, throws its revert, is
-    signed anew after an expiry or a superseded nonce, or ends in
-    `RelayOutcomeUnknownError`. Another call goes on once the request is decided, and until
-    then ends in the new `RelaySignerBusyError` (`blocking: {id, deadline}`): nothing of
-    that call was signed or sent. A request that ran while another call was being made keeps
-    its result until the same call or `reconcile()` reports it. A call with an undecided
-    request of its own always ends in `RelayOutcomeUnknownError`, never in a plain error or
-    in `RelaySignerBusyError`. Processes do not share the hold; see `docs/chain.md`.
+    Another submitter used to sign the same nonce again. The same operation returns its
+    receipt, is signed anew when its request had no effect and can have none (expired,
+    superseded, or reverted in a batch), or ends in `RelayOutcomeUnknownError`. Another
+    operation goes on once the request is decided, and until then ends in the new
+    `RelaySignerBusyError` (`blocking: {id, deadline}`): nothing of that call was signed or
+    sent. An operation with an undecided request of its own ends in
+    `RelayOutcomeUnknownError` and never in `RelaySignerBusyError`. Processes do not share the
+    hold; see `docs/chain.md`.
+  - **A relayed receipt is read once.** The write client used to ask the node again for the
+    receipt the submitter had already verified, and a read that failed there ended the call in
+    a plain error although it had run. `fundSlot` now also returns the relay receipt of its own
+    call when the client relays another one meanwhile.
+  - **A retry is not judged by the state after its own success.** A hand-off, an amendment
+    step or a rotation lock that ran is returned when it is called again, also when the slot
+    has changed since.
+  - Two forward requests signed by one process never share a digest, so a node that is one
+    block behind cannot make a new operation read as the previous one.
+  - A hand-off or rotation lock that is confirmed and cannot be read back ends in
+    `not-confirmed` naming the transaction, instead of the node's bare error.
   - **A refused step is not journalled.** `submit` takes an optional `journal` callback, run
     once the signer is known to be free. Slot creation and `setVerifierPolicy` record
     `submitting` there, so a call refused for another request leaves no step to remove.
   - **Without a relay**, `redeemTsra` calls of one owner now run one after the other across
     the write clients of a process, as `fundSlot` calls already did. `wallet.transfer` also
-    reads the key `relay-attempt-<id>` for a name it has no record of.
+    reads the relay record of a name it has no journal of.
   - **The forwarded call is asked first, then its allowance is signed.** `fundSlot`,
     `redeemTsra` and the creation deposit ask where the call that will spend the allowance
     stands before a permit or an approve. A call that already executed returns its result, a
     call that cannot go on ends there, and in both cases nothing is signed. With `relay.raw`
-    an allowance that already covers the amount is used. New `standing(to, data, label?)` on
+    an allowance that already covers the amount is used. New `standing(to, data, {operation})` on
     the registered submitter (`RelayCallStanding`) answers the same question and signs and
     sends nothing.
-  - **A stored attempt is one operation, and is decided at any age.** While
-    `resumeAttempt` returns a record, the same call is that operation; drop the record once
-    its result is durably recorded. The forwarder's log is looked for in the blocks of the
+  - **A stored attempt is decided at any age.** The forwarder's log is looked for in the blocks of the
     request's own lifetime instead of the 10,000 blocks before the head, so an executed
     request is proven however old it is. A nonce spent in a block past the deadline reads
     `superseded`. A log that was not found never reads as "did not run".
@@ -146,9 +173,8 @@ never does.
     record's forwarder, and refuses a reader that names no such contract. A record nobody
     signed used to read as executed when the contract it named logged so.
   - **A store that does not answer releases the queue.** Every store callback awaited inside
-    a process-wide queue is bounded by the relay limit (`raw.resumeAttempt` by
-    `relay.timeoutMs`, 120 s when unset), and so is the session key's signature. A store
-    write that outlives its call ends before the same call reads the store again.
+    a process-wide queue is bounded by the relay limit, and so is the session key's signature. A store
+    write that outlives its call ends before the same operation is read again.
   - **A forwarder batch is read under three rules.** A batch passes over an expired,
     untrusted or wrongly numbered entry without a log, and a request executed from inside
     another entry's call logs before that entry. A batch therefore decides a request

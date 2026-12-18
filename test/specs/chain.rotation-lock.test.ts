@@ -23,7 +23,7 @@ import {
   type Log,
 } from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {
   ROTATION_LOCK_SELECTORS,
@@ -46,7 +46,7 @@ vi.mock('viem', async original => ({
 }))
 vi.mock('../../src/chain/registeredRelay.js', async original => ({
   ...await original<typeof import('../../src/chain/registeredRelay.js')>(),
-  createRegisteredRelaySubmitter: () => ({submit: mocks.submit}),
+  createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})}),
 }))
 
 const hash = (v: string): Hex => `0x${v.repeat(32)}`
@@ -78,7 +78,7 @@ function fixture() {
   wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet: wallet as never,
     addresses: {KeyRegistry: REGISTRY, ServiceRegistry: REGISTRY},

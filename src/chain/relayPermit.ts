@@ -147,16 +147,6 @@ export interface RelayPermitRecord {
   permit: SignedPermit
 }
 
-/** The owner, token and chain whose last relayed permit a store is asked for. */
-export interface RelayPermitIntent {
-  /** Chain of the token. */
-  chainId: number
-  /** Token whose permit nonce the owner's permits share. */
-  token: Address
-  /** Account that signs the permits. */
-  owner: Address
-}
-
 /**
  * The proof of a permit's outcome, read at ONE block. It always ends: a spent nonce is final, and
  * so is a passed deadline.
@@ -305,7 +295,7 @@ export async function assertPermitRecord(record: RelayPermitRecord, expected: {c
  * `DOMAIN_SEPARATOR()`, read from that chain. A record that fails is refused with an error naming
  * the stored permit record. The token may be any EIP-2612 token.
  * @param chain Trusted reader for the chain of the token.
- * @param record The stored record, as `relay.raw.persistAttempt` received it.
+ * @param record The stored record, as the relay store holds it.
  * @param timeoutMs Maximum duration in milliseconds; defaults to 30000.
  * @param options Block tag to read the outcome at; `latest` when omitted.
  */

@@ -21,18 +21,19 @@ import {
   type Hex,
 } from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient, ruleCommitment} from '../../src/chain/write.js'
+import {ruleCommitment} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {RuleAmendmentError} from '../../src/chain/ruleAmendment.js'
 
-const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn(), getBlock: vi.fn()}))
+const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn(), getBlock: vi.fn(), standing: vi.fn()}))
 vi.mock('viem', async original => ({
   ...await original<typeof import('viem')>(),
   createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt, getBlock: mocks.getBlock}),
 }))
 vi.mock('../../src/chain/registeredRelay.js', async original => ({
   ...await original<typeof import('../../src/chain/registeredRelay.js')>(),
-  createRegisteredRelaySubmitter: () => ({submit: mocks.submit}),
+  createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: mocks.standing}),
 }))
 
 const hash = (v: string): Hex => `0x${v.repeat(32)}`
@@ -79,7 +80,7 @@ function fixture(relayed = true) {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet,
     addresses: {KeyRegistry: REGISTRY, ServiceRegistry: REGISTRY},
@@ -129,6 +130,7 @@ beforeEach(() => {
   mocks.receipt.mockResolvedValue({status: 'success', logs: [proposedLog()]})
   mocks.submit.mockImplementation(async () => ({id: hash('08'), txHash: TX}))
   mocks.getBlock.mockResolvedValue({timestamp: 1_700_000_000n})
+  mocks.standing.mockResolvedValue({state: 'free'})
 })
 
 const relayedCalls = () => mocks.submit.mock.calls.map(([, data]) => decodeFunctionData({abi: keyRegistryAbi, data: data as Hex}))
@@ -141,6 +143,23 @@ async function refuses(run: () => Promise<unknown>, code: string): Promise<RuleA
   expect(mocks.submit).not.toHaveBeenCalled()
   return e as RuleAmendmentError
 }
+
+describe('a retry of a step that already ran', () => {
+  // After each step the slot shows its effect, which the same step would be refused for.
+  const steps = [
+    ['proposeRuleUpdate', 'pending', () => { state.pending = {commitment: ruleCommitment(SALT, NEW_RULE), version: 2n, notBefore: 1n} },
+      () => fixture().proposeRuleUpdate({slotId: SLOT, ruleSalt: SALT, rule: NEW_RULE}).then(r => r.txHash)],
+    ['vetoRuleUpdate', 'no-pending', () => { state.guardian = ME }, () => fixture().vetoRuleUpdate(SLOT)],
+    ['activateRuleUpdate', 'no-pending', () => { state.ruleCommitment = ruleCommitment(SALT, NEW_RULE) }, () => fixture().activateRuleUpdate(SLOT)],
+  ] as const
+  it.each(steps)('%s returns its transaction and is not refused as "%s"', async (_name, code, ran, run) => {
+    ran()
+    await refuses(run, code)
+    mocks.standing.mockResolvedValue({state: 'executed', receipt: {id: hash('08'), txHash: TX}})
+    expect(await run()).toBe(TX)
+    expect(mocks.submit).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('proposeRuleUpdate refusals (before signing)', () => {
   it.each([

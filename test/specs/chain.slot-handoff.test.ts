@@ -19,7 +19,7 @@ import {privateKeyToAccount} from 'viem/accounts'
 import {hexToBytes, toHex} from 'viem'
 import {secp256k1} from '@noble/curves/secp256k1'
 import {addressFromEoaPubkey} from '../../src/signing/ecdsa.js'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {SlotHandoffError, readSlotHandoff} from '../../src/chain/slotHandoff.js'
 import type {TasraChainClient} from '../../src/chain/client.js'
@@ -75,7 +75,7 @@ function fixture(addresses: Record<string, Address> = {}) {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet,
     addresses: {KeyRegistry: REGISTRY, ServiceRegistry: REGISTRY, ...addresses},

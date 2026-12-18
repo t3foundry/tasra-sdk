@@ -5,7 +5,7 @@ import {TasraClient, type TasraClientOptions} from '../../src/app/tasra-client.j
 import {createLocalWallet} from '../../src/app/wallet.js'
 import type {ApplicationDeployment} from '../../src/app/manifest.js'
 import type {ApplicationStore} from '../../src/app/ready-slot.js'
-import type {RelayConfig} from '../../src/chain/write.js'
+import type {ApplicationRelayConfig} from '../../src/app/ready-slot.js'
 
 const mocks = vi.hoisted(() => ({create: vi.fn()}))
 vi.mock('../../src/app/ready-slot.js', () => ({createApplicationSlot: mocks.create}))
@@ -18,7 +18,7 @@ const store: ApplicationStore = {load: async () => undefined, save: async () => 
 const chain = {addresses: manifest.addresses, client: {getChainId: vi.fn(async () => 43112)}, readers: {keyRegistry: {
   getKeySlot: vi.fn(async () => ({exists: true, cancelled: false, mode: 0, epoch: 1, threshold: {k: 2, n: 3}, publicKey: '0x12'})),
 }}} as unknown as NonNullable<TasraClientOptions['chain']>
-const relayOf = (forwarder: string): RelayConfig => ({forwarder: `0x${forwarder.repeat(20)}`, approvals: [], transport: {request: vi.fn(), relayRequest: vi.fn()}})
+const relayOf = (forwarder: string): ApplicationRelayConfig => ({forwarder: `0x${forwarder.repeat(20)}`, approvals: [], transport: {request: vi.fn(), relayRequest: vi.fn()}})
 afterEach(() => { mocks.create.mockReset() })
 
 describe('slot creation through the application client with a relay', () => {

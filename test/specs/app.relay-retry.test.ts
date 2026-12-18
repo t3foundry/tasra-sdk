@@ -13,6 +13,7 @@ import {createLocalWallet} from '../../src/app/wallet.js'
 import {createMemoryStore} from '../../src/app/memory-store.js'
 import type {TasraApplication} from '../../src/app/client.js'
 import type {TasraChainClient} from '../../src/chain/client.js'
+import {forgetRelayLanes} from '../../src/internal/relayLanes.js'
 import {reconcileRelayAttempt, RelayOutcomeUnknownError, type RelayAttempt} from '../../src/chain/registeredRelay.js'
 import {RelayRawOutcomeUnknownError} from '../../src/chain/relayRaw.js'
 import {reconcileRelayedPermit} from '../../src/chain/relayPermit.js'
@@ -123,7 +124,7 @@ describe('a slot creation whose deposit permit was left undecided', () => {
 })
 
 describe('a creation step left at submitting with no hash, whose forwarder nonce another request spent', () => {
-  it('is decided from the relay\'s stored request: it never ran, the step is cleared and the creation resumes', async () => {
+  it('is settled by calling again: the step never ran, so the commit is signed anew and the creation goes on', async () => {
     const chain = registry(0n)
     const c = w.client({timeoutMs: 700})
     const saved: SlotCreationJournal[] = []
@@ -132,21 +133,21 @@ describe('a creation step left at submitting with no hash, whose forwarder nonce
     w.relayer.holdForward = true
     const first = await failure(createPreparedSlot(prepareSlot(deployment, owner.address, {rule: 'verify:demo', mode: 'frost', k: 2, n: 3}), config))
     expect(first).toBeInstanceOf(RelayOutcomeUnknownError)
-    expect(saved.at(-1)!.commit).toEqual({phase: 'submitting'})
+    expect(saved.at(-1)!.commit).toEqual({phase: 'submitting', relayed: true})
     // Another process of the same wallet had signed the same forwarder nonce, and its request runs. The held one is dropped.
     w.relayer.held.forward.length = 0
     w.relayer.holdForward = false
     const spent = await rival()
     expect(w.chain.forwarderNonce).toBe(1n)
-    // The journal alone cannot say what became of the commit.
-    await expect(createPreparedSlot(saved.at(-1)!, config)).rejects.toBeInstanceOf(CreationReconciliationRequiredError)
-    // The relay's own stored request can: its nonce was spent by another request, so it never ran and never can.
+    // The same step of a wallet that sends its own transactions stays refused: nothing records what it sent.
+    await expect(createPreparedSlot({...saved.at(-1)!, commit: {phase: 'submitting'}}, config)).rejects.toBeInstanceOf(CreationReconciliationRequiredError)
+    // The operation's record can say it: its nonce was spent by another request, so it never ran and never can.
     const attempt: RelayAttempt = w.stored.forward.at(-1)!
     expect(await reconcileRelayAttempt(reader, attempt)).toEqual({expired: false, superseded: {txHash: spent}})
     expect(chain.calls).toEqual([])
-    // The application clears the step that never ran and calls again: the commit is signed anew, at the next nonce.
-    const {commit: _never, ...resumed} = saved.at(-1)!
-    const done = await createPreparedSlot(resumed, config)
+    // The application only calls again, after a restart too: the commit is signed anew, at the next nonce.
+    forgetRelayLanes()
+    const done = await createPreparedSlot(saved.at(-1)!, config)
     expect(done.result).toMatchObject({seeded: true})
     expect(chain.calls).toEqual(['commitKeySlotSeeded', 'revealKeySlotWithSeed'])
     expect(w.posted('/v1/relay/forward').map(request => request.nonce)).toEqual([0, 1, 2])

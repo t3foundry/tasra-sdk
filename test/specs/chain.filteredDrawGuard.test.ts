@@ -8,11 +8,11 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {createWalletClient, defineChain, http, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 
 const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn()}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt})}))
-vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit})}))
+vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})})}))
 
 const address = `0x${'11'.repeat(20)}` as const
 const hash = (v: string) => `0x${v.repeat(32)}` as Hex
@@ -36,14 +36,14 @@ function fixture(candidates: bigint | Error) {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  const writer = createTasraWriteClient({rpcUrl: 'http://localhost:1', wallet, addresses: {KeyRegistry: address, NodeRegistry: address, ThresholdRandomBeacon: address, ServiceRegistry: address}, relay: {forwarder: address, approvals: [{chainId: 31337, registry: address, serviceId: hash('02'), owner: address, serviceType: 0, revision: 1n, manifestHash: hash('03')}], transport: {request: vi.fn(), relayRequest: vi.fn()}}})
+  const writer = createNamedWriteClient({rpcUrl: 'http://localhost:1', wallet, addresses: {KeyRegistry: address, NodeRegistry: address, ThresholdRandomBeacon: address, ServiceRegistry: address}, relay: {forwarder: address, approvals: [{chainId: 31337, registry: address, serviceId: hash('02'), owner: address, serviceType: 0, revision: 1n, manifestHash: hash('03')}], transport: {request: vi.fn(), relayRequest: vi.fn()}}})
   return {writer, args: {slotId: hash('04'), salt: hash('05'), ruleSalt: hash('06'), rule: 'verify:demo', k: 3, n: 5, mode: 'bls' as const}}
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.receipt.mockResolvedValue({status: 'success'})
-  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, label: string) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
+  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, {label}: {label: string}) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
 })
 
 it('refuses a tagged create the pool cannot seat, before anything is sent', async () => {

@@ -10,10 +10,9 @@ import {b64urlDecode} from '../oid4vp/jose.js'
 import type {TasraApplication, OperationAuthorizer} from './client.js'
 import {signingIntentDigest, type SigningIntent} from './signing-intents.js'
 import type {TasraIdentity} from './identity.js'
-import type {ApplicationStore} from './ready-slot.js'
+import type {ApplicationRelayConfig, ApplicationStore} from './ready-slot.js'
 import type {TasraWallet, WalletTransactionJournal} from './wallet.js'
 import {TasraApplicationError} from './client.js'
-import type {RelayConfig} from '../chain/write.js'
 import {relayedTransfer} from './relayed-transfer.js'
 import {assembleDualOperation, prepareDualOperation, type DualOperationApprovalRecord, type DualOperationKind, type DualOperationProof,
   type PreparedDualOperation} from '../committee/dual-operation.js'
@@ -100,7 +99,7 @@ async function policySlot(app: Pick<TasraApplication, 'slots'>, slotId: Hex) {
  * @param options Creator wallet, durable store for the named policy transaction, and the relay configuration when a relayer carries it.
  */
 export async function setApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'chain' | 'slots'>, slotId: Hex,
-  input: ApprovalPolicy, options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: RelayConfig}): Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled> {
+  input: ApprovalPolicy, options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig}): Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled> {
   protocolHex(slotId, 32, 'slot id')
   const {quorum, credentialPolicy} = input, approvers = input.approvers?.map(key => key.slice())
   const {wallet, store} = options, name = options.name ?? `approval-${slotId.slice(2)}`

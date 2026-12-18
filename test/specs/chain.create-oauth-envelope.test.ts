@@ -9,14 +9,15 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {createWalletClient, decodeFunctionData, defineChain, http, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient, ruleCommitment, verifyRuleCommitment} from '../../src/chain/write.js'
+import {ruleCommitment, verifyRuleCommitment} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {RegoEnvelopeError} from '../../src/auth/rego.js'
 import {canonicalize} from '../../src/auth/oid4vp.js'
 
 const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn()}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt})}))
-vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit})}))
+vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})})}))
 
 const address = `0x${'11'.repeat(20)}` as const
 const hash = (v: string): Hex => `0x${v.repeat(32)}`
@@ -34,7 +35,7 @@ const OID4VP_OAUTH_RULE = JSON.stringify({credentials: [{id: 'corp', format: 'oa
 function fixture() {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
-  const writer = createTasraWriteClient({
+  const writer = createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet,
     addresses: {KeyRegistry: address, ThresholdRandomBeacon: address, ServiceRegistry: address},

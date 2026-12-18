@@ -1,4 +1,4 @@
-import {decodeEventLog, decodeFunctionData, encodeFunctionData, hashTypedData, parseAbi, recoverAddress, type Account, type Address, type Chain, type Hex, type Transport, type WalletClient} from 'viem'
+import {decodeEventLog, decodeFunctionData, encodeFunctionData, hashTypedData, parseAbi, recoverAddress, type Account, type Address, type Chain, type Hex, type TransactionReceipt, type Transport, type WalletClient} from 'viem'
 import type {TasraChainClient} from './client.js'
 import {authenticateApprovedService, type ServiceDiscoveryTransport} from './serviceIdentity.js'
 import {SERVICE_TYPES, type ServiceApproval} from './services.js'
@@ -6,7 +6,8 @@ import {revertError} from './revertReason.js'
 import {retryDelayMs} from '../retry.js'
 import {assertRelayVoucher, assertRelayVoucherIntent, type RelayVoucher, type RelaySponsorshipConfig} from './relayVoucher.js'
 import {isRelayVoucherRefusal, relaySessionHeldBack, RELAY_SESSION_PRESENT_LIMIT_MS, RELAY_SESSION_PROMPT_OPEN, type RelaySession, type RelaySessionGrant} from './relaySession.js'
-import {inRelayLane, inRelayLaneStore, liftRelayLaneFence, type RelayLane} from '../internal/relayLanes.js'
+import {inRelayLane, inRelayName, liftRelayLaneFence, relayLaneFence, type RelayLane} from '../internal/relayLanes.js'
+import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayRequest, keepRelayRecord, readRelayRecord, relayCallRecord, RelayOperationConflictError, relayOperationKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation, type RelayStore} from './relayOperation.js'
 
 /**
  * Guarded discovery and transaction relay transport with bounded response bodies.
@@ -29,28 +30,10 @@ export interface RelayHttpResponse {
 }
 
 /**
- * Chain, forwarder, signer and exact calldata identifying a relay operation.
- */
-export interface RelayIntent {
-  /** Chain on which the forwarded call is intended to execute. */
-  chainId: number
-  /** Independently pinned forwarding contract. */
-  forwarder: Address
-  /** Account authorizing the forwarded operation. */
-  from: Address
-  /** Target contract of the forwarded operation. */
-  to: Address
-  /** Exact encoded calldata to execute. */
-  data: Hex
-  /** Application label used to locate the operation recovery record. */
-  label: string
-}
-
-/**
- * Approved relay providers, pinned forwarder and durable recovery callbacks.
+ * Approved relay providers, pinned forwarder and the durable store of relayed operations.
  */
 export interface RegisteredRelayConfig {
-  /** Holder-bound voucher flow for user-class calls; requires durable persistAttempt. */
+  /** Holder-bound voucher flow for user-class calls. */
   sponsorship?: RelaySponsorshipConfig
   /** Application approvals, in preference order. Registry membership alone never selects a service. */
   approvals: readonly ServiceApproval[]
@@ -58,21 +41,10 @@ export interface RegisteredRelayConfig {
   transport: RelayTransport
   /** Independently pinned deployment forwarder; never supplied by a relayer manifest. */
   forwarder: Address
-  /** Default operation label used when persisting or resuming relay attempts. */
+  /** Private durable store of relayed operations. A request is saved in it, and read back, before any relayer receives it. */
+  store: RelayStore
+  /** Default label shown to the relayer. It names the kind of call and identifies nothing. */
   label?: string
-  /** Persist the signed reconciliation handle before its first POST. The record is ONE operation of the application: keep it until the result the SDK returned for that operation is durably recorded, then drop it. */
-  persistAttempt?: (attempt: RelayAttempt) => Promise<void>
-  /**
-   * Load this durable operation's previous attempt before signing, including after a restart. Unknown execution blocks replacement, including a consumed nonce whose log the chain does not show.
-   *
-   * A record is ONE operation. While this callback offers it, the same call (target, calldata) is
-   * that operation: `submit` returns its result and signs nothing when it executed, and signs again
-   * only once the chain shows that it can no longer run. The SDK cannot tell a retry from a new
-   * operation with the same calldata; the application can. Drop the record once the result the SDK
-   * returned is durably recorded, or key the store by the application's own operation id, so that a
-   * later identical call is offered nothing and runs as a new operation.
-   */
-  resumeAttempt?: (intent: RelayIntent) => Promise<RelayAttempt | undefined>
   /** Relay status polling interval in milliseconds; defaults to 1500. */
   pollMs?: number
   /** Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. Sponsorship authorization does not count: the clock stops while it runs (bounded instead by the signed request's own deadline, less 60 s to forward it) and the full deadline restarts once the voucher is in. */
@@ -85,8 +57,7 @@ export interface RegisteredRelayConfig {
   busyRetries?: number
   /**
    * Relay session whose voucher sponsors every request of this submitter (and of any other
-   * submitter sharing it), instead of one presentation per request. Excludes `sponsorship`;
-   * requires durable `persistAttempt`. When the voucher lapses or a relayer refuses it, the session
+   * submitter sharing it), instead of one presentation per request. Excludes `sponsorship`. When the voucher lapses or a relayer refuses it, the session
    * presents again and the SAME signed request is sent under the new voucher; a second voucher
    * refusal of one request is a refusal, not another presentation.
    */
@@ -534,23 +505,46 @@ export interface RelayReconciliation {
   superseded?: {txHash: Hex}
 }
 
+/** How a forwarded call is named, shown and recorded. */
+export interface RelaySubmitOptions extends RelayOperation {
+  /** Label shown to the relayer; the submitter's default when omitted. */
+  label?: string
+  /**
+   * Awaited once, before anything new is signed or sent and before an earlier result of this
+   * operation is returned, for an application that records the step. It is not called when the call
+   * is refused with nothing of its own signed (`RelaySignerBusyError`, or a chain or store that
+   * could not be read). Its failure ends the call with the journal's own error, and an earlier
+   * request of the operation stays as it was.
+   */
+  journal?: () => Promise<void>
+  /** Facts to keep in the record of a request signed now; `standing` gives them back. */
+  context?: Record<string, string>
+}
+
 /**
- * Where a forwarded call stands before anything is signed for it. `free`: nothing stands in its
- * way and `submit` would sign it. `executed`: this very call already executed, in the request the
- * signer's fence or the store holds; `submit` returns that receipt and signs nothing. `resumes`:
- * its signed request is undecided and `submit` sends the same signed bytes again (with a relay
- * session or a per-request sponsorship).
+ * Where a named call stands before anything is signed for it. `free`: nothing stands in its way
+ * and `submit` would sign it. `executed`: the operation ran, and `submit` returns that receipt and
+ * signs nothing. `resumes`: its signed request is undecided and `submit` sends the same signed
+ * bytes again (with a relay session or a per-request sponsorship).
  */
 export type RelayCallStanding =
   | {
-    /** Nothing stands in the way of the call, or its signed request is undecided and goes out again. */
-    state: 'free' | 'resumes'
+    /** Nothing stands in the way of the call. */
+    state: 'free'
   }
   | {
-    /** This very call already executed. */
+    /** Its signed request is undecided and goes out again. */
+    state: 'resumes'
+    /** What the caller kept with that request. */
+    context?: Record<string, string>
+  }
+  | {
+    /** The operation already executed. */
     state: 'executed'
     /** Verified receipt of the request in which it executed. */
     receipt: RelayReceipt
+    /** What the caller kept with that request. */
+    context?: Record<string, string>
   }
 
 /** Blocks searched for the forwarder's log of a spent nonce, counted from the attempt's `fromBlock`, and the size of one log request. */
@@ -708,6 +702,9 @@ async function reconcile(chain: TasraChainClient, attempt: RelayAttempt, budget:
  * contract of the deployment that the reader's address book names (`KeyRegistry`, `Settlement`,
  * `NodeRegistry` or `BondingCurve`) must trust the record's forwarder; a reader that names none of
  * them is refused. A record that fails is refused with an error; nothing is read from the forwarder it names.
+ *
+ * It reads one signed request. To learn what became of a named operation, make its call again under
+ * the same name: it returns the result when the operation ran, and signs nothing then.
  * @param chain Trusted reader for the chain on which the forward request may have executed.
  * @param attempt Persisted signed request and original log-scan start block.
  * @param timeoutMs Maximum reconciliation duration in milliseconds; defaults to 30000.
@@ -722,40 +719,60 @@ export async function reconcileRelayAttempt(chain: TasraChainClient, attempt: Re
     const chainId = await budget.run(() => chain.client.getChainId())
     await assertForwardAttempt(attempt, chainId)
     await assertDeploymentForwarder(chain, attempt.forwarder, budget)
-    return await reconcile(chain, attempt, budget, finality)
+    const result = await reconcile(chain, attempt, budget, finality)
+    const key = relayLaneKey(attempt.chainId, attempt.forwarder, attempt.request.from), fence = relayLaneFence<Fence>(key)
+    if (fence && lower(fence.attempt.id) === lower(attempt.id) && isDecided(result)) liftRelayLaneFence(key, fence)
+    return result
   } finally { budget.close() }
 }
+
+/** A signed request that left this process, or that the store holds, and the store key of its operation. */
+type Fence = {attempt: RelayAttempt; key: string}
+/** One call of a named operation. */
+type Call = {to: Address; data: Hex; label: string; of: RelayOperation; key: string; context?: Record<string, string>}
+const relayLaneKey = (chainId: number, forwarder: Address, signer: Address): string => `${chainId}|${forwarder}|${signer}`.toLowerCase()
+/** The request cannot run again: it ran, with or without effect, or never can. */
+const isDecided = (result: RelayReconciliation): boolean => !!(result.receipt || result.reverted || result.expired || result.superseded)
+
+/**
+ * Requests signed by this process differ from each other, by this much gas at most: see where it is
+ * used. The first mark is random: processes that start together must not count in step.
+ */
+const GAS_MARKS = 8_192
+let gasMark: number | undefined
+const nextGasMark = (): number => gasMark = ((gasMark ?? crypto.getRandomValues(new Uint16Array(1))[0]!) + 1) % GAS_MARKS
+
 const FINALITIES: readonly RelayFinality[] = ['latest', 'safe', 'finalized']
 
 /**
- * One signer per instance. Serializes nonces and blocks new signatures after an uncertain result.
- * Submitters of one signer on one forwarder and chain share one queue and one fence within a process.
+ * Submit named calls of one signer through approved relayers, each operation at most once.
  *
- * Contract for an uncertain outcome (a lost relayer answer, a status of `unknown`, a relay
- * deadline): `submit` throws `RelayOutcomeUnknownError` carrying the signed attempt and its id.
- * Nothing was signed twice, and from then on nothing is signed for this signer in this process
- * while that request can still run. Before that point the IDENTICAL signed bytes may have been
- * offered to up to three approved providers, by design: the forwarder spends the request's nonce
- * once, so the same request cannot execute twice whoever sends it.
+ * The name. Every call carries `operation`, the application's own id of what it is for. The same
+ * name is the same operation, whenever and however often it is submitted, in this process or after
+ * a restart; a new name is a new operation, also when its target and calldata are equal. A name
+ * that already belongs to another call ends in `RelayOperationConflictError`.
  *
- * The fence. A signed request fences its signer, on its forwarder and chain and for the whole
- * process, from the moment before the first endpoint receives it (a relayer's forward route, or
- * its voucher-intent route with a per-request sponsorship) until the chain decides it. Every
- * `submit` of that signer, on any submitter in the process, first reads the fenced request from the
- * chain, once and inside its own time limit:
- * - the fenced request is this very call (same target, calldata and label): executed returns that
- *   receipt and signs nothing; reverted throws `RelayExecutionRevertedError`; expired or
- *   superseded lets the call be signed anew; undecided throws `RelayOutcomeUnknownError` for the
- *   fenced request, and with a session or a sponsorship the same signed bytes are sent again;
- * - the fenced request is another call: decided in any of those four ways, the call goes on, and a
- *   request that ran keeps its result for the same call and for `reconcile()`;
- *   while it can still run, the call ends in `RelaySignerBusyError`, which says that nothing of
- *   this call was signed or sent and names the blocking request and its deadline.
- * A fenced request whose nonce the chain shows spent, without showing by what, cannot run again:
- * other submitters go on with other calls, while the same call, and every call on the submitter
- * that signed it, ends in `RelayOutcomeUnknownError` until `reconcile()` reads a verified result.
- * The fence holds within one process. Across processes and after a restart the application keeps
- * the stored attempts: reconcile every stored undecided attempt of a signer before sending for it.
+ * The record. A signed request is saved in `store` under its name, and read back, before any
+ * relayer receives it. A call whose name has a record first reads from the chain what became of
+ * that request: executed returns its receipt and signs nothing; undecided throws
+ * `RelayOutcomeUnknownError` for it, and with a session or a sponsorship the same signed bytes are
+ * sent again; only a request that had no effect and can have none (it expired, lost its nonce to
+ * another request, or reverted inside a batch) is replaced by a new one. A verified result is saved
+ * as well. When only that last save fails, `submit` still returns the receipt: the record of the
+ * request stays, and the next call reads the result from the chain again.
+ *
+ * An uncertain outcome (a lost relayer answer, a status of `unknown`, a relay deadline) ends in
+ * `RelayOutcomeUnknownError` carrying the signed attempt. Call again under the same name. Before
+ * that point the IDENTICAL signed bytes may have been offered to up to three approved providers, by
+ * design: the forwarder spends the request's nonce once, so the same request cannot execute twice
+ * whoever sends it.
+ *
+ * The signer. Submitters of one signer on one forwarder and chain share one queue within a process.
+ * A signed request holds the signer from the moment before the first endpoint receives it until it
+ * can no longer run. Another operation submitted meanwhile ends in `RelaySignerBusyError`, which
+ * says that nothing of it was signed or sent and names the blocking request and its deadline.
+ * Processes do not share the queue: two that sign for one account must not run the same operation
+ * at the same time, so hold a lock of your own around the call.
  *
  * A request is confirmed from its own `execute` transaction or from a forwarder batch
  * (`executeBatch`) that carries this request, to the pinned forwarder, with the forwarder's
@@ -766,20 +783,18 @@ const FINALITIES: readonly RelayFinality[] = ['latest', 'safe', 'finalized']
  * @param chain Trusted chain reader used for nonce and receipt verification.
  * @param config Approved relay providers, pinned forwarder and recovery controls.
  * @param wallet Account-bound and chain-bound wallet that signs forward requests.
- * @param options Optional durable callback invoked before submitting a signed request.
  */
-export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: RegisteredRelayConfig, wallet: WalletClient<Transport, Chain, Account>,
-  options: {persistAttempt?: (attempt: RelayAttempt) => Promise<void>} = {}) {
+export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: RegisteredRelayConfig, wallet: WalletClient<Transport, Chain, Account>) {
   if (!Array.isArray(config.approvals) || typeof config.transport?.request !== 'function' || typeof config.transport?.relayRequest !== 'function') {
     throw new Error('Relay requires approved registry profiles and a guarded RelayTransport; a URL alone is insufficient')
   }
   if (!/^0x[0-9a-fA-F]{40}$/.test(config.forwarder) || /^0x0{40}$/.test(config.forwarder)) throw new Error('Invalid pinned relay forwarder')
+  assertRelayStore(config.store)
   const cfg = {...config, sponsorship: config.sponsorship && Object.freeze({...config.sponsorship}), approvals: config.approvals.map(a => Object.freeze({...a}))}
   if (cfg.sponsorship && (!/^0x[0-9a-fA-F]{64}$/.test(cfg.sponsorship.slotId) || /^0x0{64}$/.test(cfg.sponsorship.slotId) ||
-      typeof cfg.sponsorship.authorize !== 'function' || typeof (cfg.persistAttempt ?? options.persistAttempt) !== 'function')) throw new Error('Relay sponsorship requires an approved slot, wallet authorization and durable persistence')
+      typeof cfg.sponsorship.authorize !== 'function')) throw new Error('Relay sponsorship requires an approved slot and wallet authorization')
   const session = cfg.session
-  if (session !== undefined && (cfg.sponsorship !== undefined || typeof session.acquire !== 'function' || typeof session.current !== 'function' || typeof session.invalidate !== 'function' ||
-      typeof (cfg.persistAttempt ?? options.persistAttempt) !== 'function')) throw new Error('A relay session excludes per-request sponsorship and requires durable persistence')
+  if (session !== undefined && (cfg.sponsorship !== undefined || typeof session.acquire !== 'function' || typeof session.current !== 'function' || typeof session.invalidate !== 'function')) throw new Error('A relay session excludes per-request sponsorship')
   const timeout = cfg.timeoutMs ?? 120_000, pollMs = cfg.pollMs ?? 1_500, attemptMs = cfg.attemptMs ?? 10_000, busyRetries = cfg.busyRetries ?? 3
   const attempts = cfg.maxAttempts ?? Math.min(3, cfg.approvals.length)
   const finality = cfg.finality ?? 'latest', signTimeout = cfg.signTimeoutMs
@@ -793,206 +808,204 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
     cfg.transport.relayExchange ? cfg.transport.relayExchange(url, options)
       // A transport without status reporting: a 422 body still names the refusal; assume the relayer's 1 s hint.
       : cfg.transport.relayRequest(url, options).then(bytes => ({status: 422, body: bytes, retryAfterMs: 1_000}))
-  /** A request that left this process. `decided` once the chain showed its result; until then it is held by the submitter that signed it or took it over, and it is the lane's fence unless a newer request replaced it there. */
-  type Fence = {attempt: RelayAttempt; decided: boolean}
   // One forwarded request at a time for each (chain, forwarder, signer) in this process, whichever
   // submitter asks: the forwarder nonce is read, signed and settled inside one turn of the lane, and
   // the lane's fence outlives the turn. Two submitters of one wallet would otherwise read the same
   // nonce and sign it twice, and only one of the two requests can ever run.
-  const laneKey = `${wallet.chain.id}|${cfg.forwarder}|${wallet.account.address}`.toLowerCase()
-  // The undecided request this submitter signed or took over.
+  const laneKey = relayLaneKey(wallet.chain.id, cfg.forwarder, wallet.account.address)
+  const from = wallet.account.address
+  // A write client waits for the writes of its calls itself, where they no longer hold up its others.
+  const waits = !(cfg.store instanceof SettlingRelayStore), store = cfg.store instanceof SettlingRelayStore ? cfg.store : new SettlingRelayStore(cfg.store)
+  // The request this submitter signed or took over and whose outcome it has not reported.
   let held: Fence | undefined
-  // Requests it held before that one, which ran while another call was being made: their result is still owed.
-  const owed = new Set<Fence>()
-  // Take the lane's fence. One that still stands there has its nonce spent, or no other request would be sent:
-  // the lane remembers it for the same call.
-  const take = (lane: RelayLane<Fence>, fence: Fence): void => {
-    if (lane.fence && lane.fence !== fence) lane.untold.add(lane.fence)
-    lane.untold.delete(fence)
-    lane.fence = fence
-    if (held && held !== fence && !held.decided) owed.add(held)
-    held = fence
+  const callOf = (to: Address, data: Hex, options: RelaySubmitOptions): Call => {
+    assertRelayOperation(options, 'relay')
+    const of = {operation: options.operation, ...(options.step !== undefined ? {step: options.step} : {})}
+    return {to, data, label: options.label ?? cfg.label ?? '', of, key: relayOperationKey(wallet.chain.id, from, of), ...(options.context ? {context: {...options.context}} : {})}
   }
-  // Its nonce is spent: it stands in the way of the same call only, until that call or `reconcile()` is told its result.
-  const remember = (lane: RelayLane<Fence>, fence: Fence): void => {
-    if (lane.fence === fence) lane.fence = undefined
-    lane.untold.add(fence)
+  // Its signer is free again, for whoever asks next.
+  const release = (fence: Fence): void => {
+    liftRelayLaneFence(laneKey, fence)
+    if (held?.attempt.id === fence.attempt.id) held = undefined
   }
-  // The caller knows the result, or the request never ran and there is none to tell.
-  const decide = (fence: Fence): void => { fence.decided = true; liftRelayLaneFence(laneKey, fence); owed.delete(fence); if (held === fence) held = undefined }
-  /** The request whose outcome this submitter still owes: the undecided one, else one that another call read in passing. */
-  const outstanding = (): Fence | undefined => {
-    if (held?.decided) held = undefined
-    for (const fence of owed) if (fence.decided) owed.delete(fence)
-    return held ?? owed.values().next().value
-  }
-  const sameCall = (of: RelayAttempt, to: Address, data: Hex, label: string): boolean =>
-    lower(of.request.to) === lower(to) && lower(of.request.data) === lower(data) && (of.request.label ?? '') === label
+  const unknownOf = (attempt: RelayAttempt, error: unknown): RelayOutcomeUnknownError => error instanceof RelayOutcomeUnknownError ? error
+    : new RelayOutcomeUnknownError(attempt, error instanceof Error ? error.message : String(error))
   const onChain = async (budget: Scope): Promise<number> => {
     const chainId = await budget.run(() => chain.client.getChainId())
     if (chainId !== wallet.chain.id || cfg.approvals.some(a => a.chainId !== chainId) || session && session.chainId !== chainId) throw new Error('Relay chain mismatch')
     return chainId
   }
+  /** A failure of a call whose request this process has out: whatever failed, that request can still run. */
+  const ownFailure = (lane: RelayLane<Fence>, call: Call, error: unknown): unknown =>
+    lane.fence?.key === call.key && !(error instanceof RelayOperationConflictError) ? unknownOf(lane.fence.attempt, error) : error
+  /** The record of a call's operation, checked: it is this very call, in a request its signer signed. */
+  const recorded = async (call: Call, budget: Scope): Promise<RelayCallRecord | undefined> => {
+    const read = await readRelayRecord(store, call.key, work => budget.run(work))
+    assertRecordedCall(read, call.of, call)
+    const record = relayCallRecord(read, call.of)
+    if (!record) return undefined
+    // Signed by this account for the forwarder it names: that one may be the forwarder the deployment had before.
+    await assertForwardAttempt(record.attempt, wallet.chain.id, {forwarder: record.attempt.forwarder, from, to: call.to, data: call.data})
+    return record
+  }
 
+  /** Where a call stands, with the record that says so. */
+  type Standing = {receipt: RelayReceipt; record: RelayCallRecord} | {again: Fence; record: RelayCallRecord} | undefined
   /**
-   * Where a call stands before anything is signed for it, read from the chain inside a turn of the
-   * lane. First the requests of this very call: the ones the lane knows, then the one the store
-   * offers. They answer for the call, whatever else is in its way: another request of the signer can
-   * only hold it up, and a call with a signed request of its own is never reported as one that has none. Resolves to the receipt of this very call when it already
-   * executed (and leaves it standing: whoever tells the caller lifts it), to the signed request to
-   * send again when it is undecided and may be re-sent, and to nothing when the call is free to be
-   * signed. Throws when the call may not go on.
-   * With `look`, a request of this call that can no longer run and is not accounted for does not
-   * become this submitter's: asking alone must not keep it from signing other calls.
+   * Where a call stands before anything is signed for it, read inside a turn of the lane. Its own
+   * record answers first: another request of the signer can only hold the call up, and a call with a
+   * signed request of its own is never reported as one that has none. Resolves to the receipt when
+   * the operation ran, to the signed request to send again when it is undecided and may be re-sent,
+   * and to nothing when the call is free to be signed. Throws when the call may not go on.
+   * With `look`, the request does not become this submitter's to report: asking changes nothing.
    */
-  async function stands(lane: RelayLane<Fence>, budget: Scope, chainId: number, to: Address, data: Hex, label: string, look: boolean): Promise<{receipt: RelayReceipt; fence?: Fence} | {again: Fence} | undefined> {
-    outstanding()
-    const unknown = (of: Fence, error: unknown): RelayOutcomeUnknownError => error instanceof RelayOutcomeUnknownError && error.attempt === of.attempt ? error
-      : new RelayOutcomeUnknownError(of.attempt, error instanceof Error ? error.message : String(error))
-    // This call has a request whose outcome is not known: it is the signer's, here and in every later call.
-    const own = (fence: Fence): void => {
-      if (!look) {
-        if (held && held !== fence) owed.add(held)
-        held = fence
+  async function stands(lane: RelayLane<Fence>, budget: Scope, call: Call, look: boolean): Promise<Standing> {
+    const fenced = lane.fence?.key === call.key ? lane.fence : undefined
+    const record = await recorded(call, budget)
+    if (record?.receipt) {
+      if (fenced) liftRelayLaneFence(laneKey, fenced)
+      return {receipt: record.receipt, record}
+    }
+    // This process sent a request for the operation, and the store no longer has it: nothing may take its place.
+    if (fenced && fenced.attempt.id !== record?.attempt.id) throw new RelayOutcomeUnknownError(fenced.attempt, 'The relay store no longer returns the record of this request')
+    let again: {fence: Fence; record: RelayCallRecord} | undefined
+    if (record && lower(record.attempt.forwarder) !== lower(cfg.forwarder)) {
+      // The deployment has another forwarder now, with nonces of its own. The earlier request is judged where it was
+      // signed for, and is never sent through this one.
+      const result = await reconcile(chain, record.attempt, budget, finality).catch((error: unknown) => { throw unknownOf(record.attempt, error) })
+      if (result.receipt) return {receipt: result.receipt, record}
+      if (!isDecided(result)) throw new RelayOutcomeUnknownError(record.attempt, 'It was signed for another forwarder')
+    } else if (record) {
+      const fence: Fence = fenced ?? {attempt: record.attempt, key: call.key}
+      const own = (canRun: boolean): void => {
+        if (!look) held = fence
+        if (!canRun) liftRelayLaneFence(laneKey, fence)
+        else lane.fence ??= fence
       }
-      if (lane.fence === undefined) lane.fence = fence
-    }
-    let again: Fence | undefined
-    for (const fence of new Set([held, lane.fence, ...lane.untold])) {
-      if (!fence || !sameCall(fence.attempt, to, data, label)) continue
-      let result: RelayReconciliation
-      try { result = await reconcile(chain, fence.attempt, budget, finality) } catch (error) { own(fence); throw unknown(fence, error) }
-      if (result.receipt) return {receipt: result.receipt, fence}
-      if (result.reverted) { decide(fence); throw new RelayExecutionRevertedError(fence.attempt, result.reverted) }
-      if (result.expired || result.superseded) { decide(fence); continue }
-      // The nonce is spent and its log is out of reach: unknown execution never authorizes a replacement of the same call.
-      if (result.unresolvable) { own(fence); throw new RelayOutcomeUnknownError(fence.attempt) }
-      again = fence
-    }
-    // The request of another call that can still run, or may: nothing is signed while it stands.
-    let blocked: {by: {id: Hex; deadline: number}; reason?: string} | undefined
-    for (const fence of new Set([held, lane.fence])) {
-      if (!fence || fence === again || sameCall(fence.attempt, to, data, label)) continue
-      const holder = held === fence, by = {id: fence.attempt.id, deadline: fence.attempt.request.deadline}
       let result: RelayReconciliation
       try { result = await reconcile(chain, fence.attempt, budget, finality) } catch (error) {
-        // Not read, or read with the nonce spent and nothing to show by what.
-        if (!spentUnproven.has(error as object)) blocked ??= {by, reason: `it could not be read from the chain: ${error instanceof Error ? error.message : String(error)}`}
-        else if (holder) throw error
-        continue
+        own(!spentUnproven.has(error as object))
+        throw unknownOf(fence.attempt, error)
       }
-      // It ran, and this call is not the one to tell: the same call and `reconcile()` still report it.
-      if (result.receipt || result.reverted) remember(lane, fence)
-      else if (result.expired || result.superseded) decide(fence)
-      // The submitter that signed a request it cannot account for signs nothing more.
-      else if (result.unresolvable) { if (holder) throw new RelayOutcomeUnknownError(fence.attempt) }
-      else {
-        // Undecided, with its nonce unused: it can still run.
-        if (lane.fence === undefined) lane.fence = fence
-        blocked ??= {by}
-      }
+      if (result.receipt) { liftRelayLaneFence(laneKey, fence); return {receipt: result.receipt, record} }
+      // The nonce is spent and its log is out of reach: unknown execution never authorizes a replacement.
+      if (result.unresolvable) { own(false); throw new RelayOutcomeUnknownError(fence.attempt) }
+      // It had no effect and can have none: what is signed next serves the same operation.
+      if (isDecided(result)) release(fence)
+      else { own(true); again = {fence, record} }
     }
-    // The store is asked even so: "nothing of this call was signed" is true only when it has no record either.
-    if (!again) {
-      // A record of this call that is still being written comes first: written later, it would replace the record of what is signed next.
-      for (const write of lane.writes) if (sameCall(write.attempt as RelayAttempt, to, data, label)) await budget.run(() => write.ended)
-      const from = wallet.account.address
-      const previous = await budget.run(async () => cfg.resumeAttempt?.({chainId, forwarder: cfg.forwarder, from, to, data, label}))
-      if (previous) {
-        await assertForwardAttempt(previous, chainId, {forwarder: cfg.forwarder, from, to, data})
-        const fence: Fence = {attempt: Object.freeze({...previous, request: Object.freeze({...previous.request})}), decided: false}
-        let result: RelayReconciliation
-        try { result = await reconcile(chain, fence.attempt, budget, finality) } catch (error) { own(fence); throw unknown(fence, error) }
-        if (result.receipt) return {receipt: result.receipt}
-        if (result.unresolvable) { own(fence); throw new RelayOutcomeUnknownError(fence.attempt) }
-        // A request that reverted inside a batch spent its nonce and had no effect, and one that expired or lost its nonce to another request never ran: each may be replaced.
-        if (!result.expired && !result.reverted && !result.superseded) again = fence
+    const other = lane.fence
+    if (other && other.key !== call.key) {
+      let blocked: string | true | undefined = true
+      try {
+        const result = await reconcile(chain, other.attempt, budget, finality)
+        // It ran or never can: its own operation reads the result from its record.
+        if (isDecided(result) || result.unresolvable) blocked = undefined
+      } catch (error) {
+        blocked = spentUnproven.has(error as object) ? undefined : `it could not be read from the chain: ${error instanceof Error ? error.message : String(error)}`
       }
+      if (blocked === undefined) liftRelayLaneFence(laneKey, other)
+      else if (again) throw new RelayOutcomeUnknownError(again.fence.attempt, `The signer is held by another undecided request (${other.attempt.id})`)
+      else throw new RelaySignerBusyError({id: other.attempt.id, deadline: other.attempt.request.deadline}, blocked === true ? undefined : blocked)
     }
-    if (blocked) throw again ? new RelayOutcomeUnknownError(again.attempt, `The signer is held by another undecided request (${blocked.by.id})`) : new RelaySignerBusyError(blocked.by, blocked.reason)
     if (!again) return undefined
-    // Whoever sent it and whenever: from here on it fences the signer in this process.
-    take(lane, again)
-    if (!cfg.sponsorship && !session) throw new RelayOutcomeUnknownError(again.attempt)
-    return {again}
+    lane.fence = again.fence
+    if (!cfg.sponsorship && !session) throw new RelayOutcomeUnknownError(again.fence.attempt)
+    return {again: again.fence, record: again.record}
   }
 
   /**
-   * Where a call stands, without signing or sending anything: what `submit` would decide for it
-   * from the fence and from the stored attempt, read under the same turn of the signer's lane.
-   * Throws exactly what `submit` would throw before signing (`RelayOutcomeUnknownError`,
-   * `RelaySignerBusyError`, `RelayExecutionRevertedError`). An executed request of this call is
-   * left as it is, so that `submit` still returns its receipt.
+   * Where a named call stands, without signing or sending anything: what `submit` would decide for
+   * it from its record and the chain, read under the same turn of the signer's queue. Throws exactly
+   * what `submit` would throw before signing (`RelayOperationConflictError`,
+   * `RelayOutcomeUnknownError`, `RelaySignerBusyError`).
    * @param to Target of the call.
    * @param data Calldata of the call.
-   * @param label Operation label; the submitter's default when omitted.
+   * @param options The operation's name, as for `submit`.
    */
-  const standing = (to: Address, data: Hex, label?: string): Promise<RelayCallStanding> => inRelayLane<Fence, RelayCallStanding>(laneKey, async lane => {
-    const budget = scope(timeout)
-    try {
-      const found = await stands(lane, budget, await onChain(budget), to, data, label ?? cfg.label ?? '', true)
-      return !found ? {state: 'free'} : 'receipt' in found ? {state: 'executed', receipt: found.receipt} : {state: 'resumes'}
-    } finally { budget.close() }
-  })
+  const standing = async (to: Address, data: Hex, options: RelaySubmitOptions): Promise<RelayCallStanding> => {
+    const call = callOf(to, data, options)
+    return inRelayName(call.key, () => inRelayLane<Fence, RelayCallStanding>(laneKey, async lane => {
+      const budget = scope(timeout)
+      try {
+        const found = await onChain(budget).then(() => stands(lane, budget, call, true)).catch((error: unknown) => { throw ownFailure(lane, call, error) })
+        if (!found) return {state: 'free'}
+        const kept = found.record.context ? {context: {...found.record.context}} : {}
+        return 'receipt' in found ? {state: 'executed', receipt: found.receipt, ...kept} : {state: 'resumes', ...kept}
+      } finally { budget.close() }
+    }))
+  }
 
   /**
-   * Forward one call.
+   * Forward one named call, and return the verified receipt of the request in which it executed.
    * @param to Target of the call.
    * @param data Calldata of the call.
-   * @param label Operation label; the submitter's default when omitted.
-   * @param journal Awaited once, before anything new is signed or sent and before an earlier result
-   * of this call is returned, for an application that records the step. It is not called when the
-   * call is refused with nothing of its own signed (`RelaySignerBusyError`, or a chain or store that
-   * could not be read), so such a step is never recorded. It is called before
-   * `RelayOutcomeUnknownError` for an earlier request of this very call. Its failure ends the call.
+   * @param options The operation's name, and what is shown and recorded with it.
    */
-  const submit = (to: Address, data: Hex, label?: string, journal?: () => Promise<void>): Promise<RelayReceipt> =>
-    inRelayLane<Fence, RelayReceipt>(laneKey, lane => forward(lane, to, data, label ?? cfg.label ?? '', journal))
+  const submit = async (to: Address, data: Hex, options: RelaySubmitOptions): Promise<RelayReceipt> => {
+    const call = callOf(to, data, options), journal = options.journal
+    const turn = () => inRelayName(call.key, () => inRelayLane<Fence, RelayReceipt>(laneKey, async lane => {
+      const {receipt, record} = await forward(lane, call, journal)
+      // The operation ran, whatever the store does now: its signed request is saved, and the chain gives the result again.
+      // Reporting a failure here would make a payment that happened look like one that did not.
+      if (!record.receipt) {
+        const limit = scope(Math.min(timeout, 30_000))
+        await saveRelayRecord(store, call.key, {...record, receipt}, work => limit.run(work)).catch(() => {}).finally(() => limit.close())
+      }
+      return receipt
+    }))
+    return waits ? store.around(call.of.operation, turn) : turn()
+  }
 
-  async function forward(lane: RelayLane<Fence>, to: Address, data: Hex, label: string, journal?: () => Promise<void>): Promise<RelayReceipt> {
+  async function forward(lane: RelayLane<Fence>, call: Call, journal?: () => Promise<void>): Promise<{receipt: RelayReceipt; record: RelayCallRecord}> {
+    const {to, data, label} = call
     const budget = scope(timeout)
     let attempt: RelayAttempt | undefined
+    let record: RelayCallRecord | undefined
     // The fence of the request this call sends, from the moment before an endpoint receives it.
     let fence: Fence | undefined
     // Whether the forward route was sent the request in this call: from then on a failure leaves its outcome unknown.
     let forwarded = false
     // Set when the request was seen mined in a block newer than the required finality.
     let notFinal: string | undefined
-    const release = (): void => { forwarded = false; if (fence) decide(fence) }
     // A verified result releases the signer: executed, executed-and-reverted in a batch, expired unused, or its nonce spent by another request.
-    const settled = (of: RelayAttempt, result: RelayReconciliation): RelayReceipt | undefined => {
-      if (result.receipt) { release(); return result.receipt }
-      if (result.reverted) { release(); throw new RelayExecutionRevertedError(of, result.reverted) }
-      if (result.expired) { release(); throw new Error('Forward request expired without execution') }
-      if (result.superseded) { release(); throw new RelaySupersededError(of, result.superseded.txHash) }
+    const over = (): void => { forwarded = false; if (fence) release(fence) }
+    const ran = (receipt: RelayReceipt): {receipt: RelayReceipt; record: RelayCallRecord} => { over(); return {receipt, record: record!} }
+    const settled = (of: RelayAttempt, result: RelayReconciliation): {receipt: RelayReceipt; record: RelayCallRecord} | undefined => {
+      if (result.receipt) return ran(result.receipt)
+      if (result.reverted) { over(); throw new RelayExecutionRevertedError(of, result.reverted) }
+      if (result.expired) { over(); throw new Error('Forward request expired without execution') }
+      if (result.superseded) { over(); throw new RelaySupersededError(of, result.superseded.txHash) }
       return undefined
     }
-    // The request is about to leave this process: it fences the signer until the chain decides it.
+    // The request is about to leave this process: it holds the signer until the chain decides it.
     const raise = (of: RelayAttempt): void => {
       if (fence) fence.attempt = of
-      else fence = {attempt: of, decided: false}
-      take(lane, fence)
+      else fence = {attempt: of, key: call.key}
+      lane.fence = held = fence
+    }
+    // The journal has a limit of its own: a chain that used up this call's time must not keep the step from being recorded.
+    const step = async (): Promise<void> => {
+      if (!journal) return
+      const own = scope(timeout)
+      // It writes too, to a record of the application's: the call does not end before it either.
+      try { await own.run(() => store.hold(call.of.operation, (async () => journal())())) } finally { own.close() }
     }
     try {
-      const chainId = await onChain(budget)
-      const from = wallet.account.address
-      // The journal has a limit of its own: a chain that used up this call's time must not keep the step from being recorded.
-      const step = async (): Promise<void> => {
-        if (!journal) return
-        const own = scope(timeout)
-        try { await own.run(journal) } finally { own.close() }
-      }
-      const found = await stands(lane, budget, chainId, to, data, label, false).catch(async (error: unknown) => {
+      const [chainId, found] = await (async () => [await onChain(budget), await stands(lane, budget, call, false)] as const)().catch(async (thrown: unknown) => {
+        const error = ownFailure(lane, call, thrown)
         // The step has a signed request: the application records it before it learns that its outcome is unknown.
         // A journal that fails here does not hide that outcome, which the error carries with the request.
-        if (error instanceof RelayOutcomeUnknownError && sameCall(error.attempt, to, data, label)) await step().catch(() => {})
+        if (error instanceof RelayOutcomeUnknownError) await step().catch(() => {})
         throw error
       })
-      // Recorded before the result is told: a journal that fails leaves the result to be asked for again.
       await step()
-      if (found && 'receipt' in found) { if (found.fence) decide(found.fence); return found.receipt }
+      if (found && 'receipt' in found) {
+        if (held?.key === call.key) held = undefined
+        return {receipt: found.receipt, record: found.record}
+      }
       // It left this process before: until the chain decides it, no failure below says that nothing was sent.
-      if (found) { fence = found.again; attempt = fence.attempt; forwarded = true }
+      if (found) { fence = held = found.again; attempt = fence.attempt; record = found.record; forwarded = true }
       const candidates = cfg.approvals.slice(0, attempts)
       // The endpoint of a provider that authenticates and advertises the forward route, or nothing.
       const authenticate = async (approval: ServiceApproval): Promise<string | undefined> => {
@@ -1021,34 +1034,49 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
         if (!session.current({intent})) await budget.beyond(RELAY_SESSION_PRESENT_LIMIT_MS, sessionLimit(session, 'The relay session did not present within its limit'), signal => session.acquire({signal, intent}))
       }
       if (!attempt) {
-      const fromBlock = await budget.run(() => chain.client.getBlockNumber({cacheTime: 0}))
-      const nonce = await budget.run(() => chain.client.readContract({address: cfg.forwarder, abi: relayForwarderAbi, functionName: 'nonces', args: [from]}))
-      // The inner call is estimated without an ABI, so viem cannot name a custom error; decode it, or a
-      // deployment that refuses the write (CommitRevealRequired(), say) reads as an unexplained revert.
-      const estimate = await budget.run(() => chain.client.estimateGas({account: from, to, data}))
-        .catch(e => {throw revertError(e, 'relay: the inner call reverts at estimation')})
-      const gas = estimate + estimate / 4n + 10_000n
-      if (nonce > BigInt(Number.MAX_SAFE_INTEGER) || gas > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Relay nonce or gas exceeds the exact JSON integer range')
-      // A separate signing limit extends the signed deadline by that limit: however long the wallet takes, 300 s remain to relay.
-      const request: RelayAttempt['request'] = {from, to, value: '0', gas: Number(gas), nonce: Number(nonce),
-        deadline: Math.floor(Date.now() / 1000) + 300 + (signTimeout === undefined ? 0 : Math.ceil(signTimeout / 1000)), data, signature: '0x', label}
-      const unsigned = {chainId, forwarder: cfg.forwarder, request}
-      const abortable = cfg.signer?.signTypedData?.bind(cfg.signer)
-      const sign = (signal: AbortSignal): Promise<Hex> => abortable ? abortable(typed(unsigned), signal) : wallet.signTypedData({account: wallet.account, ...typed(unsigned)})
-      // With its own limit, signing runs with the relay clock stopped; the full relay budget starts once the signature is in.
-      const signature = signTimeout === undefined ? await budget.run(() => sign(budget.signal))
-        : await budget.beyond(signTimeout, 'The wallet did not sign the forward request within the signing limit', sign)
-      if (abortable && (typeof signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(signature) ||
-          (await recoverAddress({hash: hashTypedData(typed(unsigned)), signature})).toLowerCase() !== from.toLowerCase())) throw new Error('The abortable signer did not return a signature by the relay wallet account')
-      request.signature = signature
-      attempt = Object.freeze({...unsigned, request: Object.freeze(request), fromBlock: fromBlock.toString(), id: hashTypedData(typed(unsigned))})
+        const fromBlock = await budget.run(() => chain.client.getBlockNumber({cacheTime: 0}))
+        // At that very block: a node behind it must refuse, not answer with a nonce that is already spent.
+        const nonce = await budget.run(() => chain.client.readContract({address: cfg.forwarder, abi: relayForwarderAbi, functionName: 'nonces', args: [from], blockNumber: fromBlock}))
+        // The inner call is estimated without an ABI, so viem cannot name a custom error; decode it, or a
+        // deployment that refuses the write (CommitRevealRequired(), say) reads as an unexplained revert.
+        const estimate = await budget.run(() => chain.client.estimateGas({account: from, to, data}))
+          .catch(e => {throw revertError(e, 'relay: the inner call reverts at estimation')})
+        const most = estimate + estimate / 4n + 10_000n
+        if (nonce > BigInt(Number.MAX_SAFE_INTEGER) || most + BigInt(GAS_MARKS) > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Relay nonce or gas exceeds the exact JSON integer range')
+        // A separate signing limit extends the signed deadline by that limit: however long the wallet takes, 300 s remain to relay.
+        const request: RelayAttempt['request'] = {from, to, value: '0', gas: Number(most), nonce: Number(nonce),
+          deadline: Math.floor(Date.now() / 1000) + 300 + (signTimeout === undefined ? 0 : Math.ceil(signTimeout / 1000)), data, signature: '0x', label}
+        const unsigned = {chainId, forwarder: cfg.forwarder, request}
+        // Two requests with equal fields have one digest, and the second would read as the first. Equal nonces happen when a
+        // node that is a block behind answers, and after a restart beside a request that is still out. The mark keeps the
+        // digests of one process apart, and the claim those of every process that uses the store under one lock: the chain
+        // then shows that the second request lost its nonce.
+        for (let tries = 0; ; tries++) {
+          request.gas = Number(most) + nextGasMark()
+          if (await claimRelayRequest(store, {chainId, forwarder: cfg.forwarder, id: hashTypedData(typed(unsigned))}, call.of, work => budget.run(work))) break
+          if (tries === 99) throw new Error('The relay store gives every request of this call to another operation')
+        }
+        const abortable = cfg.signer?.signTypedData?.bind(cfg.signer)
+        const sign = (signal: AbortSignal): Promise<Hex> => abortable ? abortable(typed(unsigned), signal) : wallet.signTypedData({account: wallet.account, ...typed(unsigned)})
+        // With its own limit, signing runs with the relay clock stopped; the full relay budget starts once the signature is in.
+        const signature = signTimeout === undefined ? await budget.run(() => sign(budget.signal))
+          : await budget.beyond(signTimeout, 'The wallet did not sign the forward request within the signing limit', sign)
+        if (abortable && (typeof signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(signature) ||
+            (await recoverAddress({hash: hashTypedData(typed(unsigned)), signature})).toLowerCase() !== from.toLowerCase())) throw new Error('The abortable signer did not return a signature by the relay wallet account')
+        request.signature = signature
+        attempt = Object.freeze({...unsigned, request: Object.freeze(request), fromBlock: fromBlock.toString(), id: hashTypedData(typed(unsigned))})
       }
       let body: Uint8Array = new TextEncoder().encode(JSON.stringify(attempt.request))
       if (body.length > 65_536) throw new Error('Relay request too large')
       // The application can durably store this handle before any endpoint receives it.
-      const persist = cfg.persistAttempt ?? options.persistAttempt
-      const store = async (of: RelayAttempt): Promise<void> => { if (persist) await budget.run(() => inRelayLaneStore(laneKey, of, () => persist(of))) }
-      await store(attempt)
+      // Read back as well: a store that loses a record is found out while nothing has been sent.
+      const keep = async (of: RelayAttempt): Promise<void> => {
+        const context = record ? record.context : call.context
+        const next: RelayCallRecord = {schemaVersion: 1, kind: 'call', ...call.of, attempt: of, ...(context ? {context} : {})}
+        await keepRelayRecord(store, call.key, next, work => budget.run(work))
+        record = next
+      }
+      if (!found) await keep(attempt)
       let contacted = false
       let refusal: string | undefined
       // One re-presentation per request: a second voucher refusal is a refusal, not a loop.
@@ -1090,7 +1118,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
           body = new TextEncoder().encode(JSON.stringify({...attempt.request, voucher: attempt.voucher}))
           if (body.length > 65_536) throw new Error('Relay request too large')
           // The voucher and original forward signature are retained together before any gas can be spent.
-          await store(attempt)
+          await keep(attempt)
         }
         // With a relay session the body carries the session's current voucher and this request's
         // proof. The signed request itself never changes: the same signature goes out under every voucher.
@@ -1164,7 +1192,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
             if (status.state === 'mined' && /^0x[0-9a-fA-F]{64}$/.test(status.tx_hash ?? '')) {
               // The relayer's word is only a pointer: the transaction is read and matched on the trusted chain.
               const verdict = await verifiedOutcome(chain, attempt, status.tx_hash!, budget, finality)
-              if (verdict && 'receipt' in verdict) { release(); return verdict.receipt }
+              if (verdict && 'receipt' in verdict) return ran(verdict.receipt)
               if (verdict && 'reverted' in verdict) reverted = verdict.reverted
               if (verdict && 'notFinal' in verdict) notFinal = verdict.notFinal
             }
@@ -1180,7 +1208,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
             // A lost or unreadable status fails over to the next provider; the last one is reconciled on chain.
             if (index < candidates.length - 1) break
           }
-          if (reverted) { release(); throw new RelayExecutionRevertedError(attempt, reverted) }
+          if (reverted) { over(); throw new RelayExecutionRevertedError(attempt, reverted) }
           const result = await reconcile(chain, attempt, budget, finality)
           const done = settled(attempt, result)
           if (done) return done
@@ -1202,18 +1230,18 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
     }
   }
   return {submit, standing,
-    /** The request this submitter signed or took over and whose outcome nobody was told: the undecided one, else one that ran while another call was being made. */
-    pendingAttempt: (): RelayAttempt | undefined => outstanding()?.attempt,
-    /** Read the outcome of the request that `pendingAttempt()` names from the chain; a verified result releases the signer for the whole process. Several requests can be owed: call it until it returns `undefined`. */
+    /** The request this submitter signed or took over and whose outcome it has not reported yet. */
+    pendingAttempt: (): RelayAttempt | undefined => held?.attempt,
+    /** Read the outcome of the request that `pendingAttempt()` names from the chain, without signing or sending. A verified result releases the signer for the whole process. */
     async reconcile(): Promise<RelayReconciliation | undefined> {
-      const current = outstanding()
+      const current = held
       if (!current) return undefined
       const budget = scope(30_000)
       try {
         if (await budget.run(() => chain.client.getChainId()) !== current.attempt.chainId) throw new Error('Relay reconciliation domain or request mismatch')
         const result = await reconcile(chain, current.attempt, budget, finality)
         // Only verified execution, a verified revert inside a batch, a proven unused expired nonce or a nonce another request spent releases the signer.
-        if (result.receipt || result.expired || result.reverted || result.superseded) decide(current)
+        if (isDecided(result)) release(current)
         return result
       } finally { budget.close() }
     },

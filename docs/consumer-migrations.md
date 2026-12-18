@@ -111,11 +111,32 @@ before authorizing another operation. See [relay recovery](chain.md#recover-regi
 
 ## Relay every write
 
-Raw relay calls, relay sessions, a separate signing limit, required finality and batch
-confirmation are additions: a submitter configured as before signs, sends and recovers as
-before, and a persisted `RelayAttempt` of an earlier release still resumes when it is the
-record of one operation (below). Some results are reported differently without any new
-option:
+**A relayed call now needs a name and a store.** This is the one change that every
+application with a relay must make; an application without a relay changes nothing.
+
+1. Replace `persistAttempt` and `resumeAttempt` in the relay configuration by one `store`
+   with `load(key)` and `save(key, record)` (see [The store](chain.md#the-store)). An
+   `ApplicationStore` is one. The application layer (`/app`) uses the store you already pass.
+2. Give every relayed write a name: `operation` in the arguments of `createSlot` and
+   `createSlotCommitReveal`, and as the last argument of every other method
+   (`fundSlot(slotId, amount, {operation: row.id})`). Use the id of the work in your own
+   records, and the same one for every retry.
+3. After any failure, make the same call again under the same name. Remove code that
+   decided by itself whether to pay again.
+4. A call to `submit` of `createRegisteredRelaySubmitter` takes
+   `{operation, label?, journal?}` in place of its label. The type `RelayIntent`, the
+   argument of the old `resumeAttempt`, is gone; `RelayStore` describes the store.
+
+Before you upgrade, let every relayed call of the old version end, and read each
+`RelayAttempt` your own store still holds as undecided with `reconcileRelayAttempt`. The new
+version does not look into your old records: a retry of such a call under a new name would be
+a new operation.
+
+Why: the SDK used to take two calls with the same target and calldata for one operation or
+for two by guessing, and a retry could pay twice. See
+[Name every relayed call](chain.md#name-every-relayed-call).
+
+The rest are additions, or results that are reported differently without any new option:
 
 - A request the relayer sent in a forwarder batch (`executeBatch`) is now confirmed. It
   used to end in `RelayOutcomeUnknownError` although it had executed.
@@ -136,26 +157,29 @@ option:
   used to collide on one forwarder nonce now run one after the other.
 - A request left undecided now holds its signer for the whole process, not only for the
   submitter that signed it. Another submitter or write client used to sign the same
-  forwarder nonce again. A request that ran while another call was being made is still
-  reported, by the same call or by `reconcileRelay()`. Now the same call returns the first request's result, or ends in
-  `RelayOutcomeUnknownError` for it while it is undecided. Another call ends in the new
+  forwarder nonce again. Now the same operation returns the first request's result, or ends in
+  `RelayOutcomeUnknownError` for it while it is undecided. Another operation ends in the new
   `RelaySignerBusyError` while the request can still run: nothing of that call was signed
   or sent, and `blocking` names the request and its deadline. Handle the new class where
   you handle `RelayOutcomeUnknownError`; it does not extend it, and there is no attempt to
   reconcile for it. With per-request `sponsorship` the signer is held from the
   voucher-intent request on, so a consent the user declines holds it until the signed
   request has expired (at most 300 s, plus `signTimeoutMs`).
-- Without a relay, two things change. `redeemTsra` calls of one owner run one after the
+- `createSlot` and `createSlotCommitReveal` through a relay save `slotId`, `salt` and
+  `ruleSalt` under the operation's name before anything is signed, so a retry continues the
+  same creation. A retry with newly generated values used to pay a second creation deposit.
+- Some things change without a relay too. A creation whose `recovery.commitTx` is saved is no
+  longer refused because too few keepers are active today: its draw was fixed when the commit ran. A
+  prepared creation on a node that does not show the paid commitment yet ends in a retryable
+  error; it used to say that the saved creation does not match. `lockKeyRotation` of the application layer reports a slot
+  that is both locked and cancelled as `already-locked`; it used to throw `cancelled`. A hand-off step or a rotation lock that is confirmed and
+  cannot be read back now ends in `not-confirmed`, which names the transaction, instead of the
+  node's bare error. `redeemTsra` calls of one owner run one after the
   other across the write clients of a process, as `fundSlot` calls already did, so a wallet
   prompt that nobody answers holds the next one. `wallet.transfer` reads a second key,
-  `relay-attempt-<id>`, for a name it has no record of: a store must answer an unknown key
+  `relay-<digest>`, for a name it has no record of: a store must answer an unknown key
   with nothing and not throw. `TasraWriteClient` has new methods and `reconcileRelay()`
   returns a wider type, so a hand-written stand-in for it needs them to compile.
-- A stored `RelayAttempt` is the record of one operation. A store that answers
-  `resumeAttempt` from every call it ever saw makes a later identical call return the
-  earlier result. Drop a record once you have durably recorded the result the SDK
-  returned, or key the store by your own operation id. See
-  [What a stored attempt is](chain.md#what-a-stored-attempt-is).
 - A stored attempt is checked before it is trusted: its shape, its chain, its `id` as the
   digest of its request, and its sender's signature. `reconcileRelayAttempt` also asks a
   contract of the deployment whether it trusts the record's forwarder, so its chain reader
@@ -166,8 +190,8 @@ option:
   record. It used to read `unresolvable` once the head was more than 10,000 blocks past
   `fromBlock`. A nonce spent in a block past the deadline reads `superseded`. A log that
   was not found still decides nothing.
-- `wallet.transfer` refuses a name under which a relayed call was signed and is not yet
-  recorded as done. Make the relayed call again under that name to complete it.
+- `wallet.transfer` refuses a name that a relayed call has taken and that is not yet
+  recorded as done, also when nothing was signed for that call yet. Make the relayed call again under that name to complete it.
 - `redeemTsra` holds its approve and its redeem together: a second `redeemTsra`,
   `fundSlot` or creation deposit of the same owner for the same spender waits for it.
 - A closed relay session requests nothing more, and a status refresh that was given up
@@ -191,10 +215,7 @@ The write client and the application layer relay more, and only when asked to:
   `fundSlot`, `redeemTsra` and the slot creation deposit into a relayed permit. Without
   `raw` those approvals are sent by the wallet as before. `RelayConfig` is now an interface
   that extends `RegisteredRelayConfig`; code that named either type keeps compiling.
-  `raw` takes two callbacks, both required: `persistAttempt(record)` stores a
-  `RelayPermitRecord` (the signed request and its permit) and
-  `resumeAttempt({chainId, token, owner})` returns the last one stored for that owner and
-  token. Keep one record per owner, token and chain; there is nothing to delete. With `raw`
+  The signed permits are kept in the same `store`. With `raw`
   an allowance that already covers the amount is used and no permit is signed, and the
   forwarded call is asked where it stands before its allowance is signed.
 - `setApprovalPolicy`, the application-level `lockKeyRotation`, `createPreparedSlot`,

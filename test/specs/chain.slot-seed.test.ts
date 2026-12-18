@@ -7,7 +7,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {concat, createWalletClient, defineChain, http, keccak256, toHex, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {requestSlotSeed} from '../../src/chain/slotSeed.js'
 import {SlotRevealNotYetError, SlotSeedUnavailableError} from '../../src/chain/commitmentRecovery.js'
 import {resolveAccountantUrls, ACCOUNTANT_TAG} from '../../src/chain/discovery.js'
@@ -17,7 +17,7 @@ import {onPausedClock, settledError, settledValue} from '../support/pausedClock.
 
 const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn()}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt})}))
-vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit})}))
+vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})})}))
 
 const address = `0x${'11'.repeat(20)}` as const
 const hash = (v: string) => `0x${v.repeat(32)}` as Hex
@@ -107,7 +107,7 @@ function writer(relay: boolean) {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
   const direct = vi.spyOn(wallet, 'writeContract').mockResolvedValue(hash('10'))
-  const w = createTasraWriteClient({
+  const w = createNamedWriteClient({
     rpcUrl: 'http://localhost:1', wallet,
     addresses: {KeyRegistry: address, ThresholdRandomBeacon: address, ServiceRegistry: address},
     ...(relay ? {relay: {forwarder: address, approvals: [{chainId: 31337, registry: address, serviceId: hash('02'), owner: address, serviceType: 0, revision: 1n, manifestHash: hash('03')}], transport: {request: vi.fn(), relayRequest: vi.fn()}}} : {}),
@@ -130,7 +130,7 @@ beforeEach(() => {
     throw new Error(`Unexpected read ${functionName}`)
   })
   mocks.receipt.mockResolvedValue({status: 'success'})
-  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, label: string) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
+  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, {label}: {label: string}) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
 })
 
 it('reveals with the seed instead of waiting for the target epoch', async () => {
@@ -184,7 +184,7 @@ it('refuses the removed beacon-epoch path (slotSeed: false) before any request o
 //    nonce is the defect that wedges every later write by this signer.
 it('rethrows a failed seeded reveal under a relay rather than falling back', async () => {
   vi.stubGlobal('fetch', fleet({'http://a': {status: 200, body: {commitment: COMMITMENT, digest: DIGEST, signature: SIG}}}))
-  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, label: string) => {
+  mocks.submit.mockImplementation(async (_to: unknown, _data: unknown, {label}: {label: string}) => {
     if (label === 'commitKeySlot') return {id: hash('08'), txHash: hash('09')}
     throw new Error('relay: reveal reverted')
   })

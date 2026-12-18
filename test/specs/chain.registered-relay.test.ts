@@ -9,6 +9,8 @@ import {assertRelayVoucherIntent, assertRelayVoucher, type RelayVoucher, type Re
 import {requestHash} from '../../src/oid4vp/binding.js'
 import {hexToBytes, bytesToHex} from '../../src/crypto/hex.js'
 import {onPausedClock, settledError} from '../support/pausedClock.js'
+import {RelayOperationConflictError} from '../../src/chain/relayOperation.js'
+import {createSelfNamedSubmitter} from '../support/selfNamedRelay.js'
 
 vi.mock('../../src/chain/serviceIdentity.js', async original => ({...await original<typeof import('../../src/chain/serviceIdentity.js')>(), authenticateApprovedService: vi.fn()}))
 
@@ -48,7 +50,7 @@ function harness() {
     if (body) { bodies.push(body); request = JSON.parse(new TextDecoder().decode(body)); nonce = 1n; return encode({state: 'queued'}) }
     return encode({id: 'ignored', state: 'unknown'})
   })}
-  const submitter = (overrides: Partial<Parameters<typeof createRegisteredRelaySubmitter>[1]> = {}) => createRegisteredRelaySubmitter(chain,
+  const submitter = (overrides: Partial<Parameters<typeof createSelfNamedSubmitter>[1]> = {}) => createSelfNamedSubmitter(chain,
     // timeoutMs bounds how long the LAST provider is watched; fixtures that never execute end there.
     {approvals: [approval('01'), approval('02')], forwarder, transport, attemptMs: 1, pollMs: 10, timeoutMs: 300, ...overrides}, wallet)
   return {chain, client, wallet, sign, transport, bodies, submitter,
@@ -141,7 +143,7 @@ describe('user-class sponsored relay writes', () => {
 
   it('requires durable storage and an independently approved slot', () => {
     const h = harness()
-    expect(() => h.submitter({sponsorship: {slotId: sponsorSlot, authorize: async () => { throw new Error('unused') }}})).toThrow('durable persistence')
+    expect(() => createRegisteredRelaySubmitter({} as never, {approvals: [], forwarder: target, transport: h.transport, sponsorship: {slotId: sponsorSlot, authorize: async () => { throw new Error('unused') }}} as never, {} as never)).toThrow('needs `store`')
     expect(() => h.submitter({sponsorship: {slotId: hash('00'), authorize: async () => { throw new Error('unused') }}, persistAttempt: async () => {}})).toThrow('approved slot')
   })
 
@@ -438,7 +440,7 @@ describe('durable application relay recovery', () => {
     expect((await resumed.submit(target, '0x12345678')).txHash).toBe(txHash)
     expect(h.sign).toHaveBeenCalledTimes(1)
     expect(h.bodies).toHaveLength(1)
-    await expect(h.submitter({resumeAttempt: async () => saved}).submit(target, '0x99999999')).rejects.toThrow(/does not match/)
+    await expect(h.submitter({resumeAttempt: async () => saved}).submit(target, '0x99999999')).rejects.toBeInstanceOf(RelayOperationConflictError)
     expect(h.sign).toHaveBeenCalledTimes(1)
   })
   it('refuses another signature while the persisted attempt remains unresolved', async () => {
@@ -479,7 +481,7 @@ describe('unresolvable relay execution', () => {
     const resumed = h.submitter({...h.config, resumeAttempt: async () => original})
     await expect(resumed.submit(target, '0x12345678')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
     expect(resumed.pendingAttempt()).toEqual(original)
-    await expect(resumed.submit(target, '0x12345679')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
+    await expect(h.submitter({...h.config, resumeAttempt: async () => original}).submit(target, '0x12345678')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
     expect(h.sign).toHaveBeenCalledTimes(1)
     expect(h.bodies).toHaveLength(1)
     expect(h.transport.relayRequest).toHaveBeenCalledTimes(calls)
@@ -489,7 +491,7 @@ describe('unresolvable relay execution', () => {
     expect(h.client.getLogs).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('retains the signer after unresolvable reconciliation (sponsored=%s)', async sponsorship => {
+  it.each([false, true])('never signs the operation again after unresolvable reconciliation (sponsored=%s)', async sponsorship => {
     const h = unresolved(sponsorship), relay = h.submitter(h.config)
     await expect(relay.submit(target, '0x12345678')).rejects.toBeInstanceOf(RelayOutcomeUnknownError)
     const original = structuredClone(h.persisted.at(-1)!)
@@ -499,7 +501,7 @@ describe('unresolvable relay execution', () => {
     expect(await relay.reconcile()).toEqual({expired: false, unresolvable: true})
     expect(relay.pendingAttempt()).toEqual(original)
     await expect(relay.submit(target, '0x12345678')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
-    await expect(relay.submit(address('99'), '0x12345679')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
+    await expect(h.submitter(h.config).submit(target, '0x12345678')).rejects.toMatchObject({name: 'RelayOutcomeUnknownError', attempt: original})
     expect(h.sign).toHaveBeenCalledTimes(1)
     expect(h.bodies).toHaveLength(1)
     expect(h.transport.relayRequest).toHaveBeenCalledTimes(calls)

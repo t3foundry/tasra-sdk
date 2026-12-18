@@ -8,6 +8,7 @@ import {defineDeployment, type TasraDeployment} from './deployment.js'
 import type {AuthorizedOperationOptions, TasraApplication} from './client.js'
 import {toViemAccount} from './viem.js'
 import type {ApplicationStore} from './ready-slot.js'
+import {relayOperationKey} from '../chain/relayOperation.js'
 import {WRITE_POLL_INTERVAL_MS} from '../chain/receipt.js'
 import type {RelayReceipt} from '../chain/registeredRelay.js'
 
@@ -140,7 +141,7 @@ function wrap(deployment: TasraDeployment, wallet: TasraWallet['wallet'], local?
         const saved = await store.load<WalletTransactionJournal>(key)
         // A name is one transaction whichever way it went. A relayed call signed under this name and not yet recorded as
         // done may still execute: the wallet sends nothing under the name until that call has its journal.
-        if (!saved && await store.load<unknown>(`relay-attempt-${id}`) != null) {
+        if (!saved && await store.load<unknown>(relayOperationKey(config.chainId, address, {operation: name})) != null) {
           throw new TasraError('Transaction name identifies a relayed call whose outcome is not recorded; nothing was signed or sent. Make the relayed call again under this name to complete it')
         }
         if (saved && (saved.request.to.toLowerCase() !== request.to.toLowerCase() ||

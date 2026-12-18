@@ -11,7 +11,7 @@ export class SlotCommitmentExpiredError extends Error {
   constructor(/** Chain containing the expired creation commitment. */ readonly chainId: number, /** KeyRegistry contract that stores the commitment. */ readonly keyRegistry: Address, /** Slot identifier reserved by the original creation intent. */ readonly slotId: Hex,
     /** Expired commit-reveal commitment hash. */
     readonly commitment: Hex, /** Account that submitted the original commitment. */ readonly creator: Address, /** Original private commit salt; preserve it until outstanding requests are reconciled. */ readonly salt: Hex) {
-    super('Slot commitment expired; reconcile outstanding relay requests before replacing its commit salt')
+    super('Slot commitment expired before its reveal: it can create no slot any more, and calling again does not change that. Reconcile outstanding relay requests, then create the slot anew with another commit salt (through a relay, under another `operation`); that pays another deposit')
     this.name = 'SlotCommitmentExpiredError'
   }
 }
@@ -39,7 +39,7 @@ export class SlotSeedUnavailableError extends TasraError {
     super(detail.committed
       ? `No accountant seed for slot ${detail.slotId} (${detail.failure.reason}). The commitment ${detail.commitment} stands` +
         `${detail.commitTx ? ` (commit tx ${detail.commitTx})` : ''}${detail.expiryEpoch !== undefined ? ` and can be revealed until beacon epoch ${detail.expiryEpoch}` : ''}: ` +
-        'resume with the same slotId, salt and ruleSalt and recovery.commitTx (createPreparedSlot resumes from its journal); nothing is committed again'
+        'resume with the same slotId, salt and ruleSalt and recovery.commitTx (createPreparedSlot resumes from its journal), or through a relay call again under the same operation; nothing is committed again'
       : `No accountant seed is available for slot ${detail.slotId} (${detail.failure.reason}); no commitment was sent`,
     {retryable: true})
   }

@@ -45,8 +45,15 @@ credentials. Pass `keeperUrl` only for an explicitly approved routing map.
 
 ## Advanced chain consumers
 
-User-class registered relay writes require `sponsorship: {slotId, authorize}` and
-durable `persistAttempt` / `resumeAttempt`. Approve the sponsorship slot and the
+Every relayed write needs a name and a store. `relay.store` is `{load(key), save(key, record)}`,
+private and durable. `operation` is your own id of the work, chosen before the first call:
+`writer.fundSlot(slotId, amount, {operation: 'topup-4711'})`, or a field of the arguments of
+`createSlot` / `createSlotCommitReveal`. The same name is the same operation and runs once; a
+new name is a new payment. After ANY failure make the same call again under the same name,
+and never generate the name inside the retry. `RelayOperationConflictError` means that the
+name belongs to another call. A write client without a relay refuses a name.
+
+User-class registered relay writes require `sponsorship: {slotId, authorize}`. Approve the sponsorship slot and the
 verifier-agent independently. The callback completes the wallet flow for the supplied
 sponsor intent and returns a wire voucher for the original attempt; it must not sign
 another forward request or reserve TASRA. Retain session recovery by `attempt.id`.
@@ -54,17 +61,14 @@ The relayer verifies committee signatures and revocation freshness. See
 `docs/chain.md` for request binding, recovery and expired-voucher limits.
 
 For every registered relay write, an unresolvable consumed nonce retains the original
-attempt and signer fence, including after `reconcile()`. Preserve its journal and
-investigate the outcome; never create a new signature to bypass missing history.
+attempt, and its name is never signed again. Preserve its record and
+investigate the outcome; never use a new name to bypass missing history.
 
-An undecided forwarded request holds its signer for the whole process. The same call
-returns its result or ends in `RelayOutcomeUnknownError`; another call ends in
+An undecided forwarded request holds its signer for the whole process. The same operation
+returns its result or ends in `RelayOutcomeUnknownError`; another one ends in
 `RelaySignerBusyError` (`blocking: {id, deadline}`) with nothing signed or sent, so call
-it again later and reconcile nothing for it. The hold is process memory: before sending
-after a restart, or from another process, reconcile every stored undecided attempt of the
-signer. A stored attempt is the record of ONE operation. While `resumeAttempt` returns it,
-the same call returns that operation's result; drop it once the result is durably
-recorded, or a later identical call sends nothing. `reconcileRelayAttempt` needs a chain
+it again later and reconcile nothing for it. Two processes that sign for one account need
+one shared store and one lock around each call. `reconcileRelayAttempt` needs a chain
 reader made from the deployment's addresses.
 
 A request the relayer sent inside a forwarder batch is confirmed like a single one when
@@ -89,11 +93,10 @@ a failure there is a plain error with nothing signed. A session renews its vouch
 its end, so requests do not wait for it. See `docs/chain.md`.
 
 To keep the native coin out of an application account, give the write client
-`relay: {..., raw: {persistAttempt, resumeAttempt}}`: `fundSlot`, `redeemTsra` and the
+`relay: {..., store, raw: {}}`: `fundSlot`, `redeemTsra` and the
 slot creation deposit then sign an EIP-2612 permit for the exact amount, relay it and
-forward the call that spends it. Both callbacks are required: `persistAttempt(record)`
-stores the signed request with its permit, `resumeAttempt({chainId, token, owner})`
-returns the last record of that owner and token. The write client settles that record
+forward the call that spends it. The signed permit is kept in the same `store`, one record
+for each owner and token. The write client settles that record
 from the chain before it signs another permit, also after a restart; while it is
 undecided the call ends in `RelayRawOutcomeUnknownError` with nothing signed, and calling
 again later goes on. An allowance that already covers the amount is used, and no permit is

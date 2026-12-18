@@ -18,6 +18,8 @@ import {authenticateApprovedService} from '../../src/chain/serviceIdentity.js'
 import {relayForwarderAbi, type RelayAttempt, type RelayHttpResponse, type RelayTransport} from '../../src/chain/registeredRelay.js'
 import {relayEnvelopeDigest, relayRawRequestId, type RelayRawAttempt} from '../../src/chain/relayRaw.js'
 import {erc20PermitAbi, TASRA_TOKEN_PERMIT_DOMAIN, type RelayPermitRecord} from '../../src/chain/relayPermit.js'
+import type {RelayStore} from '../../src/chain/relayOperation.js'
+import {nameWrites, sameCall} from './namedWrites.js'
 import {createRelaySession, relaySessionDigest, type RelaySession} from '../../src/chain/relaySession.js'
 import type {RelayVoucher, RelayVoucherIntent} from '../../src/chain/relayVoucher.js'
 import {settlementAbi} from '../../src/chain/abis/settlement.js'
@@ -31,6 +33,8 @@ export const address = (byte: string) => `0x${byte.repeat(20)}` as Address
 export const hash = (byte: string) => `0x${byte.repeat(32)}` as Hex
 export const CHAIN_ID = 31337
 export const FORWARDER = address('11'), SETTLEMENT = address('22'), TOKEN = address('44'), CURVE = address('55'), REGISTRY = address('66')
+/** The forwarder a deployment moves to, with nonces of its own; a write client uses it when `forwarder` says so. */
+export const NEXT_FORWARDER = address('12')
 export const SLOT = hash('a0'), SPONSOR_SLOT = hash('77')
 export const owner = privateKeyToAccount(hash('01'))
 export const chainDef = defineChain({id: CHAIN_ID, name: 'fixture', nativeCurrency: {name: 'ETH', symbol: 'ETH', decimals: 18}, rpcUrls: {default: {http: ['http://localhost:1']}}})
@@ -42,7 +46,7 @@ const permitTypes = {Permit: [{name: 'owner', type: 'address'}, {name: 'spender'
 const forwardTypes = {ForwardRequest: [{name: 'from', type: 'address'}, {name: 'to', type: 'address'}, {name: 'value', type: 'uint256'}, {name: 'gas', type: 'uint256'},
   {name: 'nonce', type: 'uint256'}, {name: 'deadline', type: 'uint48'}, {name: 'data', type: 'bytes'}]} as const
 const tokenDomain = {...TASRA_TOKEN_PERMIT_DOMAIN, chainId: CHAIN_ID, verifyingContract: TOKEN}
-const forwarderDomain = {name: 'KeykeeperForwarder', version: '1', chainId: CHAIN_ID, verifyingContract: FORWARDER}
+const forwarderDomain = (at: Address) => ({name: 'KeykeeperForwarder', version: '1', chainId: CHAIN_ID, verifyingContract: at})
 const blockHash = (number: bigint) => keccak256(`0x${number.toString(16).padStart(64, '0')}`)
 
 type Tx = {to: Address; value: bigint; input: Hex}
@@ -58,11 +62,10 @@ export interface RelayWorldClientOptions {
   relay?: false | 'forward'
   /** A relay session shared with another client; a new one when omitted. */
   session?: RelaySession
-  /**
-   * Hand the forwarded submitter the stored attempt of the same target and calldata, as an application does after a restart. A record is ONE
-   * operation: it is offered until the application has recorded that operation's result and dropped the record (`stored.drop`).
-   */
-  resumeForward?: boolean
+  /** The forwarder its requests are signed for; `FORWARDER` when omitted. */
+  forwarder?: Address
+  /** A store of its own, in place of the world's one durable store. */
+  store?: RelayStore
 }
 
 /** What `client()` hands a test: the write client, its wallet with every way of signing or sending watched, and the relay configuration it was made with. */
@@ -81,7 +84,7 @@ export interface RelayWorldClient {
 
 /** One world per test: call it in `beforeEach` with the holder `createPublicClient` is routed to. */
 export function createRelayWorld(holder: {client: unknown}) {
-  const chain = {head: 100n, forwarderNonce: 0n, permitNonce: 7n, allowance: new Map<string, bigint>(), tsra: 10_000n, credit: 0n, redeemed: 0n,
+  const chain = {head: 100n, forwarderNonce: 0n, nextForwarderNonce: 0n, permitNonce: 7n, allowance: new Map<string, bigint>(), tsra: 10_000n, credit: 0n, redeemed: 0n,
     /** Seconds added to the wall clock for every block time. */
     ahead: 0,
     txs: new Map<Hex, Tx>(), receipts: new Map<Hex, {status: string; logs: Log[]; gasUsed: bigint; effectiveGasPrice: bigint; blockNumber: bigint; blockHash: Hex}>(),
@@ -106,13 +109,21 @@ export function createRelayWorld(holder: {client: unknown}) {
     /** Accept forwarded requests and do not execute them. */
     holdForward: false,
     held: {raw: [] as RelayRawAttempt['request'][], forward: [] as Forward[]}}
-  const stored = {forward: [] as RelayAttempt[], permits: [] as RelayPermitRecord[], order: [] as string[],
-    /** Ids of the forwarded records the application dropped, once it had recorded the result of their operation. */
-    dropped: new Set<string>(),
-    /** The application recorded the result of this operation: its record is no longer offered. */
-    drop: (attempt: {id: string}): void => { stored.dropped.add(attempt.id) },
-    /** What the permit store answers in place of its last record for the owner, token and chain asked about. */
-    resumePermit: undefined as ((intent: {chainId: number; token: Address; owner: Address}) => RelayPermitRecord | undefined) | undefined}
+  const stored = {
+    /** The application's durable store, by key. It outlives every "process": `forgetRelayLanes()` forgets the process and not this. */
+    records: new Map<string, unknown>(),
+    /** Every signed request saved in it, in order, and how the relayer's view compares. */
+    forward: [] as RelayAttempt[], permits: [] as RelayPermitRecord[], order: [] as string[]}
+  /** The one store of the world: it keeps JSON, as a database does, and returns a copy. */
+  const store: RelayStore = {
+    load: async key => { const found = stored.records.get(key); return found === undefined ? undefined : structuredClone(found) },
+    save: async (key, value) => {
+      const record = JSON.parse(JSON.stringify(value)) as {kind?: string; attempt?: RelayAttempt; permit?: unknown}
+      stored.records.set(key, record)
+      if (record.kind === 'call' && !stored.forward.some(a => a.id === record.attempt!.id)) stored.forward.push(record.attempt!)
+      if (record.permit !== undefined) stored.permits.push(record as unknown as RelayPermitRecord)
+    },
+  }
   const seconds = () => Math.floor(Date.now() / 1000) + chain.ahead
   /** The head. A head that was mined a minute or more ago is followed by an empty block at the present time: a chain does not stand still while time passes. */
   const tip = (): bigint => {
@@ -178,24 +189,29 @@ export function createRelayWorld(holder: {client: unknown}) {
     else throw new Error(`unexpected target ${to}`)
   }
 
+  /** Which forwarder a request was signed for: the request does not say it, its signature does. */
+  const digestAt = (at: Address, r: Forward, nonce: bigint) => hashTypedData({domain: forwarderDomain(at), types: forwardTypes, primaryType: 'ForwardRequest',
+    message: {from: r.from, to: r.to, value: 0n, gas: BigInt(r.gas), nonce, deadline: r.deadline, data: r.data}})
+  const forwarderOf = async (r: Forward): Promise<Address> =>
+    lower(await recoverAddress({hash: digestAt(NEXT_FORWARDER, r, BigInt(r.nonce)), signature: r.signature})) === lower(r.from) ? NEXT_FORWARDER : FORWARDER
   /** The forwarder: a request must be signed by `from` for its CURRENT nonce and not be past its deadline; `execute` reverts as a whole. */
   async function execute(request: Forward): Promise<Hex> {
-    const message = {from: request.from, to: request.to, value: 0n, gas: BigInt(request.gas), nonce: chain.forwarderNonce, deadline: request.deadline, data: request.data}
+    const at = await forwarderOf(request), counter = at === FORWARDER ? 'forwarderNonce' : 'nextForwarderNonce'
+    const message = {from: request.from, to: request.to, value: 0n, gas: BigInt(request.gas), nonce: chain[counter], deadline: request.deadline, data: request.data}
     if (BigInt(request.deadline) < BigInt(seconds())) throw new Error('ERC2771ForwarderExpiredRequest')
-    if (lower(await recoverAddress({hash: hashTypedData({domain: forwarderDomain, types: forwardTypes, primaryType: 'ForwardRequest', message}), signature: request.signature})) !== lower(request.from)) throw new Error('ERC2771ForwarderInvalidSigner')
+    if (lower(await recoverAddress({hash: digestAt(at, request, chain[counter]), signature: request.signature})) !== lower(request.from)) throw new Error('ERC2771ForwarderInvalidSigner')
     call(request.from, request.to, request.data)
-    const nonce = chain.forwarderNonce
-    chain.forwarderNonce += 1n
-    return mine(FORWARDER, encodeFunctionData({abi: relayForwarderAbi, functionName: 'execute', args: [{...message, signature: request.signature}]}), (tx, block) => {
-      const log: Log = {address: FORWARDER, transactionHash: tx, blockNumber: block, data: encodeAbiParameters([{type: 'uint256'}, {type: 'bool'}], [nonce, true]),
+    const nonce = chain[counter]
+    chain[counter] += 1n
+    return mine(at, encodeFunctionData({abi: relayForwarderAbi, functionName: 'execute', args: [{...message, signature: request.signature}]}), (tx, block) => {
+      const log: Log = {address: at, transactionHash: tx, blockNumber: block, data: encodeAbiParameters([{type: 'uint256'}, {type: 'bool'}], [nonce, true]),
         topics: encodeEventTopics({abi: relayForwarderAbi, eventName: 'ExecutedForwardRequest', args: {signer: request.from}}) as Hex[], args: {signer: request.from, nonce, success: true}}
       chain.executions.push(log)
       return [log]
     })
   }
 
-  const forwardId = (r: Forward) => hashTypedData({domain: forwarderDomain, types: forwardTypes, primaryType: 'ForwardRequest',
-    message: {from: r.from, to: r.to, value: 0n, gas: BigInt(r.gas), nonce: BigInt(r.nonce), deadline: r.deadline, data: r.data}})
+  const forwardId = async (r: Forward) => digestAt(await forwarderOf(r), r, BigInt(r.nonce))
   const rawId = (r: RelayRawAttempt['request']) => relayRawRequestId(r.signer, relayEnvelopeDigest(CHAIN_ID, r.to, r.data, r.deadline, r.nonce))
   /** Execute a journalled request and keep what became of it: a transaction, or the reason it failed. */
   const settle = async (id: string, run: () => Promise<Hex>): Promise<void> => {
@@ -206,7 +222,7 @@ export function createRelayWorld(holder: {client: unknown}) {
     relayer.holdRaw = false
     relayer.holdForward = false
     for (const r of relayer.held.raw.splice(0)) await settle(rawId(r), () => permit(r.data))
-    for (const r of relayer.held.forward.splice(0)) await settle(forwardId(r), () => execute(r))
+    for (const r of relayer.held.forward.splice(0)) await settle(await forwardId(r), () => execute(r))
   }
 
   const digestFor = (key: SessionKeyJwk) => bytesToHex(relaySessionDigest(CHAIN_ID, hexToBytes(SPONSOR_SLOT), sessionKeyThumbprint(key))) as Hex
@@ -254,7 +270,7 @@ export function createRelayWorld(holder: {client: unknown}) {
       }
       if (url.endsWith('/v1/relay/forward')) {
         const r = sent as unknown as Forward
-        const id = forwardId(r)
+        const id = await forwardId(r)
         stored.order.push(stored.forward.some(a => a.id === id) ? 'forward request arrived after it was stored' : 'forward request arrived BEFORE it was stored')
         if (relayer.status.has(id)) return {status: 202, body: encode({id, state: 'queued'})}
         if (relayer.holdForward) { relayer.held.forward.push(r); relayer.status.set(id, {}) }
@@ -288,17 +304,9 @@ export function createRelayWorld(holder: {client: unknown}) {
     const authorize = vi.fn(async ({sessionDigest}: {sessionDigest: Hex}) => voucherFor(sessionDigest))
     const session = options.session ?? createRelaySession({chainId: CHAIN_ID, slotId: SPONSOR_SLOT, authorize})
     const relay = {
-      forwarder: FORWARDER, transport, session, pollMs: 10, attemptMs: 1_000, timeoutMs: options.timeoutMs ?? 5_000, approvals,
-      persistAttempt: async (attempt: RelayAttempt) => { stored.forward.push(structuredClone(attempt)) },
-      // One record for one operation: the last one stored for this target and calldata, until the application drops it.
-      ...(options.resumeForward ? {resumeAttempt: async (intent: {to: Address; data: Hex}) => structuredClone(stored.forward.filter(a => !stored.dropped.has(a.id) &&
-        lower(a.request.to) === lower(intent.to) && lower(a.request.data) === lower(intent.data)).at(-1))} : {}),
-      ...(options.relay === 'forward' ? {} : {raw: {
-        persistAttempt: async (record: RelayPermitRecord) => { stored.permits.push(structuredClone(record)) },
-        // One record for one owner on one token and chain: the last one stored.
-        resumeAttempt: async (intent: {chainId: number; token: Address; owner: Address}) => structuredClone(stored.resumePermit ? stored.resumePermit(intent) : stored.permits.filter(record =>
-          record.attempt.chainId === intent.chainId && lower(record.permit.token) === lower(intent.token) && lower(record.permit.owner) === lower(intent.owner)).at(-1)),
-      }}),
+      forwarder: options.forwarder ?? FORWARDER, transport, session, pollMs: 10, attemptMs: 1_000, timeoutMs: options.timeoutMs ?? 5_000, approvals,
+      store: options.store ?? store,
+      ...(options.relay === 'forward' ? {} : {raw: {}}),
     }
     const writer = createTasraWriteClient({
       rpcUrl: 'http://localhost:1', wallet: wallet as never, chainId: CHAIN_ID,
@@ -317,14 +325,15 @@ export function createRelayWorld(holder: {client: unknown}) {
     readContract: async (read: {address: Address; functionName: string; args?: readonly unknown[]}) => {
       const {address: at, functionName, args} = read
       if (lower(at) === lower(FORWARDER) && functionName === 'nonces') return chain.forwarderNonce
+      if (lower(at) === lower(NEXT_FORWARDER) && functionName === 'nonces') return chain.nextForwarderNonce
       if (lower(at) === lower(TOKEN)) {
         if (functionName === 'nonces') return chain.permitNonce
         if (functionName === 'allowance') return chain.allowance.get(lower(args![1] as string)) ?? 0n
         if (functionName === 'DOMAIN_SEPARATOR') return domainSeparator({domain: tokenDomain})
         if (functionName === 'balanceOf') return chain.tsra
       }
-      // Every contract of the deployment trusts its one forwarder.
-      if (functionName === 'isTrustedForwarder') return lower(args![0] as string) === lower(FORWARDER)
+      // Every contract of the deployment trusts its forwarder, and the one it moves to.
+      if (functionName === 'isTrustedForwarder') return [FORWARDER, NEXT_FORWARDER].map(lower).includes(lower(args![0] as string))
       const other = chain.reads?.(read)
       if (other !== undefined) return other
       throw new Error(`Unexpected read ${functionName} at ${at}`)
@@ -336,7 +345,7 @@ export function createRelayWorld(holder: {client: unknown}) {
       if (chain.logsLost) return []
       return lower(q.address) === lower(TOKEN)
         ? chain.approvals.filter(log => inRange(log, q) && lower(log.args.spender as string) === lower(q.args!.spender!))
-        : chain.executions.filter(log => inRange(log, q))
+        : chain.executions.filter(log => inRange(log, q) && lower(log.address) === lower(q.address))
     },
   }
   vi.mocked(authenticateApprovedService).mockReset()
@@ -353,6 +362,8 @@ export function createRelayWorld(holder: {client: unknown}) {
     }
     throw new Error('no nonce recovers the owner')
   }
-  return {chain, relayer, stored, transport, client, posted, release, permitNonceOf, execute, permit}
+  /** A write client for specs in which the same call made again is a retry: it names each call after itself. */
+  const retrying = (options: RelayWorldClientOptions = {}) => { const made = client(options); return {...made, writer: nameWrites(made.writer, sameCall)} }
+  return {chain, relayer, stored, store, transport, retrying, client, posted, release, permitNonceOf, execute, permit}
 }
 export type RelayWorld = ReturnType<typeof createRelayWorld>

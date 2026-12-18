@@ -195,10 +195,12 @@ const writer = createTasraWriteClient({
     approvals: [approval!],   // in preference order
     transport,
     forwarder,                // the deployment's ERC-2771 forwarder, pinned by YOU — never from a relayer manifest
-    // persistAttempt / resumeAttempt make a sponsored write durable across a restart
+    store,                    // yours, private and durable: {load(key), save(key, record)}
   } satisfies RegisteredRelayConfig,
 })
-const {slotId, ruleSalt, relay} = await writer.createSlot({rule, k, n, mode: 'bls'})
+// `operation` is your own id of this creation. After any failure call again with the SAME one:
+// the retry continues this creation, with its slotId and ruleSalt, and pays once.
+const {slotId, ruleSalt, relay} = await writer.createSlot({rule, k, n, mode: 'bls', operation: 'slot-order-88'})
 await yourStore.putSlot({slotId, ruleSalt, rule})   // still required on the sponsored path
 relay?.txHash
 relay?.costWei          // gas the RELAYER paid, a DECIMAL STRING: BigInt(costWei) before formatEther. Also writer.lastRelay()
@@ -208,16 +210,14 @@ When the deployment accepts a sponsored call, the relayer pays gas and the
 forwarder preserves the creator identity. Verify the transaction receipt and
 on-chain creator; sponsorship does not grant permission to use the slot.
 
-`createRegisteredRelaySubmitter(chain, config, wallet)` drives it directly, and
-`reconcileRelayAttempt` resolves an attempt whose outcome you did not see —
-`RelayOutcomeUnknownError` is the case to handle, because a submitted request may have
-landed even when the response did not. A reconciliation that returns `superseded` or
-`expired: true` is decided: the request never ran and never can, so the call is signed
-anew. `reverted` means it ran without effect. `RelaySignerBusyError` is different: nothing
-of this call was signed, because another forwarded request of the same signer is not
-decided yet. Call again once it is, at the latest after `blocking.deadline`. A stored
-attempt is the record of one operation: drop it once the result is durably recorded, or
-the same call later returns the old result and sends nothing.
+`createRegisteredRelaySubmitter(chain, config, wallet)` drives it directly, with the same
+`store` and `operation`. After ANY failure make the same call again under the same name: it
+returns the result, finishes the earlier request, or signs the call anew when the chain
+shows that the earlier request never ran. `RelayOutcomeUnknownError` means that it may have
+run; `RelaySignerBusyError` means that another request of the same signer is not decided
+yet and nothing of this call was signed (call again, at the latest after
+`blocking.deadline`). **Never answer either with a new name**: that is a new payment.
+`reconcileRelayAttempt` reads the outcome of one signed request without sending anything.
 
 **What a deployment sponsors is its relayer's allowlist, not a fixed SDK list.** Read it
 rather than assuming — `tasra-cli relay policy` prints `(target, selector, class,
@@ -227,13 +227,11 @@ depending on relay gas; registry membership alone does not grant sponsorship.
 
 **ERC-20 `approve` is never sponsorable** — it is not 2771-aware, so an approve always
 comes from your key. For TSRA the write client replaces it: add
-`raw: {persistAttempt, resumeAttempt}` to the same `relay` configuration and `fundSlot`,
+`raw: {}` to the same `relay` configuration and `fundSlot`,
 `redeemTsra` and the slot creation deposit sign an EIP-2612 permit for the exact amount,
-which the relayer carries, followed by the forwarded call that spends it. Both callbacks
-are required: the signed request is stored with its permit before any relayer sees it,
-and `resumeAttempt({chainId, token, owner})` returns the last record of that owner and
-token, so that a permit left undecided is settled from the chain before another is
-signed (calling the same operation again is enough). `raw.sponsorship` is required
+which the relayer carries, followed by the forwarded call that spends it. The signed permit
+is kept in the same `store`, so one left undecided is settled from the chain before another
+is signed (calling the same operation again is enough). `raw.sponsorship` is required
 exactly when `relay.sponsorship` is set. When the permit
 cannot be relayed the call fails and names the relay; **never add a direct `approve` as a
 fallback**. Without `raw` those approvals still come from your key and need gas.
