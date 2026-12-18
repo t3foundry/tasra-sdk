@@ -4,6 +4,7 @@ import type {RegisteredAgentSession} from './registeredAgent.js'
 import type {AgentHttpResponse, AgentTransport} from './registeredAgent.js'
 import type {SessionAgentTransport, SessionControlHttpResponse} from './sessionControlTransport.js'
 import type {RelayHttpResponse, RelayTransport} from './registeredRelay.js'
+import type {StatusRefreshTransport} from '../committee/status-refresh.js'
 import {parseRetryAfter} from '../internal/retryAfter.js'
 import {lookup} from 'node:dns'
 import {request} from 'node:https'
@@ -84,17 +85,21 @@ export function createNodeRelayTransport(policy: ServiceTransportPolicy = {}): R
 
 /**
  * Everything a client sends to an approved verifier-agent, on one guarded connection policy:
- * discovery, session creation and polling (a session secret can only travel to a session GET) and
- * session-grant refresh and revoke (no bearer; the session-key signature authorizes them).
+ * discovery, session creation and polling (a session secret can only travel to a session GET, or
+ * with a proof to that session's status-refresh route) and session-grant refresh and revoke (no
+ * bearer; the session-key signature authorizes them).
  * @param policy Explicit private-host exceptions and additional trusted certificate roots.
  */
-export function createNodeAgentTransport(policy: ServiceTransportPolicy = {}): SessionAgentTransport {
+export function createNodeAgentTransport(policy: ServiceTransportPolicy = {}): SessionAgentTransport & StatusRefreshTransport {
   const discovery = guardedTransport(policy, 'discovery')
   const agent = guardedTransport(policy, 'agent')
   const control = guardedTransport(policy, 'session-control')
+  const refresh = guardedTransport(policy, 'status-refresh')
   return {...discovery, agentRequest: agent.request,
     agentExchange: (url, options) => agent.request(url, {...options, full: true}) as unknown as Promise<AgentHttpResponse>,
-    sessionControlRequest: (url, options) => control.request(url, {...options, body: options.body.slice()})}
+    sessionControlRequest: (url, options) => control.request(url, {...options, body: options.body.slice()}),
+    // The poll secret travels with a body to the session's status-refresh route only.
+    statusRefreshRequest: (url, options) => refresh.request(url, {...options, body: options.body.slice()})}
 }
 
 /**
@@ -123,11 +128,11 @@ export function createNodeAgentWalletFetch(session: Pick<RegisteredAgentSession,
 type TransportOptions = {body?: Uint8Array; maxBytes: number; signal: AbortSignal; bearer?: string
   /** Internal: return status and Retry-After with the bytes (relay busy handling, agent creation). */
   full?: boolean}
-function guardedTransport(policy: ServiceTransportPolicy, mode: 'session-control' | 'wallet'): {request(url: string, options: TransportOptions): Promise<SessionControlHttpResponse>}
+function guardedTransport(policy: ServiceTransportPolicy, mode: 'session-control' | 'wallet' | 'status-refresh'): {request(url: string, options: TransportOptions): Promise<SessionControlHttpResponse>}
 function guardedTransport(policy: ServiceTransportPolicy, mode: 'discovery' | 'relay' | 'agent' | 'status'): {request(url: string, options: TransportOptions): Promise<Uint8Array>}
-function guardedTransport(policy: ServiceTransportPolicy, mode: 'discovery' | 'relay' | 'agent' | 'wallet' | 'status' | 'session-control') {
+function guardedTransport(policy: ServiceTransportPolicy, mode: 'discovery' | 'relay' | 'agent' | 'wallet' | 'status' | 'session-control' | 'status-refresh') {
   const relay = mode === 'relay', agent = mode === 'agent', wallet = mode === 'wallet'
-  const control = mode === 'session-control'
+  const control = mode === 'session-control', refresh = mode === 'status-refresh'
 
   const allowed = new Set(policy.allowedPrivateHosts ?? [])
   // Snapshot mutable caller configuration before the first asynchronous request.
@@ -185,11 +190,11 @@ function guardedTransport(policy: ServiceTransportPolicy, mode: 'discovery' | 'r
             if (noContent && size !== 0) {fail(new Error('Unexpected session control response body')); return}
             const bytes = Buffer.concat(chunks,size)
             const header = res.headers['retry-after'], retryAfterMs = parseRetryAfter(Array.isArray(header) ? undefined : header)
-            resolve(control || wallet || ((relay || agent) && full) ? {status: res.statusCode!, body: bytes, ...(retryAfterMs !== undefined ? {retryAfterMs} : {})} : bytes)
+            resolve(control || wallet || refresh || ((relay || agent) && full) ? {status: res.statusCode!, body: bytes, ...(retryAfterMs !== undefined ? {retryAfterMs} : {})} : bytes)
           })
         }
         // Absolute request deadline also bounds DNS/TLS and slow trickle responses.
-        const timer = setTimeout(() => req.destroy(new Error('Service HTTP timed out')), control || agent || wallet ? 30_000 : 5_000)
+        const timer = setTimeout(() => req.destroy(new Error('Service HTTP timed out')), control || agent || wallet || refresh ? 30_000 : 5_000)
         req.on('close', () => clearTimeout(timer))
         req.on('error', reject)
         req.end(body)

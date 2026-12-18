@@ -46,19 +46,624 @@ checksum, and derive the address book with `addressBookFromManifest`.
 ## Recover registered relay writes
 
 For sponsored and unsponsored writes, retain the signed `RelayAttempt` before its
-first POST and restore it with `resumeAttempt` after restarting. If its nonce was
-consumed outside the 10,000-block reconciliation window, `submit` refuses another
-signature with `RelayOutcomeUnknownError`. Calling the submitter's `reconcile()`
-returns `{expired: false, unresolvable: true}` and keeps `pendingAttempt()` intact.
-A spent nonce proves that the original signed request cannot execute again; it does
-not prove whether its inner call already ran.
+first POST and restore it with `resumeAttempt` after restarting.
+
+### What a stored attempt is
+
+A stored `RelayAttempt` is the record of one operation. The SDK cannot tell a retry of
+an operation from a new operation with the same target and calldata, such as a second
+top-up of the same amount. Only your application can. So the two callbacks have this
+contract:
+
+- `persistAttempt(attempt)` stores the record durably before any endpoint receives the
+  signed request. It can be called again for the same `attempt.id`, with a voucher added.
+- While `resumeAttempt({chainId, forwarder, from, to, data, label})` returns a record,
+  the same call is that operation. When the chain shows that its request executed,
+  `submit` returns that result and signs nothing. `submit` signs the call again only
+  when the chain shows that the stored request never ran and never can.
+- Drop the record once you have durably recorded the result the SDK returned, or key
+  your store by your own operation id and answer `resumeAttempt` only for the operation
+  in progress. After that the same call is a new operation and runs again.
+
+A store that keeps answering `resumeAttempt` from every call it ever saw makes a later
+identical call read as the earlier one: the call returns the earlier result and nothing
+new is sent.
+
+A record is checked before it is trusted, by a submitter that is offered it and by
+`reconcileRelayAttempt`:
+
+| Check | A record that fails it |
+|---|---|
+| Its shape | `Invalid stored relay attempt` |
+| The chain is the reader's, and `id` is the EIP-712 digest of the stored request | `Relay reconciliation domain or request mismatch` |
+| The signature recovers to `request.from` and is one the forwarder accepts (65 bytes, low `s`, recovery byte 27 or 28) | `The stored relay attempt is not signed by its sender with a signature the forwarder accepts` |
+| A submitter only: the chain, forwarder, sender, target and calldata are this call's | `Persisted relay operation does not match this request` |
+| `reconcileRelayAttempt` only: the first of `KeyRegistry`, `Settlement`, `NodeRegistry` and `BondingCurve` in the reader's address book answers `isTrustedForwarder(forwarder)` with `true` | `The stored relay attempt names a forwarder that the deployment does not trust` |
+
+A reader whose address book names none of the four contracts cannot ask the deployment,
+and refuses the record with an error that says so. Pass a reader made from the
+deployment's manifest.
+
+### How a stored attempt is decided
+
+A forwarder executes a request only in a block whose time is not past the request's
+deadline, and only at the signer's current nonce. So the whole story of a request is
+inside its own lifetime, and a reading decides it at any age:
+
+| The chain shows, at the block read | The reading |
+|---|---|
+| The signer's nonce is still the request's, and the block's time is not past the deadline | Undecided: the request can still run |
+| The nonce is still the request's, and the block's time is past the deadline | `expired`: the request never ran and never can |
+| The nonce has moved, and the forwarder logged this signer and nonce in a block of the request's lifetime | Executed, reverted or superseded, as that transaction shows (see [A nonce that another request spent](#a-nonce-that-another-request-spent)) |
+| The nonce has moved, and the forwarder logged this signer and nonce in a block whose time is past the deadline | `superseded`, with that transaction: the forwarder refuses this request in that block, so another request spent the nonce |
+| The nonce has moved, and no such log was found | Unknown. Never `expired` and never `superseded` |
+
+The lifetime is searched whatever the age of the record: from the record's `fromBlock`
+to the last block whose time is not past the deadline, which a halving search on block
+times finds. A request that executed is therefore proven however long ago it ran. The
+blocks after the deadline are searched up to 10,000 blocks past `fromBlock`. For the
+log past the deadline, the transaction must have succeeded, its receipt must hold the
+forwarder's log of this signer and nonce, and its block must be the chain's block at
+that height.
+
+Every verdict that lets a call be signed again rests on a fact the chain shows: an
+unused nonce at a block past the deadline, or a log in a block of the chain. A log that
+was not found decides nothing. A node behind a load balancer can answer a log query
+from a backend that is a block behind, or answer a range it does not hold with an empty
+list, and the request may have executed all the same.
+
+When the nonce has moved and blocks remain unread (a lifetime of more than 10,000
+blocks, or a head more than 10,000 blocks past `fromBlock` with nothing found),
+`reconcile()` returns `{expired: false, unresolvable: true}`. When every block up to
+the head was read and holds no such log, it throws `RelayOutcomeUnknownError`. Both
+keep `pendingAttempt()` intact, and `submit` refuses another signature for that call
+with `RelayOutcomeUnknownError`. A spent nonce proves that the original signed request
+cannot execute again; it does not prove whether its inner call already ran.
 
 Preserve the original journal and investigate its receipt and resulting chain state.
 Do not delete it, move its starting block or recreate the submitter to bypass this
-fence. Reconciliation automatically releases the signer only for a verified receipt
-or when the deadline passed with the original nonce still unused. This tightens the
-older behavior that released an unresolvable signer; it does not extend the bounded
-log scan or supply automatic recovery of unavailable historical receipts.
+fence. Reconciliation releases the signer only for a verified receipt, when the
+deadline passed with the original nonce still unused, or when the chain shows which
+other transaction spent the nonce.
+
+### Confirm a request inside a forwarder batch
+
+A relayer with batching on sends `executeBatch(...)`, never `execute(...)`. The submitter
+confirms its request from either transaction.
+
+A batch needs more care than a single `execute`, because the forwarder's log names only
+the signer, the nonce and whether the call succeeded. A batch passes over, without a log,
+an entry that is expired, whose target does not trust the forwarder, or whose signature
+is not valid at its signer's current nonce. An entry that runs logs after its call
+returns, so a request that the forwarder executes from inside that call logs first. A
+request the batch names can therefore be passed over while another request of the same
+signer and nonce runs inside a later entry, and the log then looks like the named one's.
+
+So the transaction must be a call to the pinned forwarder with no value, the forwarder
+must have logged this signer and nonce, and all of the following must hold:
+
+1. Every execution log of the transaction is explained by exactly one batch entry (a
+   request of the log's signer with a signature the forwarder accepts at the log's
+   nonce), in the batch's order.
+2. Every entry of this signer that the logs pair with one of its nonces up to and
+   including this one could run in that block: the block's time is not past its
+   deadline, and its target answers `isTrustedForwarder(forwarder)` with `true` when
+   asked at that block. This holds for the entry of this request too.
+3. No log of this signer at a lower nonce follows the log of this nonce.
+
+A batch that fails one of them is not confirmed and decides nothing: a second request
+signed for the same nonce, a log that no entry explains, an entry of the signer that
+was expired or untrusted, a trust question that could not be answered, or logs out of
+order. The outcome stays unknown, as for any transaction that proves nothing.
+
+What remains is an assumption about the targets: a target answers
+`isTrustedForwarder` from its own state, the same to every caller, and that state does
+not change inside the block of the batch. The answer is read at the end of that block,
+so the node must still have the state of that block; a node that does not leaves the
+outcome unknown.
+
+A request that executed inside a batch and whose call reverted is a definitive
+failure, not an unknown outcome: `submit` throws `RelayExecutionRevertedError` with
+the `attempt` and the verified `receipt`, the forwarder nonce is spent and the signer
+is free. `reconcile()` and `reconcileRelayAttempt` report the same case as `reverted`.
+
+### A nonce that another request spent
+
+Two requests that are signed for one wallet at the same forwarder nonce cannot both
+run. What keeps that from happening depends on where the two are signed.
+
+#### Within one process
+
+Each signer has one fence for each forwarder and chain, shared by every submitter and
+write client of the process. Forwarded requests of the signer are read, signed and sent
+one at a time. From the moment a signed request has been stored, and before any endpoint
+receives it, that request holds the fence until a reading of the chain decides it. The
+voucher-intent request of per-request `sponsorship` is such an endpoint: it carries the
+signed request.
+
+Every `submit` first settles the fence from the chain, inside the call's own
+`timeoutMs`:
+
+| The request that holds the fence | The chain shows it | `submit` |
+|---|---|---|
+| Is this call (the same target, calldata and label) | Executed | Returns that receipt. Nothing is signed |
+| | Executed, and its call reverted | Throws `RelayExecutionRevertedError` |
+| | Expired or superseded | Signs the call anew |
+| | Undecided | Throws `RelayOutcomeUnknownError` with that request. With a relay session or per-request `sponsorship` the same signed bytes are sent again and watched first, and the call returns their receipt when they execute in time |
+| Is another call | Decided, in any of the four ways | Goes on with this call. A request that ran keeps its result for its own caller |
+| | Undecided | Throws `RelaySignerBusyError`: nothing of this call was signed or sent. When this call has an undecided request of its own as well, it throws `RelayOutcomeUnknownError` for that one |
+
+`RelaySignerBusyError.blocking` is `{id, deadline}` of the request that holds the
+signer. `deadline` is the Unix time in seconds after which that request can no longer
+run, so the signer is free at the latest once a block past it shows the nonce unused.
+A chain that cannot be read decides nothing: the same call stays unknown, and another
+call is refused with the reason in the message.
+
+`pendingAttempt()` and `reconcile()` keep their meaning for the submitter that signed
+the request, and for one that took it over by making the same call. A request that
+expired or was superseded never ran, so whoever reads that clears it for everyone. A
+request that ran is cleared only when its result reaches its caller: the same call
+returns the receipt or throws the revert, or `reconcile()` reports it. Until then the
+process remembers it, also while other calls go on, so a retry never runs the call a
+second time. Several results can be owed: call `reconcile()` (`reconcileRelay()` on the
+write client) until it returns `undefined`.
+
+Once a request has left the process, a retry of its call that fails ends in
+`RelayOutcomeUnknownError`, whatever the failure was: the earlier request can still run.
+
+`submit(to, data, label, journal)` awaits `journal` before anything is signed, when the
+signer is known to be free or the call has an earlier request of its own. Record the
+step there: a call refused with `RelaySignerBusyError` then leaves no step behind. The
+write client journals the steps of a slot creation and of `setVerifierPolicy` this way.
+
+When `persistAttempt` has not finished at the relay limit, the call ends with nothing
+sent. The next call for the same target, calldata and label waits for that write before
+it reads the store, so a late write cannot replace the record of a later request.
+
+One case lets other calls through while the request itself stays unknown. When the
+chain shows the request's nonce spent and nothing shows by what, the request can no
+longer run, so another submitter's other call is signed at the next nonce. The same
+call, and every call on the submitter that holds the request, still end in
+`RelayOutcomeUnknownError`: the request may have executed. The process remembers the
+request for that call also after another request has taken the fence.
+
+#### Across processes and after a restart
+
+The fence is memory of one process. A second process, or the same application after a
+restart, knows nothing of it, and `resumeAttempt` is asked about one call only. Before
+you send anything for a signer there, reconcile every stored attempt of that signer
+that your store does not hold as decided (`reconcileRelayAttempt(chain, attempt)`), and
+send only when none of them is undecided. An undecided attempt that `resumeAttempt`
+returns for the call being made becomes the fence of the process at once. Two processes
+that sign for one wallet at the same time also need one lock (see
+[Several processes for one signer](#several-processes-for-one-signer)).
+
+#### The request that lost its nonce
+
+A request that was signed outside the process can still take the nonce. The request
+that lost is decided from the transaction that spent its nonce. The submitter locates
+the forwarder's log for the signer and nonce in the blocks of the stored request's
+lifetime and reads the call that transaction made to the forwarder (`execute` or
+`executeBatch`):
+
+| The transaction carries | The stored request |
+|---|---|
+| A request of this signer, valid at this nonce, with the EIP-712 digest of the stored request | Ran: executed or reverted, as the log says. The signature bytes may differ, because a wallet can sign one request twice |
+| A request of this signer, valid at this nonce, with another digest | Is superseded: another request used the nonce, so this one never ran and never can |
+| Anything else | Stays unknown, as before |
+
+"Valid" means a signature the forwarder itself accepts (65 bytes, low `s`, recovery
+byte 27 or 28) that recovers to the signer at that nonce. "Anything else" covers a
+transaction that is not a call to the pinned forwarder, an input that does not decode,
+no valid request or more than one, and a log that was not found. Inside a batch the
+three rules of
+[Confirm a request inside a forwarder batch](#confirm-a-request-inside-a-forwarder-batch)
+apply to every row of the table: a request that merely stands in the batch proves
+nothing, about itself or about the stored request.
+
+A log in a block whose time is past the stored request's deadline needs no such
+pairing. The forwarder refuses the stored request in that block, so whatever spent the
+nonce there was another request, and the stored one is superseded by that transaction.
+
+A superseded request is a decided result, not an uncertain one:
+
+- `reconcile()` and `reconcileRelayAttempt` return `{expired: false, superseded: {txHash}}`,
+  and the submitter's signer is free.
+- `submit` throws `RelaySupersededError` with the `attempt` and the `txHash` of the
+  transaction that spent the nonce, when that happens while the request is watched.
+- A submitter that resumes a stored request and finds it superseded signs the same call
+  again at the current nonce.
+
+`RelaySupersededError` extends plain `Error`. It is neither
+`RelayOutcomeUnknownError` (nothing is known) nor `expired` (the nonce is unused and
+the deadline passed).
+
+### Read the outcome at a final block
+
+Every `RelayReceipt` names what was read: `blockNumber`, `blockHash` and `finality`
+(the block tag). Set `finality: 'safe'` or `'finalized'` on the submitter, or pass
+`{finality}` to `reconcileRelayAttempt`, to require that block. A request mined in a
+newer block is then reported neither executed nor expired: `submit` keeps watching
+and ends in `RelayOutcomeUnknownError` ("Mined in block N, which is not yet
+finalized") when the block does not become final within `timeoutMs`. The signer stays
+fenced and `reconcile()` settles it later. The default stays `latest`.
+
+### Bound a slow signature separately
+
+`timeoutMs` (at most 120 s) bounds one submission, and by default the wallet signs
+inside it. Set `signTimeoutMs` (up to 900 000) for a signer that can take minutes:
+the relay clock is stopped while the wallet signs, the full `timeoutMs` starts once
+the signature is in, and the signed deadline is extended by the signing limit so that
+300 s remain to relay.
+
+The SDK cannot cancel `wallet.signTypedData`. Without an abortable `signer`, a
+signature may still be produced after `submit` has failed at the signing limit; it is
+never sent and the forwarder nonce stays unused. Pass
+`signer: {signTypedData(typedData, signal)}` when your signer can be cancelled: it
+receives the signal that ends the signing step, and its signature must be by the
+wallet's account.
+
+### What an uncertain outcome means
+
+When the relayer's answer is lost, its status says `unknown`, or the relay deadline
+passes, `submit` throws `RelayOutcomeUnknownError` with the signed `attempt` and its
+`id`. Nothing was signed twice. From then on nothing else is signed for that signer in
+this process until a reading of the chain decides the request: `reconcile()`, or the
+next `submit` of any submitter of the signer, which reads the chain before it does
+anything else (see [Within one process](#within-one-process)). Before that point the
+identical signed bytes may have been offered to up to three approved providers, and
+the same call sends them again when it is made with a relay session or per-request
+`sponsorship`. This is by design: the forwarder spends the request's nonce once, so
+the same request cannot execute twice whoever sends it.
+
+## Relay a raw call
+
+A call whose calldata carries its own authorisation (an EIP-2612 `permit`) goes to
+the relayer's raw route: the relayer's own key sends it as an ordinary transaction.
+`createRawRelaySubmitter(chain, config, wallet)` signs the relay envelope, persists a
+`RelayRawAttempt` before the first POST (`persistAttempt` is required) and posts it
+to `/v1/relay/raw` of a provider that advertises `relay-raw`.
+
+A raw call is not a forwarded call. No forwarder executes it, so nothing on chain
+names the envelope. Three rules follow:
+
+- You supply the proof of the outcome. `call.outcome({attempt, finality, signal})`
+  reads the chain at one block and answers `executed`, `void` (it can no longer take
+  effect) or `undecided`, with the block number and hash it read.
+- The identical bytes are re-sent to the same provider after a busy refusal. A second
+  provider is contacted only when you set `replaySafe: true`, declaring that the chain
+  lets this exact calldata take effect at most once.
+- An unproven outcome ends in `RelayRawOutcomeUnknownError` carrying the attempt
+  (`id`, `digest`, `request`). The submitter then signs and sends nothing more.
+  `reconcile(outcome)` asks the proof again, without sending anything, and releases
+  the signer on `executed` or `void` only. A relayer's refusal or `mined` status is
+  reported, never taken for the outcome.
+
+```ts
+import {createRawRelaySubmitter, signPermitRelayCall} from '@t3foundry/tasra-sdk/chain'
+
+const relay = createRawRelaySubmitter(chain, {approvals, transport, persistAttempt, resumeAttempt}, wallet)
+// Exact amount and deadline; the token's on-chain EIP-712 domain is checked before signing.
+const call = await signPermitRelayCall(chain, wallet, {token, spender, value: 2_500_000n, deadline})
+const receipt = await relay.submit(call)
+```
+
+`signPermitRelayCall` builds a permit for `TasraToken` (domain name
+`Tasra Network Token`, version `1`). It reads the owner's nonce, signs the typed
+data, splits the signature into `v`, `r`, `s` and returns a replay-safe call with its
+proof and the signed `permit`. Pass `domain: {name, version}` for another EIP-2612
+token; the helper refuses a token whose `DOMAIN_SEPARATOR()` differs.
+
+The proof (`permitOutcomeProof(chain, permit)`) reads the owner's `nonces` and the
+allowance at one block. It always ends, because a spent nonce is final and a deadline
+passes:
+
+| The chain shows | The proof answers |
+|---|---|
+| The nonce has moved past the signed one and the allowance is the permitted amount | `executed` |
+| The nonce has moved, the allowance differs, and the token logged an `Approval` of this owner for this spender of exactly the permitted amount in a block of the permit's lifetime | `executed`: the allowance was used or changed afterwards |
+| The nonce has moved, the allowance differs, and no such log was found in those blocks | `void`, with a `detail` that says the log was not found, which does not show whether the permit ran |
+| The nonce has moved, the allowance differs, and the permit's lifetime holds more than 10,000 blocks | `void`, with a `detail` that says the lifetime was not searched |
+| The nonce has not moved and the block is past the permit deadline | `void` |
+| Anything else | `undecided` |
+
+The permit's lifetime runs from the request's `fromBlock` to the last block whose time
+is not past the permit deadline: the token refuses the permit in every later block. It
+is searched whatever the age of the record, so a permit that ran is proven however long
+ago that was. The write client's permits live ten minutes; a lifetime of more than
+10,000 blocks needs a deadline your application chose itself.
+
+For a permit, `void` means that it can no longer take effect, not that it never ran.
+`void` rests on what the chain shows at the block read: a spent nonce, or an unused
+nonce past the deadline. It never rests on a log that was not found. In the two rows
+without a log the permit may have run and its allowance been used since: the proof
+cannot tell, and it does not need to, because a spent nonce cannot run again and the
+signer can safely be released for a new permit. A permit sets the allowance, it does
+not add to it, so a new permit for the amount wanted is correct in both cases.
+
+The token's own log is read, not the sender of a transaction: a signed permit that a
+third party submitted, directly or through another contract, reads `executed` like one
+the relayer sent. So does an `approve` of exactly that amount by the owner in those
+blocks, which leaves the same allowance. A proof asked about a request that does not
+carry its own permit is refused. Permits of one owner share one nonce: sign and relay
+them one after the other.
+
+The envelope signer and the permit owner are both the wallet's account here. The
+envelope names who asked for the relay; the permit names whose allowance changes.
+
+### What happens before the wallet is asked
+
+A signature the user gave for a request that then cannot be sent is wasted. So
+everything that can fail without sending happens first, and a failure there is a
+plain error: nothing was signed, stored or sent, and the signer is free.
+
+| Submitter | Before the wallet signs |
+|---|---|
+| Raw, with a relay session or with no sponsorship | The chain is checked, the first usable provider is authenticated, and with a session a usable voucher is in hand |
+| Forwarded, with a relay session | The same |
+| Forwarded or raw, with per-request `sponsorship` | Unchanged: the request is signed and stored first, because its voucher binds the signed request |
+| Forwarded, with neither | Unchanged: the request is signed and stored first |
+
+The signed deadline is taken after that step, so a slow presentation takes nothing
+from the time left to relay. The provider authenticated before the signature receives
+the request at once; a provider that refused to authenticate is not asked again.
+
+A raw submitter also offers the step on its own. `await relay.ready()` does what a
+submission can fail at without sending, and nothing else. Call it before you ask the
+wallet for a signature that only a raw call can carry, such as a permit.
+
+What `ready()` established is handed to the one submission that follows within fifteen
+minutes: the chain, the authenticated provider and the starting block are not read or
+checked a second time, so a permit signed in between cannot be lost to a check that has
+just passed. Only a session voucher that lapsed while the wallet was busy is presented
+again, and that happens before the request is signed or stored. A later submission, or a
+second one, prepares for itself.
+
+## Relay sessions
+
+With per-request `sponsorship`, every request needs one credential presentation. A
+relay session presents once for a session key, and every request then carries the
+session's voucher and a proof by that key:
+
+```ts
+import {createRelaySession} from '@t3foundry/tasra-sdk/chain'
+
+const session = createRelaySession({chainId, slotId, authorize, refreshStatus, maxAgeSecs})
+const first = createRegisteredRelaySubmitter(chain, {approvals, transport, forwarder, persistAttempt, session}, walletA)
+const second = createRawRelaySubmitter(chain, {approvals, transport, persistAttempt, session}, walletB)
+```
+
+Several submitters can share one session. One presentation is in flight at a time:
+the requests that need a voucher wait for it together and are then sent independently
+of each other. `authorize({intent, sessionKey, sessionDigest, signal})` has the
+contract of `sponsorship.authorize`, with the session digest as the presented
+message. Before it is called the SDK checks that the relayer's intent binds exactly
+this chain, slot and session key (the digest is recomputed locally) within the same
+bounds as a single-request intent.
+
+The holder is asked once at a time, also when the request that ran a presentation gave
+up. `authorize` receives a signal, but a wallet prompt cannot always be withdrawn. So
+the session keeps the promise your `authorize` returned: while it is open, no second
+`authorize` starts. A request that needs a voucher meanwhile waits, and ends at its own
+limit with `An earlier presentation of this relay session is still open with the
+holder; no second one is started while it is`. A voucher that arrives for a request
+that gave up is discarded, and the next request then asks in its own right. Settle the
+promise when the holder's step has ended, however it ended.
+
+The session key is Ed25519 by default (`createRelaySessionKey({alg: 'ES256'})` gives
+a non-extractable P-256 key where WebCrypto offers one). It is held in memory only:
+it is not a property of any handle and never appears in a persisted attempt, a
+request, an error or a log. A restart starts a new session; a persisted request is
+resumed under the new voucher without signing it again.
+
+`session.close()` ends the session for good. Nothing is requested after it: no
+session intent, no presentation, no status refresh. A request that was waiting for any
+of them ends with `Relay session closed`, and a presentation the holder completes
+afterwards is discarded.
+
+The rule for a voucher that stops working is the same in every case. When the
+token's `exp` has passed (or the relayer's `maxAgeSecs`, see `readRelaySessionMaxAge`),
+when a status refresh is refused, or when the relayer refuses the voucher
+(`voucher invalid: ...`), the session presents again and the submitter sends the same
+signed request, with a byte-identical signature, under the new voucher. A second
+voucher refusal of the same request is a refusal: it ends in the unknown-outcome
+error with the relayer's reason and no further presentation. A policy or budget
+refusal never starts a presentation.
+
+A session renews ahead of its end, so that no request waits for a refresh or a
+presentation while the voucher in hand can still be sent. Each request reads the
+current voucher without waiting. When a renewal is due it starts in the background,
+one at a time, and the voucher in hand keeps being sent until it really ends. A
+presentation starts before the end by twice the time the last presentation took, at
+least 10 s and never more than half the voucher's life. A status refresh goes first
+when both are due: it is quick and keeps the voucher alive while a presentation
+runs. A renewal that fails changes nothing for the requests: the voucher in hand
+stays and the next try waits 10 s. Only when no usable voucher is left does a
+request wait, and then every waiting request shares the one presentation.
+
+`refreshStatus({voucher, tokenHash, signal})` renews the token's status attestations
+while requests flow: at the latest every `refreshMs` (default 30 s), sooner when the
+attestations are about to lapse, never within 10 s of the last refresh (counted from
+its end, also when it was given up) and at most 16 times per token (the verifiers' own
+limits). How long a session lasts is the
+network's decision: on a network with short beacon epochs a refresh is refused after
+about two epochs and the session presents again, on a network with hourly epochs it
+lasts up to the relayer's limit. The code path is the same.
+
+### Refresh status through the guarded transport
+
+`refreshStatusViaAgent` takes a `fetch`, an agent URL, a session id and the poll secret.
+`refreshStatusViaAgentTransport` (from `@t3foundry/tasra-sdk/committee`) takes none of
+the three. It takes the authenticated agent session and a guarded agent transport:
+
+```ts
+const result = await refreshStatusViaAgentTransport({
+  token, set, quorum,                    // the grant, its roster and its quorum, as for refreshStatusViaAgent
+  transport: createNodeAgentTransport(), // or createBrowserAgentTransport()
+  session,                               // the authenticated agent session the grant came from
+  proof,                                 // one signed refresh proof
+})
+```
+
+`session` is the object the SDK returned when it authenticated the provider:
+from `createRegisteredAgentClient(...)` (`createSession`, `createOauthSession`,
+`restoreSession`), from `openRegisteredVerifierAgentSession` or
+`openRegisteredOauthSession`, or the session the application layer hands to your
+`present` callback. The proof and the session's poll secret go to the endpoint pinned
+in that session and nowhere else. Only the object itself is accepted. A copy, or
+another object with the same fields, is refused before anything is read or sent: keep
+the session, and after a restart restore a wallet session with
+`restoreSession(recovery)` from the checkpoint you saved. An `oauth` session has no
+checkpoint: after a restart its grant is not refreshed, and the next authorisation
+opens a new session. A session opened without the registered agent client has no
+authenticated provider and is not accepted either; `refreshStatusViaAgent` is the
+call for it.
+
+Before the proof leaves, the provider's registration is read again, as for a poll of
+the session. If it is no longer the one the session was opened under, the refresh
+rejects with the same error a poll gives and sends nothing. The guarded transport
+admits exactly `POST /v1/sessions/<id>/status-refresh` with the poll secret and a
+proof body, and exposes only the statuses a typed refusal travels with. The answer is
+verified under the grant's original roster, as before.
+
+## Relay what the write client sends
+
+`createTasraWriteClient({..., relay})` forwards every sender-bound call it routes
+through the relayer, and the wallet only signs. Add `raw` to the same `relay`
+configuration and the token approvals that used to need the native coin become
+relayed permits:
+
+```ts
+const writer = createTasraWriteClient({...deployment, wallet, relay: {
+  forwarder, approvals, transport, session,           // shared by both submitters
+  persistAttempt, resumeAttempt,                      // forwarded requests
+  raw: {persistAttempt: savePermit, resumeAttempt: loadLastPermit},  // relayed permits
+}})
+await writer.fundSlot(slotId, amount)                  // a permit and a forwarded fund: no transaction from the wallet
+```
+
+With `relay.raw`, `fundSlot`, `redeemTsra` and the slot creation deposit of
+`createSlotCommitReveal` sign an EIP-2612 permit for the same exact amount the
+approve used, relay it on the raw route and forward the call that spends it. The
+permit and the following call share the relay configuration's approvals, transport,
+limits and `session`: one presentation sponsors both. `approveTx` in the result is
+the relayer's proven transaction, or else the transaction in which the token logged the
+approval of the permitted amount since the permit was signed, whoever sent it.
+
+| Rule | What it means |
+|---|---|
+| Optional | A relay configuration without `raw` behaves as before, including the direct approve |
+| Durable | `raw.persistAttempt` and `raw.resumeAttempt` are both required. The signed request and its permit are stored as one `RelayPermitRecord` before any relayer sees them, and `resumeAttempt({chainId, token, owner})` returns the last record stored for that owner and token, or nothing |
+| One sponsorship mode | `raw.sponsorship` is required exactly when `relay.sponsorship` is set; with a relay session neither is |
+| No fallback | When the permit cannot be relayed the call fails with a `TasraError` that says so. A direct approve is never sent in its place |
+| One at a time | Within one process, permits of one owner on one token and chain are signed and relayed one after the other, across write clients: they share the owner's nonce |
+| Permit and spend together | A permit sets the allowance, it does not add to it. The permit (or, without `raw`, the direct approve) and the call that spends it run as one section for one owner and spender within one process, across write clients |
+| The call first, then its allowance | Inside that section the forwarded call is asked where it stands before anything is signed for its allowance (see the table below). No permit is signed and no approve is sent for a call that cannot follow it, so none overwrites an allowance that an undecided forwarded call of this process still has to spend |
+| A store that answers in time | A read of `raw.resumeAttempt` that does not answer within `relay.timeoutMs` (120 s when that is unset) ends the call with a `TasraError` that says nothing was signed, and the owner's queue is free for the next call. The other store callbacks end with the relay limit of their submitter |
+| A bounded signature | The wallet has `relay.signTimeoutMs` to sign the permit when that is set, else the permit's remaining lifetime. A prompt nobody answers ends the call with nothing sent |
+
+A permit whose outcome is not proven ends in `RelayRawOutcomeUnknownError`. The stored
+record settles it, also after a restart and in another write client: every call that
+can need a permit first asks `raw.resumeAttempt` for the owner's last record and reads
+its outcome from the chain, before the owner's permit nonce is read and before the
+wallet is asked.
+
+| The stored permit reads | The call |
+|---|---|
+| `executed` or `void` | Goes on to the forwarded call's own standing, below |
+| `undecided` | Ends in `RelayRawOutcomeUnknownError` with the stored request. Nothing was signed or sent. It is decided at the latest when the permit's deadline has passed |
+
+Then the forwarded call that will spend the allowance is asked where it stands, as
+`submit` will decide it (see [Within one process](#within-one-process)), with nothing
+signed or sent. This holds for `fundSlot`, `redeemTsra` and the creation deposit alike:
+
+| The forwarded call | What happens |
+|---|---|
+| Is free to be signed | An allowance that already covers the amount is used and no permit is signed. Otherwise a permit for the exact amount is relayed. Then the call is forwarded |
+| Already executed, as its fenced or stored request shows | The result of that operation is returned and nothing is signed. `approveTx` names the transaction in which the token logged that operation's allowance |
+| Has an undecided request of its own, or the signer is held by another undecided request | Ends in `RelayOutcomeUnknownError` or `RelaySignerBusyError`. No permit is signed and no approve is sent |
+| Has an undecided request that is sent again (a relay session or per-request `sponsorship`) | No permit is signed: the allowance is the one that request was signed with |
+
+`fundSlot` and `redeemTsra` return `approveTx`, so they use an allowance only when the
+token's `Approval` log of the last 10,000 blocks names the transaction that set it. When
+the log names none, a free call signs a new permit, and a call that already executed
+ends with a retryable `TasraError` that says nothing was signed. The creation deposit
+needs no transaction for an allowance that already covers it: `depositApproveTx` is
+left out, as before. For a commit that already executed it is the transaction the log
+names, and left out when the log names none. Without `raw` the wallet still approves
+the exact amount for a free `fundSlot` or `redeemTsra`, whatever the allowance is.
+
+One gap remains inside a process. Between this step and the forwarded call, another
+write client can send another forwarded call of the same signer. The spending call then
+ends in `RelaySignerBusyError` after its permit ran. Nothing is lost: the allowance
+stands, and the next call uses it.
+
+A stored record is validated before it is trusted: its shape, the chain, the token, an
+owner equal to the wallet's account, calldata equal to the permit rebuilt from the
+stored fields, and the owner's signature at the stored nonce. The signature is checked
+as the token checks it, against the token's own `DOMAIN_SEPARATOR()` read from the
+chain, so a record of any EIP-2612 token is judged under that token's domain. A record
+for another owner, token or chain is refused with a `TasraError` that says nothing was
+signed.
+
+The application layer needs nothing more: `createPreparedSlot`,
+`createApplicationSlot` and `tasra.slots.create` make their write clients from the
+`relay` you pass, so calling them again settles a stored permit by itself.
+`writer.pendingRawRelayAttempt()` returns the undecided request and
+`writer.reconcileRawRelay()` asks the chain again without sending anything. Without a
+write client in hand, `reconcileRelayedPermit(chain, record)` reads the same outcome
+from the record alone, for `TasraToken` and for any other EIP-2612 token a permit was
+signed for with `signPermitRelayCall`.
+
+A permit can take effect without the relayer's transaction: anyone who sees the signed
+permit can submit it, directly or through another contract. The spending call goes
+ahead all the same, and `approveTx` then names the transaction of the token's own
+approval log. Only when that log is not found in the blocks since the permit was signed
+does the call stop, before anything is forwarded, with a retryable `TasraError`. Call
+again: the allowance is used when the log then names its transaction, and a new permit
+is signed otherwise.
+
+### Several processes for one signer
+
+The queues and the fence above live in one process. A process that starts later knows
+nothing of them: before it sends for a signer, it reconciles every stored attempt of
+that signer that is not yet decided (see
+[Across processes and after a restart](#across-processes-and-after-a-restart)). Two
+processes that sign for one wallet at the same time must also share one store and hold
+one lock for that signer:
+
+- One store: every process reads and writes the same `persistAttempt` and
+  `resumeAttempt` records, for forwarded requests and for permits.
+- One lock: a process holds it from before a call that signs until that call has
+  returned or thrown, so that a permit and the call that spends it, and a forwarded
+  request and its outcome, are never interleaved with another process's.
+
+The application layer's named calls (`setApprovalPolicy`, `lockKeyRotation`,
+`wallet.transfer`) already run under the application store's lock for the wallet, and
+the Node store holds that lock across processes. Calls on a write client are not under
+it: wrap them yourself.
+
+Without the lock nothing is sent twice and nothing is lost, but one of two colliding
+calls fails. A forwarded request whose nonce the other process spent is reported as
+superseded and can be signed again. A permit whose nonce the other process spent reads
+`void`, and the next call signs a new one. Two permits for one spender overwrite each
+other, and the spending call that comes second can revert.
+
+Some calls still go out from the wallet itself, with or without a relay:
+
+| Call | Why the wallet sends it |
+|---|---|
+| `sendEth`, `transferTsra` | A plain transfer of the wallet's own funds |
+| `approveEurcForCurve`, `mintMockEurc` | EURC is not relayed; the mint is a test helper |
+| `burnTsra`, `treasuryWithdraw`, `treasuryRefund`, `vaultRelease` | The token, the treasury and the vesting vaults do not trust the forwarder |
+| `rotateKey`, `rotateKeyAtEpoch`, `reshareKey` | A relayer sponsors these for registered operators only |
+| The approve of `fundSlot`, `redeemTsra` and the creation deposit | Only without `relay.raw` |
+
+`cancelSlot`, `setRulePolicy` and the redeem of `redeemTsra` are forwarded whenever a
+relay is configured, like `renewSlot`: the contracts read the creator, or the operator,
+from the forwarded request. Without `relay.raw` the approve of `redeemTsra` is still the
+wallet's own transaction and its redeem is forwarded. Without a relay the wallet sends
+both, as before.
 
 ## Create a read client
 
@@ -136,7 +741,9 @@ loaded when you need it):
 
 ## Fund creation and usage
 
-The creator needs AVAX for gas on Avalanche. Buy TASRA with EURC through
+Without a relay the creator needs AVAX for gas on Avalanche; with `relay` and
+`relay.raw` the write client relays the deposit and its permit (see
+[Relay what the write client sends](#relay-what-the-write-client-sends)). Buy TASRA with EURC through
 `approveEurcForCurve` and `buyTsra`, then deposit it into each slot with `fundSlot`.
 [The funding guide](funding.md) includes the official Fuji faucet, runnable
 commands and separate wallet/slot balance checks.
@@ -261,7 +868,8 @@ The lock is set once. A slot that is already locked, including every threshold-E
 resolves `already-locked` without a transaction, so a threshold-ECDSA slot never emits
 `KeyRotationLocked`; read the state with `isRotationLocked`, not from events. From an
 application, `lockKeyRotation(app, slotId, {wallet, store})` (`/app`) sends the same call as a
-durable named wallet transaction. `rotateKey` refuses a locked slot before signing
+durable named wallet transaction; with `relay` in its options the relayer carries it and the
+wallet only signs. `rotateKey` refuses a locked slot before signing
 (`RotationLockError`, code `locked`). On chain the refusal is the final revert
 `RotationLocked()`; `decodeRotationLockRevert` names it, and `decodeKeyRotationLockedLogs`
 reads the event.

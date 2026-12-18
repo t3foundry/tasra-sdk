@@ -161,7 +161,8 @@ signs an EIP-712 forward request, the relayer applies its policy, pays the gas
 and submits it through the pinned forwarder, and the contract still sees the
 signer as the sender — the relayer authorises nothing.
 
-`RelayConfig` is `RegisteredRelayConfig` — **there is no `url` field**. A
+`RelayConfig` extends `RegisteredRelayConfig` with the optional `raw` member described
+below — **there is no `url` field**. A
 relayer is chosen by the application's own on-chain service approvals, not by an address
 you type: "Registry membership alone never selects a service." A `{url, forwarder}` object
 is the old shape and no longer compiles.
@@ -210,7 +211,13 @@ on-chain creator; sponsorship does not grant permission to use the slot.
 `createRegisteredRelaySubmitter(chain, config, wallet)` drives it directly, and
 `reconcileRelayAttempt` resolves an attempt whose outcome you did not see —
 `RelayOutcomeUnknownError` is the case to handle, because a submitted request may have
-landed even when the response did not.
+landed even when the response did not. A reconciliation that returns `superseded` or
+`expired: true` is decided: the request never ran and never can, so the call is signed
+anew. `reverted` means it ran without effect. `RelaySignerBusyError` is different: nothing
+of this call was signed, because another forwarded request of the same signer is not
+decided yet. Call again once it is, at the latest after `blocking.deadline`. A stored
+attempt is the record of one operation: drop it once the result is durably recorded, or
+the same call later returns the old result and sends nothing.
 
 **What a deployment sponsors is its relayer's allowlist, not a fixed SDK list.** Read it
 rather than assuming — `tasra-cli relay policy` prints `(target, selector, class,
@@ -218,11 +225,26 @@ max_gas)`, where class `public` permits ordinary accounts and `operator` require
 an eligible registered operator. Confirm each intended method is sponsored before
 depending on relay gas; registry membership alone does not grant sponsorship.
 
-One invariant holds everywhere: **ERC-20 `approve` is never sponsorable** — it is not
-2771-aware, so it always comes from your key. `fundSlot` and `buyTsra` each need one. So
-even a fully sponsored developer needs a little native gas; that is what the faucet's gas
-drip is for. If the relayer refuses a call (its policy, or relay mode off) the error names
-the relay; without `relay` in the config nothing is sponsored and every call needs gas.
+**ERC-20 `approve` is never sponsorable** — it is not 2771-aware, so an approve always
+comes from your key. For TSRA the write client replaces it: add
+`raw: {persistAttempt, resumeAttempt}` to the same `relay` configuration and `fundSlot`,
+`redeemTsra` and the slot creation deposit sign an EIP-2612 permit for the exact amount,
+which the relayer carries, followed by the forwarded call that spends it. Both callbacks
+are required: the signed request is stored with its permit before any relayer sees it,
+and `resumeAttempt({chainId, token, owner})` returns the last record of that owner and
+token, so that a permit left undecided is settled from the chain before another is
+signed (calling the same operation again is enough). `raw.sponsorship` is required
+exactly when `relay.sponsorship` is set. When the permit
+cannot be relayed the call fails and names the relay; **never add a direct `approve` as a
+fallback**. Without `raw` those approvals still come from your key and need gas.
+
+EURC is not relayed: `approveEurcForCurve` before `buyTsra` always comes from your key, so
+buying TSRA needs a little native gas; that is what the faucet's gas drip is for. Plain
+transfers, `burnTsra`, treasury and vesting calls, key rotation and resharing also come
+from your key. `cancelSlot` and `setRulePolicy` are forwarded like the other creator calls
+when `relay` is configured. If the relayer refuses a call (its policy, or
+relay mode off) the error names the relay; without `relay` in the config nothing is
+sponsored and every call needs gas.
 
 ## Persist the salt
 

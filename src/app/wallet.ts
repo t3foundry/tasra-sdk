@@ -9,6 +9,7 @@ import type {AuthorizedOperationOptions, TasraApplication} from './client.js'
 import {toViemAccount} from './viem.js'
 import type {ApplicationStore} from './ready-slot.js'
 import {WRITE_POLL_INTERVAL_MS} from '../chain/receipt.js'
+import type {RelayReceipt} from '../chain/registeredRelay.js'
 
 /**
  * Recipient, native-token value and optional calldata, gas limit and nonce.
@@ -69,6 +70,10 @@ export interface WalletTransactionJournal {
    * Observed chain receipt after confirmation.
    */
   receipt?: TransactionReceipt
+  /**
+   * Set when a relayer carried the call: `hash` is then the relayer's transaction and `from` the account the call was forwarded for, which sent nothing.
+   */
+  relay?: RelayReceipt
 }
 /**
  * Chain-bound wallet adapter with durable transaction submission and receipt recovery.
@@ -130,9 +135,14 @@ function wrap(deployment: TasraDeployment, wallet: TasraWallet['wallet'], local?
     async transfer(name, input, store) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/.test(name)) throw new TasraError('Invalid transaction name')
       const request = structuredClone(input)
-      const key = `transfer-${keccak256(toHex(JSON.stringify([config.chainId, address.toLowerCase(), name]))).slice(2)}`
+      const id = keccak256(toHex(JSON.stringify([config.chainId, address.toLowerCase(), name]))).slice(2), key = `transfer-${id}`
       return store.withLock(`wallet-${config.chainId}-${address}`, async () => {
         const saved = await store.load<WalletTransactionJournal>(key)
+        // A name is one transaction whichever way it went. A relayed call signed under this name and not yet recorded as
+        // done may still execute: the wallet sends nothing under the name until that call has its journal.
+        if (!saved && await store.load<unknown>(`relay-attempt-${id}`) != null) {
+          throw new TasraError('Transaction name identifies a relayed call whose outcome is not recorded; nothing was signed or sent. Make the relayed call again under this name to complete it')
+        }
         if (saved && (saved.request.to.toLowerCase() !== request.to.toLowerCase() ||
           (saved.request.value ?? 0n) !== (request.value ?? 0n) || (saved.request.data ?? '0x').toLowerCase() !== (request.data ?? '0x').toLowerCase() ||
           saved.request.gas !== request.gas || saved.request.nonce !== request.nonce)) throw new TasraError('Transaction name already identifies a different request')

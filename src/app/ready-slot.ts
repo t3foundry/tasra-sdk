@@ -3,7 +3,7 @@ import {headFollowerOf} from '../chain/headFollower.js'
 import {isOauthFormat, validate as validateRule} from '../auth/oid4vp.js'
 import type {TasraApplication} from './client.js'
 import {prepareSlot, createPreparedSlot, type SlotCreationJournal} from './creation.js'
-import {createTasraWriteClient, ruleCommitment, type CreateSlotArgs, type WriteClientWalletConfig} from '../chain/write.js'
+import {createTasraWriteClient, ruleCommitment, type CreateSlotArgs, type RelayConfig, type WriteClientWalletConfig} from '../chain/write.js'
 import {provisionRule} from '../chain/provisionRule.js'
 import {requireRule} from '../chain/ruleInput.js'
 import {resolveSlotKeeperUrls} from '../chain/discovery.js'
@@ -164,6 +164,10 @@ export interface CreateApplicationSlotOptions {
   timeoutMs?: number
   /** Observational progress callback. Callback failures do not interrupt creation. */
   onProgress?: (progress: SlotCreationProgress) => void | Promise<void>
+  /**
+   * Approved relay configuration. With it the commit, the reveal and the verifier policy are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too.
+   */
+  relay?: RelayConfig
 }
 
 function validate(request: CreateApplicationSlot) {
@@ -252,7 +256,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
             progress({step, phase: transaction.phase, slotId, ...(transaction.hash ? {transactionHash: transaction.hash} : {})})
           }
         }
-      }, options: {signal}})
+      }, options: {signal}, ...(options.relay !== undefined ? {relay: options.relay} : {})})
       await save()
     }
     let slot = await app.slots.get(slotId)
@@ -292,7 +296,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
       progress({step: 'verifier_policy', phase: 'confirmed', slotId, transactionHash: state.verifierPolicy.hash})
     }
     if (!state.verifierPolicy) {
-      const writer = createTasraWriteClient({...deployment, wallet: options.wallet})
+      const writer = createTasraWriteClient({...deployment, wallet: options.wallet, ...(options.relay !== undefined ? {relay: options.relay} : {})})
       const currentPolicy = () => state.verifierPolicy
       try {
         await writer.setVerifierPolicy(slotId, request.verifiers.committee, request.verifiers.quorum, async event => {

@@ -6,6 +6,7 @@ import {dpopHtu, platformAudience} from '../committee/oauth.js'
 import {isHeaderSafeNonce} from '../auth/dpop.js'
 import type {SessionGrantRequestWire} from '../committee/session-grant.js'
 import {chainIdOf} from './chainId.js'
+import {retainAgentSession, type AgentSessionAccess} from '../internal/agentSession.js'
 
 /**
  * Guarded HTTPS transport for service discovery and verifier-agent sessions.
@@ -157,10 +158,14 @@ function metadata(data: Record<string, unknown>, profile: ApprovedAgentProfile, 
   return {sessionId: data.session_id, pollSecret: data.poll_secret, requestUri, qrPayload: data.qr_payload, ...(sessionGrantParams ? {sessionGrantParams} : {})}
 }
 
-/** Poll one session at its original provider, re-checking the live registration before the bearer is sent. */
-function sessionPoll(chain: TasraChainClient, transport: AgentTransport, profile: ApprovedAgentProfile, expected: Readonly<ReturnType<typeof pin>>,
-  pendingOwner: string, sessionId: string, pollSecret: string): (signal?: AbortSignal) => Promise<SessionStatusResult> {
-  return (pollSignal?: AbortSignal) => bounded(pollSignal, async activeSignal => {
+/**
+ * The two requests that carry a session's bearer, both to its original provider and both only
+ * after the live registration was re-checked: the poll, and the destination of a status refresh.
+ */
+function sessionCalls(chain: TasraChainClient, transport: AgentTransport, profile: ApprovedAgentProfile, expected: Readonly<ReturnType<typeof pin>>,
+  pendingOwner: string, sessionId: string, pollSecret: string): {poll: (signal?: AbortSignal) => Promise<SessionStatusResult>; access: AgentSessionAccess} {
+  /** The provider's registration is still the one this session was opened under. */
+  const unchanged = async (activeSignal: AbortSignal) => {
     const a = profile.approval
     if (chain.addresses.ServiceRegistry?.toLowerCase() !== a.registry.toLowerCase() || await chainIdOf(chain.client) !== a.chainId) throw new Error('Agent session chain/registry changed')
     activeSignal.throwIfAborted()
@@ -171,6 +176,13 @@ function sessionPoll(chain: TasraChainClient, transport: AgentTransport, profile
       || current.owner.toLowerCase() !== expected.owner || current.authKey.toLowerCase() !== expected.authKey
       || current.pendingOwner.toLowerCase() !== pendingOwner || current.manifestHash.toLowerCase() !== a.manifestHash.toLowerCase()
       || current.endpoint !== profile.endpoint) throw new Error('Agent session profile changed; retain the original session for recovery')
+  }
+  const statusRefreshTarget = async (activeSignal: AbortSignal) => {
+    await unchanged(activeSignal)
+    return {url: `${profile.endpoint}/v1/sessions/${sessionId}/status-refresh`, bearer: pollSecret}
+  }
+  const poll = (pollSignal?: AbortSignal) => bounded(pollSignal, async activeSignal => {
+    await unchanged(activeSignal)
     const reply = decode(await transport.agentRequest(`${profile.endpoint}/v1/sessions/${sessionId}`, {bearer: pollSecret, maxBytes: 1_048_576, signal: activeSignal}), 1_048_576)
     const binding = reply.binding_preimage as Record<string, unknown> | null | undefined
     const token = reply.compound_token as Record<string, unknown> | null | undefined
@@ -179,6 +191,7 @@ function sessionPoll(chain: TasraChainClient, transport: AgentTransport, profile
     if (!(reply.status === 'failed' && reply.binding_preimage == null && reply.compound_token == null) && !equalPin((reply.binding_preimage as Record<string, unknown> | null)?.service_profile, expected)) throw new Error('Agent result belongs to another session profile')
     return parseVerifierAgentSessionStatus(reply, sessionId)
   })
+  return {poll, access: {statusRefreshTarget}}
 }
 
 function oauthMetadata(data: Record<string, unknown>, profile: ApprovedAgentProfile, expected: ReturnType<typeof pin>, grantRequest?: SessionGrantRequestWire): CreateOauthSessionResult {
@@ -201,13 +214,14 @@ function retainedSession(chain: TasraChainClient, transport: AgentTransport, pro
   expected = Object.freeze({...expected})
   pendingOwner = pendingOwner.toLowerCase()
   const checkpoint: AgentSessionRecovery = {version: 1, sessionId, pollSecret, requestUri, qrPayload, serviceProfile: expected, pendingOwner}
+  const {poll, access} = sessionCalls(chain, transport, profile, expected, pendingOwner, sessionId, pollSecret)
   // Routing, identity and bearer live in this closure; callers receive defensive checkpoints.
-  return Object.freeze({sessionId, pollSecret, requestUri, qrPayload, profile,
+  return retainAgentSession(Object.freeze({sessionId, pollSecret, requestUri, qrPayload, profile,
     ...(sessionGrantParams ? {sessionGrantParams: structuredClone(sessionGrantParams)} : {}),
     ...(grantRequest ? {sessionGrantRequest: structuredClone(grantRequest)} : {}),
     get recovery() { return structuredClone(checkpoint) },
-    poll: sessionPoll(chain, transport, profile, expected, pendingOwner, sessionId, pollSecret),
-  })
+    poll,
+  }), access)
 }
 
 /**
@@ -261,10 +275,11 @@ export function createRegisteredAgentClient(chain: TasraChainClient, config: {pr
     createOauthSession: (params: CreateSessionParams, options: {profileIndex?: number; signal?: AbortSignal} = {}): Promise<RegisteredOauthAgentSession> =>
       create(params, options, 'oauth', (data, profile, expected, record, grantRequest) => {
         const info = oauthMetadata(data, profile, expected, grantRequest), pinned = Object.freeze({...expected})
-        return Object.freeze({...info, profile,
+        const {poll, access} = sessionCalls(chain, transport, profile, pinned, record.pendingOwner.toLowerCase(), info.sessionId, info.pollSecret)
+        return retainAgentSession(Object.freeze({...info, profile,
           ...(info.sessionGrantParams ? {sessionGrantParams: structuredClone(info.sessionGrantParams)} : {}),
           ...(grantRequest ? {sessionGrantRequest: structuredClone(grantRequest)} : {}),
-          poll: sessionPoll(chain, transport, profile, pinned, record.pendingOwner.toLowerCase(), info.sessionId, info.pollSecret)})
+          poll}), access)
       }),
   }
 

@@ -37,12 +37,12 @@ function harness() {
   const client = {
     getChainId: vi.fn(async () => 31337), getBlockNumber: vi.fn(async () => 10n),
     getBlock: vi.fn(async () => ({number: 11n, timestamp: BigInt(Math.floor(Date.now() / 1000) + (expired ? 1_000 : 0))})),
-    readContract: vi.fn(async () => nonce), estimateGas: vi.fn(async () => 100_000n),
+    readContract: vi.fn(async (query?: {functionName?: string}) => query?.functionName === 'isTrustedForwarder' ? true : nonce), estimateGas: vi.fn(async () => 100_000n),
     getTransaction: vi.fn(async () => ({to: forwarder, value: 0n, input: encodeFunctionData({abi: relayForwarderAbi, functionName: 'execute', args: [{...request!, value: 0n, gas: BigInt(request!.gas)}]})})),
     getTransactionReceipt: vi.fn(async () => ({status: 'success', logs: logs(), gasUsed: 125_000n, effectiveGasPrice: 2n})),
     getLogs: vi.fn(async () => logs()),
   }
-  const chain = {client} as unknown as TasraChainClient
+  const chain = {client, addresses: {KeyRegistry: address('44')}} as unknown as TasraChainClient
   const bodies: Uint8Array[] = []
   const transport: RelayTransport = {request: vi.fn(), relayRequest: vi.fn(async (_url, {body}) => {
     if (body) { bodies.push(body); request = JSON.parse(new TextDecoder().decode(body)); nonce = 1n; return encode({state: 'queued'}) }

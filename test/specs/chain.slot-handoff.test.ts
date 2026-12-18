@@ -31,7 +31,7 @@ vi.mock('viem', async original => ({
 }))
 vi.mock('../../src/chain/registeredRelay.js', async original => ({
   ...await original<typeof import('../../src/chain/registeredRelay.js')>(),
-  createRegisteredRelaySubmitter: () => ({submit: mocks.submit}),
+  createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})}),
 }))
 
 const hash = (v: string): Hex => `0x${v.repeat(32)}`

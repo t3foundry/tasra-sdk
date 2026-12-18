@@ -48,8 +48,9 @@ The creator account needs enough AVAX for setup gas; a nonzero balance may still
 
 A network may also charge a **slot creation deposit** in TSRA. The SDK reads it with
 `writer.slotCreationDeposit()` (0 when the network charges none) and approves it from the
-creator wallet before the commit; that approval always pays its own AVAX gas, even when a
-relay sponsors the rest. The deposit becomes the new slot's first usage credit when the slot
+creator wallet before the commit. That approval pays its own AVAX gas unless the relay
+configuration enables relayed permits (`relay.raw`): then the creator signs a permit for
+the exact deposit and the relayer carries it. The deposit becomes the new slot's first usage credit when the slot
 is revealed, and it is forfeited if the commitment expires unrevealed. If the creator holds
 too little TSRA, creation stops with `SlotCreationDepositError` before anything is sent.
 

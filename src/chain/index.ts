@@ -114,6 +114,7 @@ export type {
   RotationLockResult,
   RotateKeyOptions,
   RelayConfig,
+  RelayRawPermitConfig,
   RelayReceipt,
   TasraWriteClient,
   SlotAuthType,
@@ -165,6 +166,16 @@ export {createRegisteredRelaySubmitter, reconcileRelayAttempt, RelayOutcomeUnkno
 export type {RegisteredRelayConfig, RelayTransport, RelayAttempt, RelayIntent, RelayReconciliation, RelayHttpResponse} from './registeredRelay.js'
 export type {RelayVoucher, RelayVoucherIntent, RelaySponsorshipConfig} from './relayVoucher.js'
 export {assertRelayVoucher, assertRelayVoucherIntent} from './relayVoucher.js'
+export {RelayExecutionRevertedError, RelaySupersededError, RelaySignerBusyError} from './registeredRelay.js'
+export type {RelayFinality, RelayAbortableSigner, RelayCallStanding} from './registeredRelay.js'
+export {createRawRelaySubmitter, relayEnvelopeHash, relayEnvelopeDigest, relayRawRequestId, RelayRawOutcomeUnknownError, RELAY_ENVELOPE_DOMAIN} from './relayRaw.js'
+export type {RawRelayConfig, RelayRawAttempt, RelayRawIntent, RelayRawCall, RelayRawOutcome, RelayRawOutcomeProof, RelayRawReceipt, RelayRawSponsorshipConfig} from './relayRaw.js'
+export {signPermitRelayCall, permitOutcomeProof, reconcileRelayedPermit, erc20PermitAbi, TASRA_TOKEN_PERMIT_DOMAIN} from './relayPermit.js'
+export type {PermitRelayParams, PermitRelayCall, SignedPermit, RelayPermitRecord, RelayPermitIntent} from './relayPermit.js'
+export {createRelaySession, createRelaySessionKey, relaySessionDigest, relaySessionProofHash, isRelayVoucherRefusal, readRelaySessionMaxAge, RELAY_SESSION_DOMAIN, RELAY_SESSION_PROOF_DOMAIN} from './relaySession.js'
+export type {RelaySession, RelaySessionConfig, RelaySessionGrant, RelaySessionKey, RelaySessionProof} from './relaySession.js'
+export type {RelayVoucherBinding} from './relayVoucher.js'
+export {assertVoucherBinding, assertVoucherIntentBinding} from './relayVoucher.js'
 
 export {createRegisteredAgentClient, AgentSessionCreationUnknownError} from './registeredAgent.js'
 export type {AgentTransport, AgentHttpResponse, ApprovedAgentProfile, RegisteredAgentSession, RegisteredOauthAgentSession, AgentSessionRecovery} from './registeredAgent.js'

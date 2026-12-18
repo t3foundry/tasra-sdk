@@ -57,6 +57,56 @@ For every registered relay write, an unresolvable consumed nonce retains the ori
 attempt and signer fence, including after `reconcile()`. Preserve its journal and
 investigate the outcome; never create a new signature to bypass missing history.
 
+An undecided forwarded request holds its signer for the whole process. The same call
+returns its result or ends in `RelayOutcomeUnknownError`; another call ends in
+`RelaySignerBusyError` (`blocking: {id, deadline}`) with nothing signed or sent, so call
+it again later and reconcile nothing for it. The hold is process memory: before sending
+after a restart, or from another process, reconcile every stored undecided attempt of the
+signer. A stored attempt is the record of ONE operation. While `resumeAttempt` returns it,
+the same call returns that operation's result; drop it once the result is durably
+recorded, or a later identical call sends nothing. `reconcileRelayAttempt` needs a chain
+reader made from the deployment's addresses.
+
+A request the relayer sent inside a forwarder batch is confirmed like a single one when
+the batch's logs prove which request ran; a batch that does not prove it leaves the
+outcome unknown (the three rules are in `docs/chain.md`). One
+that executed in a batch and reverted throws `RelayExecutionRevertedError`: definitive,
+the nonce is spent and the signer is free; it does not extend `RelayOutcomeUnknownError`.
+A request whose forwarder nonce another request of the same signer spent is decided as
+superseded when the chain shows that request: `reconcile()` and `reconcileRelayAttempt`
+return `superseded: {txHash}`, `submit` throws `RelaySupersededError`, the signer is free
+and the call can be signed again. Never read a reconciliation as executed without
+checking `superseded`, `reverted` and `expired`.
+Optional additions: `finality` (read the outcome at `safe` or `finalized`),
+`signTimeoutMs` and an abortable `signer` for slow signers, `createRelaySession` (one
+presentation sponsors many requests of several submitters), and
+`createRawRelaySubmitter` with `signPermitRelayCall` for calls that carry their own
+authorisation. A raw call has no forwarder nonce: you supply its outcome proof, and
+after `RelayRawOutcomeUnknownError` nothing is signed or sent until `reconcile(outcome)`
+reads `executed` or `void`. With a relay session, and for a raw call without per-request
+sponsorship, a provider is authenticated and a voucher is in hand before the wallet signs;
+a failure there is a plain error with nothing signed. A session renews its voucher ahead of
+its end, so requests do not wait for it. See `docs/chain.md`.
+
+To keep the native coin out of an application account, give the write client
+`relay: {..., raw: {persistAttempt, resumeAttempt}}`: `fundSlot`, `redeemTsra` and the
+slot creation deposit then sign an EIP-2612 permit for the exact amount, relay it and
+forward the call that spends it. Both callbacks are required: `persistAttempt(record)`
+stores the signed request with its permit, `resumeAttempt({chainId, token, owner})`
+returns the last record of that owner and token. The write client settles that record
+from the chain before it signs another permit, also after a restart; while it is
+undecided the call ends in `RelayRawOutcomeUnknownError` with nothing signed, and calling
+again later goes on. An allowance that already covers the amount is used, and no permit is
+signed for a forwarded call that cannot go on. When the permit cannot be relayed the
+call fails with a clear `TasraError`; never add a direct `approve` as a fallback. Without
+`raw` the approvals are sent by the wallet as before. Within one process the SDK signs
+one permit and one forwarded request of a signer at a time; several processes for one
+signer need one shared store and one lock (`docs/chain.md`). `setApprovalPolicy`,
+`lockKeyRotation` (`/app`), `createPreparedSlot` and `tasra.slots.create` take the same
+`relay` configuration. `cancelSlot`, `setRulePolicy` and the redeem of `redeemTsra` are
+forwarded whenever a relay is configured. Plain transfers, EURC calls, burn, treasury and
+vesting calls, key rotation and resharing are sent by the wallet.
+
 Explorer/indexer applications should keep `createTasraChainClient` and typed
 readers/events from `@t3foundry/tasra-sdk/chain`. An existing read client may be injected into
 `createTasra({deployment, chain})`; its registry addresses and chain must agree.

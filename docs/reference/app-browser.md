@@ -57,29 +57,30 @@ Operations you can import and call.
 ### createBrowserAgentTransport
 
 Browser transport for an approved verifier-agent: authenticated discovery, session creation and
-polling (the poll secret travels only to that session's GET), and session-grant refresh and
-revoke, with the same route, method, bearer and bound checks as the Node transport.
+polling (the poll secret travels only to that session's GET, or with a proof to its
+status-refresh route), and session-grant refresh and revoke, with the same route, method,
+bearer and bound checks as the Node transport.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L220)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L222)
 
 Import: `import {createBrowserAgentTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
-declare function createBrowserAgentTransport(options?: BrowserTransportOptions): SessionAgentTransport;
+declare function createBrowserAgentTransport(options?: BrowserTransportOptions): SessionAgentTransport & StatusRefreshTransport;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` options? ` | ` BrowserTransportOptions ` | Fetch override, approved private hosts and request deadline. |
 
-Returns: ` SessionAgentTransport `.
+Returns: ` SessionAgentTransport & StatusRefreshTransport `.
 
 ### createBrowserRelayTransport
 
-Browser transport for registered relayers: discovery, forward and status, with
-`relayExchange` reporting busy refusals and their `Retry-After`.
+Browser transport for registered relayers: discovery, forward, raw, voucher intents and status,
+with `relayExchange` reporting busy refusals and their `Retry-After`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L233)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L237)
 
 Import: `import {createBrowserRelayTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
@@ -100,7 +101,7 @@ durability before `save` resolves, and Web Locks (exclusive, shared by every tab
 extension service worker of this origin) for `withLock`. Values must be plain data (strings,
 finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L66)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L67)
 
 Import: `import {createIndexedDbStore} from '@t3foundry/tasra-sdk/app/browser'`
 
@@ -155,7 +156,7 @@ Fields:
 
 Options shared by the browser transports.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L135)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L136)
 
 ```ts
 export interface BrowserTransportOptions {
@@ -175,7 +176,7 @@ Fields:
 
 Options for [createIndexedDbStore](#createindexeddbstore).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L31)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L32)
 
 ```ts
 export interface IndexedDbStoreOptions {

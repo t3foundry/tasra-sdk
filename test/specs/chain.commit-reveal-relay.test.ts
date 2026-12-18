@@ -42,7 +42,8 @@ beforeEach(() => {
     throw new Error(`Unexpected read ${functionName}`)
   })
   mocks.receipt.mockResolvedValue({status: 'success'})
-  mocks.submit.mockImplementation(async (_to, _data, label) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
+  // As the submitter does: a step is journalled before anything is signed for it.
+  mocks.submit.mockImplementation(async (_to, _data, label, journal) => (await journal?.(), {id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
 })
 afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals()})
 it('resolves an omitted beacon from the pinned registry before submitting', async () => {
@@ -127,7 +128,7 @@ it('reports an unused expired commitment on resume before asking for a seed or r
 it('resumes a known commit without sending it again and stops on ambiguous reveal', async () => {
   const h = fixture(), onTransaction = vi.fn(async () => {})
   mocks.read.mockImplementation(async ({functionName}: {functionName: string}) => functionName === 'computeCommitment' ? hash('07') : functionName === 'slotCommits' ? [2n, 5n, h.writer.address, false] : functionName === 'commitSeedDigest' ? DIGEST : 2n)
-  mocks.submit.mockRejectedValueOnce(new Error('connection lost after send'))
+  mocks.submit.mockImplementationOnce(async (_to, _data, _label, journal) => { await journal?.(); throw new Error('connection lost after send') })
   await expect(h.writer.createSlotCommitReveal({...h.args, recovery: {commitTx: hash('09'), onTransaction}})).rejects.toThrow('connection lost')
   expect(mocks.submit).toHaveBeenCalledTimes(1)
   expect(onTransaction.mock.calls).toEqual([[{step: 'commit', phase: 'confirmed', hash: hash('09'), seeded: false}], [{step: 'reveal', phase: 'submitting', seeded: true}]])

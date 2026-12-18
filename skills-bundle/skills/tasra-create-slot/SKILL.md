@@ -54,7 +54,8 @@ Fund the creator through the selected network’s faucet or a wallet controlled 
 the user. Native gas, slot-account balance and usage credits are separate. Check
 each required balance; do not assume the deployment supplies credits. A network may
 charge a TSRA slot creation deposit (`writer.slotCreationDeposit()`): creation approves
-it from the creator, with gas the creator pays even under a relay, and credits it to the new slot on reveal.
+it from the creator and credits it to the new slot on reveal. The creator pays that approval's gas
+unless the relay configuration has `raw`: then the deposit is a relayed permit and the wallet only signs.
 Too little TSRA raises `SlotCreationDepositError` before anything is sent; never retry by
 committing again, because each commit pays its own deposit. Configure
 native approval policy separately when the application needs human approvals.

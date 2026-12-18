@@ -13,6 +13,8 @@ import {defineConfig} from 'vitest/config'
 export default defineConfig({
   test: {
     include: ['test/specs/**/*.test.ts'],
+    // Each test stands for a process of its own: what the SDK keeps for the whole process is emptied before it.
+    setupFiles: ['test/support/oneProcessPerTest.ts'],
     allowOnly: false, // A focused test must never make the merge gate green.
     passWithNoTests: false,
     // Hang guards, not speed bounds (vitest's 5 s default made a slow host fail work that was only

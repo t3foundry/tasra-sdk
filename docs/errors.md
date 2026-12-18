@@ -80,10 +80,21 @@ Retain the original operation details and reconcile before submitting again:
 | `SessionRevokeIncompleteError` | `@t3foundry/tasra-sdk/app` | `code`; a session revoke did not reach a quorum of every draw inside its deadline. The session no longer serves locally; call `revoke()` again. |
 | `OperationOutcomeUnknownError` | `@t3foundry/tasra-sdk/committee` | `operation`, optional `requestId`; inspect the original approval request. If its ID was lost, retain that uncertainty. |
 | `RelayOutcomeUnknownError` | `@t3foundry/tasra-sdk/chain` | `attempt`; use `reconcileRelayAttempt` with that signed request and the trusted chain reader before considering a replacement. |
+| `RelaySignerBusyError` | `@t3foundry/tasra-sdk/chain` | `blocking` (`id`, `deadline`); nothing of this call was signed or sent, because another forwarded request of the same signer left this process and is not decided yet. There is nothing to reconcile for this call. Call again once the blocking request is decided: at the latest when a block's time is past `blocking.deadline`. |
+| `RelayExecutionRevertedError` | `@t3foundry/tasra-sdk/chain` | `attempt`, `receipt`; the request executed inside a forwarder batch and its call reverted. Definitive: the forwarder nonce is spent, the call had no effect and the signer is free. Find out why the call reverts before signing it again. |
+| `RelaySupersededError` | `@t3foundry/tasra-sdk/chain` | `attempt`, `txHash`; another request of the same signer spent the forwarder nonce in `txHash`. Definitive: this request never ran and never can, and the signer is free. Sign the call again if it is still wanted. |
+| `RelayRawOutcomeUnknownError` | `@t3foundry/tasra-sdk/chain` | `attempt` (`id`, `digest`, `request`); a raw relay request has no proven outcome. The submitter signs and sends nothing more. Call its `reconcile(outcome)` with the call's outcome proof; only `executed` or `void` releases the signer. |
 | `AgentSessionCreationUnknownError` | `@t3foundry/tasra-sdk/chain` | `profile`; session creation may have reached that provider. A replacement requires explicitly opening a fresh wallet session; do not transfer session secrets or presentations. |
 
-The last two classes extend plain `Error`, so check them explicitly with
-`instanceof`. Unknown errors and cancellation after submission also leave the
+The last six classes extend plain `Error`, so check them explicitly with
+`instanceof`. A write client configured with `relay.raw` raises a `TasraError` when the
+TSRA permit of `fundSlot`, `redeemTsra` or the slot creation deposit could not be relayed
+(`... the TSRA permit for <spender> was not relayed (<reason>); no approve transaction was
+sent in its place`). Nothing was sent from the wallet and the call can be repeated. An
+unproven permit outcome is passed on as `RelayRawOutcomeUnknownError`. Nothing more is
+signed for that owner until the chain decides it, at the latest when the permit's
+deadline has passed: call the operation again, or ask with the write client's
+`reconcileRawRelay()` or with `reconcileRelayedPermit(chain, record)`. Unknown errors and cancellation after submission also leave the
 remote outcome uncertain. Stopping local work does not undo a submitted request.
 Log only public diagnostic references, never entire errors, signed requests,
 credentials or tokens.

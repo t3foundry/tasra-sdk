@@ -590,9 +590,12 @@ try {
       ['renewSlot', () => relayClient.renewSlot(slotId), true],
       ['setVerifierPolicy', () => relayClient.setVerifierPolicy(slotId, 5, 3), true],
       ['buyTsra', () => relayClient.buyTsra(100n, 90n), true],
+      ['cancelSlot', () => relayClient.cancelSlot(slotId), true],
+      ['setRulePolicy', () => relayClient.setRulePolicy(slotId, {admin: addr(0x41), guardian: addr(0x42), timelockSecs: 60}), true],
+      // Its approve is the wallet's own (the token does not trust the forwarder); the redeem itself is forwarded.
+      ['redeemTsra', () => relayClient.redeemTsra(1n), true],
       // Local key: not ERC-2771 aware, or deliberately owner-gated on the local account.
       ['rotateKey', () => relayClient.rotateKey(slotId), false],
-      ['cancelSlot', () => relayClient.cancelSlot(slotId), false],
       ['reshareKey', () => relayClient.reshareKey(slotId, [addr(0x21)], 1, 1, ''), false],
       ['transferTsra', () => relayClient.transferTsra(addr(0x31), 1n), false],
       ['burnTsra', () => relayClient.burnTsra(1n), false],
@@ -601,8 +604,6 @@ try {
       ['treasuryWithdraw', () => relayClient.treasuryWithdraw(addr(0x33), 1n), false],
       ['treasuryRefund', () => relayClient.treasuryRefund(addr(0x34), 1n), false],
       ['vaultRelease', () => relayClient.vaultRelease('team'), false],
-      ['setRulePolicy', () => relayClient.setRulePolicy(slotId, {admin: addr(0x41), guardian: addr(0x42), timelockSecs: 60}), false],
-      ['redeemTsra', () => relayClient.redeemTsra(1n), false],
     ]
 
     const misrouted: string[] = []

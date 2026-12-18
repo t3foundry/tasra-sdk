@@ -38,7 +38,9 @@ import {
 } from 'viem'
 import {generatePrivateKey, privateKeyToAccount} from 'viem/accounts'
 import {createTasraChainClient} from './client.js'
-import {createRegisteredRelaySubmitter, type RegisteredRelayConfig, type RelayReceipt, type RelayAttempt} from './registeredRelay.js'
+import {createRegisteredRelaySubmitter, RelayExecutionRevertedError, RelayOutcomeUnknownError, RelaySignerBusyError, scope, type RegisteredRelayConfig, type RelayReceipt, type RelayAttempt, type RelayReconciliation} from './registeredRelay.js'
+import {createRawRelaySubmitter, RelayRawOutcomeUnknownError, type RelayRawAttempt, type RelayRawOutcome, type RelayRawSponsorshipConfig} from './relayRaw.js'
+import {allowanceTransaction, permitOutcomeProof, permitTransaction, settlePermitRecord, signPermitRelayCall, type RelayPermitIntent, type RelayPermitRecord, type SignedPermit} from './relayPermit.js'
 import {describeRevert} from './revertReason.js'
 export type {RelayReceipt} from './registeredRelay.js'
 import {canonicalize, isOid4vpRule} from '../auth/oid4vp.js'
@@ -158,9 +160,33 @@ export function slotAuthTypeOf(ordinal: number): SlotAuthType {
 }
 
 /**
- * Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. ERC-20 approvals still require direct transactions.
+ * Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. With `raw`, the TSRA allowances the write client needs are granted by signed permit through the relayer as well; without it they still require direct `approve` transactions.
  */
-export type RelayConfig = RegisteredRelayConfig
+export interface RelayConfig extends RegisteredRelayConfig {
+  /**
+   * Grant TSRA allowances by signed permit through the relayer's raw route, in place of direct `approve` transactions. Its presence enables it: the creation deposit, `fundSlot` and `redeemTsra` then send no transaction from the wallet. The raw route shares this configuration's approvals, transport, relay session and limits. Once enabled, a permit that cannot be relayed fails the call; a direct `approve` is never sent in its place.
+   */
+  raw?: RelayRawPermitConfig
+}
+
+/**
+ * Durable storage, and per-request sponsorship where used, for the permits a write client relays.
+ * The store keeps ONE record for one owner on one token and chain: the last permit signed. Both
+ * callbacks are required. Without the second, a new write client (after a restart, or the next
+ * application call) could not know that a permit of unknown outcome is still out, and would sign
+ * another at the same token nonce.
+ */
+export interface RelayRawPermitConfig {
+  /** Durably store the record of a signed permit before any relayer receives it, in place of the last record of the same owner, token and chain. */
+  persistAttempt: (record: RelayPermitRecord) => Promise<void>
+  /** Return the stored record of this owner's last permit on this token and chain, or nothing. It is asked before every permit is signed, and its answer is checked and settled from the chain. */
+  resumeAttempt: (intent: RelayPermitIntent) => Promise<RelayPermitRecord | undefined>
+  /** One presentation per permit. Required exactly when the relay configuration uses per-request `sponsorship`; a relay session sponsors permits itself. */
+  sponsorship?: RelayRawSponsorshipConfig
+}
+
+/** Seconds a relayed permit stays valid on chain: the raw request's own five minutes and the time to sign it, twice over. */
+const PERMIT_LIFETIME_SECS = 600
 
 interface WriteClientConfigBase {
   /** JSON-RPC endpoint for the deployment selected from the network manifest. */
@@ -564,19 +590,24 @@ export async function amendmentPreflight(rule: string, state: AmendmentOnChain, 
  * salt and never touches the rule.
  */
 
-// One approve-then-fund at a time per (chain, token, owner, spender) in this process. `approve` SETS
-// the allowance, so two concurrent fundSlot calls from one owner (write clients made per slot share
-// no state) could mine approve, approve, fund, fund: the second fund then finds the allowance the
-// first consumed and reverts. The receipt wait's 1 s grid used to space them by chance.
-const fundingQueues = new Map<string, Promise<unknown>>()
-function oneFundingAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const previous = fundingQueues.get(key) ?? Promise.resolve()
+// One allowance-then-spend at a time per key in this process, across write clients (those made per
+// slot or per application call share no other state). An `approve` and a permit both SET the
+// allowance, so two concurrent calls of one owner for one spender could mine approve, approve,
+// spend, spend: the second spend then finds the allowance the first consumed and reverts. The
+// receipt wait's 1 s grid used to space them by chance.
+const allowanceQueues = new Map<string, Promise<unknown>>()
+function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = allowanceQueues.get(key) ?? Promise.resolve()
   const run = previous.then(work, work)
   const tail = run.then(() => undefined, () => undefined)
-  fundingQueues.set(key, tail)
-  void tail.then(() => { if (fundingQueues.get(key) === tail) fundingQueues.delete(key) })
+  allowanceQueues.set(key, tail)
+  void tail.then(() => { if (allowanceQueues.get(key) === tail) allowanceQueues.delete(key) })
   return run
 }
+/** How long a stored permit's outcome may take to read from the chain. */
+const PERMIT_SETTLE_MS = 30_000
+/** How long the application's permit store may take to answer when the relay sets no limit of its own: the relay's default limit. */
+const STORE_READ_MS = 120_000
 
 /** How long a write step waits for its receipt: viem's waitForTransactionReceipt default, unchanged. */
 export const WRITE_RECEIPT_TIMEOUT_MS = 180_000
@@ -685,20 +716,216 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   const pub = createPublicClient({chain, transport: http(cfg.rpcUrl), pollingInterval: WRITE_POLL_INTERVAL_MS, cacheTime: 4_000}) as PublicClient
   const addr = cfg.addresses
   const relay = cfg.relay
+  const raw = relay?.raw
+  if (raw !== undefined) {
+    if (raw === null || typeof raw !== 'object' || typeof raw.persistAttempt !== 'function' || typeof raw.resumeAttempt !== 'function') {
+      throw new TasraError('createTasraWriteClient: relay.raw requires persistAttempt and resumeAttempt; permits are relayed only with a durable record of the last one signed')
+    }
+    if ((relay?.sponsorship !== undefined) !== (raw.sponsorship !== undefined)) {
+      throw new TasraError('createTasraWriteClient: relay.raw.sponsorship is required exactly when relay.sponsorship is set; with a relay session neither is')
+    }
+  }
   let lastRelay: RelayReceipt | undefined
   let registeredRelay: ReturnType<typeof createRegisteredRelaySubmitter> | undefined
-  async function relayForward(to: Address, data: Hex, label?: string): Promise<RelayReceipt> {
+  /** The one forward submitter of this write client, made when a forwarded call first needs it. */
+  const forwardSubmitter = (config: RelayConfig) => registeredRelay ??= createRegisteredRelaySubmitter(
+    createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id}), config, wallet,
+  )
+  async function relayForward(to: Address, data: Hex, label?: string, journal?: () => Promise<void>): Promise<RelayReceipt> {
     if (!relay) throw new Error('relayForward: no relay configured')
-    registeredRelay ??= createRegisteredRelaySubmitter(
-      createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id}), relay, wallet,
-    )
-    lastRelay = await registeredRelay.submit(to, data, label)
+    lastRelay = await forwardSubmitter(relay).submit(to, data, label, ...(journal ? [journal] : []))
     return lastRelay
   }
-  /** One door for every sender-bound write: the relayer when configured, else the local key. */
-  async function sendCall(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[], label: string): Promise<Hex> {
+  let rawRelay: ReturnType<typeof createRawRelaySubmitter> | undefined
+  let rawChain: ReturnType<typeof createTasraChainClient> | undefined
+  const permitReader = () => rawChain ??= createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id})
+  // The permits being relayed, by the calldata that carries them, each stored with its request; the
+  // last record this write client stored; a record found stored and still undecided; and the id of
+  // the last record read as decided.
+  const signing = new Map<string, SignedPermit>()
+  let lastStored: RelayPermitRecord | undefined
+  let found: RelayPermitRecord | undefined
+  let decided: Hex | undefined
+  /**
+   * Settle the stored record of this owner's last permit on `token` from the chain, before anything
+   * is read for a new one and before the wallet is asked. Executed or void: go on. Undecided: the
+   * call ends in `RelayRawOutcomeUnknownError` with nothing signed. The record is checked first; one
+   * for another owner, token or chain, or one that does not carry its own permit, is refused.
+   */
+  async function settleStoredPermit(what: string, token: Address): Promise<void> {
+    if (!relay || !raw) return
+    try {
+      // The store is the application's: a read that never answers must not hold the owner's queue, which every write client of the process shares.
+      const limit = scope(relay.timeoutMs ?? STORE_READ_MS)
+      const record = await limit.run(async () => raw.resumeAttempt({chainId: chain.id, token, owner: account.address}))
+        .catch((e: unknown) => { throw limit.signal.aborted ? new Error('the permit store did not answer within the relay limit') : e })
+        .finally(() => limit.close())
+      if (record === undefined || record === null) return
+      // Decided once is decided: a spent nonce and a passed deadline do not come back.
+      if (decided !== undefined && record.attempt?.id === decided) return
+      const read = await settlePermitRecord(permitReader(), record, {token, owner: account.address}, PERMIT_SETTLE_MS, relay.finality ?? 'latest')
+      if (read.state === 'undecided') {
+        found = record
+        throw new RelayRawOutcomeUnknownError(record.attempt, 'A stored permit of this owner can still run')
+      }
+      decided = record.attempt.id
+      if (found?.attempt.id === decided) found = undefined
+    } catch (e) {
+      // A typed error says what it is; anything else that was thrown is passed on as it came.
+      if (!(e instanceof Error && e.name === 'Error')) throw e
+      throw new TasraError(`${what}: the stored permit record could not be settled (${e.message}); nothing was signed or sent`, {cause: e})
+    }
+  }
+  /**
+   * One allowance-then-spend at a time for this owner and `spender` on `token`, across the write
+   * clients of this process: the approve or permit and the call that spends it never interleave
+   * with another approve or permit for the same spender. With relayed permits the section also
+   * holds the owner's own queue (every spender shares the owner's permit nonce), and the stored
+   * record of the last permit is settled before anything else.
+   */
+  function spending<T>(what: string, token: Address, spender: Address, work: () => Promise<T>): Promise<T> {
+    const ownerKey = `${chain.id}|${token}|${account.address}`.toLowerCase()
+    return oneAtATime(`${ownerKey}|${spender.toLowerCase()}`, () => raw
+      ? oneAtATime(ownerKey, async () => { await settleStoredPermit(what, token); return work() })
+      : work())
+  }
+  /**
+   * The allowance one spending call needs, and the transaction that gave it. Call it inside
+   * `spending`, with the forwarded call that will spend the allowance.
+   *
+   * With a relay the call is first asked where it stands, with nothing signed. A call that cannot go
+   * on (its own signed request is undecided, or another request of the signer can still run) ends
+   * there with that error: no permit is signed and no approve is sent for a call that cannot follow
+   * it, and none can overwrite an allowance an undecided call still has to spend. A call that already executed, or
+   * whose signed request goes out again, has its allowance from the permit signed with it: nothing
+   * is signed, and the transaction named is the one in which the token logged that allowance.
+   *
+   * A call that is free gets its allowance: with relayed permits an allowance that already covers
+   * the amount is used and no permit is signed; otherwise a permit is relayed, or without
+   * `relay.raw` the wallet approves. `named` says that the caller returns the transaction: an
+   * allowance whose transaction the token's log does not show is then set again.
+   */
+  async function allowanceFor(what: string, token: Address, spender: Address, amount: bigint, call: {to: Address; data: Hex; label: string},
+    options: {named: boolean; signal?: AbortSignal; free?: () => Promise<void>}): Promise<Hex | undefined> {
+    const standing = relay ? await forwardSubmitter(relay).standing(call.to, call.data, call.label).catch((e: unknown) => {
+      // Without relayed permits the wallet's own approve keeps its place: only a verdict on the call stops it. A step that
+      // could not say where the call stands leaves the order as it was, and the forwarded call reports the failure itself.
+      if (raw || e instanceof RelayOutcomeUnknownError || e instanceof RelaySignerBusyError || e instanceof RelayExecutionRevertedError) throw e
+      return {state: 'free' as const}
+    }) : {state: 'free' as const}
+    const setIn = async (upTo?: bigint): Promise<Hex | undefined> =>
+      allowanceTransaction(permitReader(), {token, owner: account.address, spender}, amount, upTo ?? await pub.getBlockNumber({cacheTime: 0}))
+    if (standing.state !== 'free') {
+      const tx = await setIn(standing.state === 'executed' && standing.receipt.blockNumber !== undefined ? BigInt(standing.receipt.blockNumber) : undefined)
+      if (tx !== undefined || !options.named) return tx
+      throw new TasraError(standing.state === 'executed'
+        ? `${what}: this call already executed in ${standing.receipt.txHash}, and the transaction of its allowance was not found in the token's log. Nothing was signed or sent; call again`
+        : `${what}: the signed request of this call is not decided yet, and the allowance it spends was not found in the token's log. Nothing was signed or sent; call again`, {retryable: true})
+    }
+    // What only a call that is still to run must satisfy.
+    await options.free?.()
+    if (raw || !options.named) {
+      const allowance = await pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'allowance', args: [account.address, spender]})
+      if (allowance >= amount) {
+        const tx = options.named ? await setIn() : undefined
+        if (tx !== undefined || !options.named) return tx
+      }
+    }
+    options.signal?.throwIfAborted()
+    if (raw) return relayPermit(what, token, spender, amount, options.signal)
+    const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [spender, amount]})
+    await confirmed(pub, approveTx, 'approve')
+    return approveTx
+  }
+  /**
+   * Give `spender` an allowance of exactly `value` by a signed permit sent through the relayer's raw
+   * route, and return the transaction in which the token logged it. The wallet sends nothing. Any
+   * failure fails the caller: a direct approve is never sent in its place. Call it inside
+   * `spending`: the owner's queue and the settled record are what keep two permits apart.
+   */
+  async function relayPermit(what: string, token: Address, spender: Address, value: bigint, signal?: AbortSignal): Promise<Hex> {
+    if (!relay || !raw) throw new Error('relayPermit: no raw relay configured')
+    const reader = permitReader()
+    rawRelay ??= createRawRelaySubmitter(reader, {
+      approvals: relay.approvals, transport: relay.transport,
+      // The record: the signed request with the permit it carries, durable before any relayer receives it.
+      persistAttempt: async attempt => {
+        const permit = signing.get(attempt.request.data.toLowerCase())
+        if (!permit) throw new Error('relayPermit: the request carries no permit that is being relayed')
+        const record = {attempt, permit}
+        await raw.persistAttempt(record)
+        lastStored = record
+      },
+      ...(raw.sponsorship !== undefined ? {sponsorship: raw.sponsorship} : {}), ...(relay.session !== undefined ? {session: relay.session} : {}),
+      ...(relay.pollMs !== undefined ? {pollMs: relay.pollMs} : {}), ...(relay.timeoutMs !== undefined ? {timeoutMs: relay.timeoutMs} : {}),
+      ...(relay.maxAttempts !== undefined ? {maxAttempts: relay.maxAttempts} : {}), ...(relay.attemptMs !== undefined ? {attemptMs: relay.attemptMs} : {}),
+      ...(relay.busyRetries !== undefined ? {busyRetries: relay.busyRetries} : {}), ...(relay.signTimeoutMs !== undefined ? {signTimeoutMs: relay.signTimeoutMs} : {}),
+      ...(relay.signer !== undefined ? {signer: relay.signer} : {}), ...(relay.finality !== undefined ? {finality: relay.finality} : {}),
+    }, wallet)
+    const submitter = rawRelay
+    try {
+      signal?.throwIfAborted()
+      // A permit this write client left undecided holds its submitter as well. The stored record was
+      // settled a moment ago; when the store no longer has it, the chain is asked here.
+      const held = submitter.pendingAttempt()
+      if (held && lastStored?.attempt.id === held.id) await submitter.reconcile(permitOutcomeProof(reader, lastStored.permit))
+      // Everything that can fail without sending comes before the wallet is asked for the permit.
+      await submitter.ready()
+      const head = await pub.getBlock({blockTag: 'latest'})
+      // The token compares the deadline with block time; an idle chain's clock is behind and a test chain's can be ahead.
+      const extension = relay.signTimeoutMs === undefined ? 0 : 2 * Math.ceil(relay.signTimeoutMs / 1000)
+      const deadline = Math.max(Number(head.timestamp), Math.floor(Date.now() / 1000)) + PERMIT_LIFETIME_SECS + extension
+      signal?.throwIfAborted()
+      // The permit signature has a limit of its own: the signing limit when one is set, else the permit's
+      // lifetime (signed after its deadline it could never run). A prompt nobody answers would otherwise
+      // hold every later permit of this owner in this process.
+      const lapse = new AbortController()
+      const limit = setTimeout(() => lapse.abort(new Error('The wallet did not sign the permit within its limit')),
+        Math.min(relay.signTimeoutMs ?? Math.max(1, deadline * 1000 - Date.now()), 2_147_483_647))
+      ;(limit as {unref?: () => void}).unref?.()
+      const call = await signPermitRelayCall(reader, wallet, {token, spender, value, deadline, label: 'permit',
+        ...(relay.signer !== undefined ? {signer: relay.signer} : {}), signal: signal ? AbortSignal.any([signal, lapse.signal]) : lapse.signal})
+        .finally(() => clearTimeout(limit))
+      const carried = call.data.toLowerCase()
+      signing.set(carried, call.permit)
+      const receipt = await submitter.submit(call).finally(() => signing.delete(carried))
+      decided = receipt.id
+      // The relayer's transaction when the chain shows it carrying this permit to the token, else the one the
+      // token's own log names: a signed permit takes effect whoever submits it, through whatever contract.
+      const tx = receipt.txHash ?? await permitTransaction(reader, call.permit, head.number, BigInt(receipt.blockNumber))
+      if (tx === undefined) {
+        throw new TasraError(`${what}: the allowance for ${spender} is the permitted amount, but the token's log of its approval was not found in the blocks since the permit was signed; ` +
+          'call again', {retryable: true})
+      }
+      return tx
+    } catch (e) {
+      // The caller's own cancellation and a typed error say what they are; a plain error is told apart from the call it interrupted.
+      if (signal?.aborted || !(e instanceof Error) || e.name !== 'Error' || e instanceof RelayRawOutcomeUnknownError) throw e
+      throw new TasraError(`${what}: the TSRA permit for ${spender} was not relayed (${e.message}); no approve transaction was sent in its place`, {cause: e})
+    }
+  }
+  /** Read the outcome of the permit that is pending here, or of the one found stored and undecided; a decided one releases its holder. */
+  async function reconcileRawRelay(): Promise<RelayRawOutcome | undefined> {
+    const held = rawRelay?.pendingAttempt()
+    const record = held && lastStored?.attempt.id === held.id ? lastStored : found
+    if (!relay || !record) return undefined
+    const read = await settlePermitRecord(permitReader(), record, {token: record.permit.token, owner: account.address}, PERMIT_SETTLE_MS, relay.finality ?? 'latest')
+    if (read.state !== 'undecided') {
+      decided = record.attempt.id
+      if (found?.attempt.id === decided) found = undefined
+      if (held?.id === decided) await rawRelay?.reconcile(() => Promise.resolve(read))
+    }
+    return read
+  }
+  /**
+   * One door for every sender-bound write: the relayer when configured, else the local key. A
+   * `journal` records the step before it is signed; with the relayer it runs once the signer is
+   * known to be free, so a call refused for another request leaves no step behind.
+   */
+  async function sendCall(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[], label: string, journal?: () => Promise<void>): Promise<Hex> {
     const call = {abi, functionName, args} as unknown as Parameters<typeof encodeFunctionData>[0]
-    if (relay) return (await relayForward(address, encodeFunctionData(call), label)).txHash
+    if (relay) return (await relayForward(address, encodeFunctionData(call), label, journal)).txHash
+    await journal?.()
     return wallet.writeContract({address, ...call} as unknown as Parameters<typeof wallet.writeContract>[0])
   }
 
@@ -988,9 +1215,11 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
 
     const transact = async (step: 'commit' | 'reveal', name: string, values: readonly unknown[], seeded?: boolean): Promise<Hex> => {
       args.signal?.throwIfAborted()
-      await args.recovery?.onTransaction({step, phase: 'submitting', seeded})
-      args.signal?.throwIfAborted()
-      const hash = await sendCall(keyReg, keyRegistryAbi, name, values, name)
+      const hash = await sendCall(keyReg, keyRegistryAbi, name, values, name, async () => {
+        args.signal?.throwIfAborted()
+        await args.recovery?.onTransaction({step, phase: 'submitting', seeded})
+        args.signal?.throwIfAborted()
+      })
       await args.recovery?.onTransaction({step, phase: 'submitted', hash, seeded})
       return hash
     }
@@ -1053,8 +1282,9 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
         // The token the registry pulls, not the address book's: a stale book must not approve the wrong token.
         const nodes = await pub.readContract({address: keyReg, abi: keyRegistryAbi, functionName: 'nodeRegistry'})
         const token = await pub.readContract({address: nodes, abi: nodeRegistryAbi, functionName: 'token'})
-        ;({commitTx, depositApproveTx} = await oneFundingAtATime(`${chain.id}|${token}|${account.address}|${keyReg}`.toLowerCase(), async () => {
-          const approveTx = await ensureCommitDeposit(token, keyReg, deposit, args.signal)
+        const commitData = encodeFunctionData({abi: keyRegistryAbi, functionName: commitName, args: [commitment]} as unknown as Parameters<typeof encodeFunctionData>[0])
+        ;({commitTx, depositApproveTx} = await spending('createSlotCommitReveal', token, keyReg, async () => {
+          const approveTx = await ensureCommitDeposit(token, keyReg, deposit, {to: keyReg, data: commitData, label: commitName}, args.signal)
           return {commitTx: await sendCommit(), depositApproveTx: approveTx}
         }))
       }
@@ -1156,29 +1386,26 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
 
   /**
    * AR-15: make the creator's allowance to KeyRegistry cover the commit deposit. Refuses, before
-   * sending anything, when the balance cannot pay it. The approve goes out under the creator's own
-   * key: TasraToken is not ERC-2771-aware, so a relayed approve would set the FORWARDER's allowance.
+   * sending anything, when the balance cannot pay it. The allowance is never set by a forwarded
+   * approve: TasraToken is not ERC-2771-aware, so that would set the FORWARDER's allowance. With
+   * `relay.raw` it is set by a permit the creator signs and the relayer submits on its raw route,
+   * and the wallet sends nothing; without it the approve goes out under the creator's own key.
    */
-  async function ensureCommitDeposit(token: Address, keyReg: Address, deposit: bigint, signal?: AbortSignal): Promise<Hex | undefined> {
-    const [balance, allowance] = await Promise.all([
-      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'balanceOf', args: [account.address]}),
-      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'allowance', args: [account.address, keyReg]}),
-    ])
-    if (balance < deposit) throw new SlotCreationDepositError(deposit, balance, account.address, token)
-    if (allowance >= deposit) return undefined
-    signal?.throwIfAborted()
-    const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [keyReg, deposit]})
-    await confirmed(pub, approveTx, 'approve')
-    return approveTx
+  async function ensureCommitDeposit(token: Address, keyReg: Address, deposit: bigint, commit: {to: Address; data: Hex; label: string}, signal?: AbortSignal): Promise<Hex | undefined> {
+    // A commit that already executed has paid its deposit, and one whose signed request is undecided has its allowance: the balance is asked only of a commit that is still to run.
+    return allowanceFor('createSlotCommitReveal', token, keyReg, deposit, commit, {named: false, signal, free: async () => {
+      const balance = await pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'balanceOf', args: [account.address]})
+      if (balance < deposit) throw new SlotCreationDepositError(deposit, balance, account.address, token)
+    }})
   }
 
   /** Prepay a slot's metered usage: approve TSRA then Settlement.fund(slot, amount). */
   async function fundSlot(slotId: Hex, amount: bigint): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}> {
     const token = requireAddress(addr, 'TasraToken')
     const settlement = requireAddress(addr, 'Settlement')
-    return oneFundingAtATime(`${chain.id}|${token}|${account.address}|${settlement}`.toLowerCase(), async () => {
-      const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [settlement, amount]})
-      await confirmed(pub, approveTx, 'approve')
+    const fund = {to: settlement, data: encodeFunctionData({abi: settlementAbi, functionName: 'fund', args: [slotId, amount]}), label: 'fund'}
+    return spending('fundSlot', token, settlement, async () => {
+      const approveTx = (await allowanceFor('fundSlot', token, settlement, amount, fund, {named: true}))!
       const fundTx = await sendCall(settlement, settlementAbi, 'fund', [slotId, amount], 'fund')
       await confirmed(pub, fundTx, 'fund')
       return {approveTx, fundTx, relay: relay ? lastRelay : undefined}
@@ -1270,9 +1497,9 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     await confirmed(pub, h, 'reshareKey')
     return h
   }
-  /** Cancel a slot. */
+  /** Cancel a slot. Creator-only: forwarded when a relay is configured, like `renewSlot`. */
   async function cancelSlot(slotId: Hex): Promise<Hex> {
-    const h = await wallet.writeContract({address: requireAddress(addr, 'KeyRegistry'), abi: keyRegistryAbi, functionName: 'cancelSlot', args: [slotId]})
+    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'cancelSlot', [slotId], 'cancelSlot')
     await confirmed(pub, h, 'cancelSlot')
     return h
   }
@@ -1288,8 +1515,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   /** Set the slot's per-request verifier-committee policy: committee
    *  draw size + signing quorum. */
   async function setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}) => Promise<void>): Promise<Hex> {
-    await onTransaction?.({phase: 'submitting'})
-    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'setVerifierPolicy', [slotId, committee, quorum], 'setVerifierPolicy')
+    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'setVerifierPolicy', [slotId, committee, quorum], 'setVerifierPolicy',
+      async () => { await onTransaction?.({phase: 'submitting'}) })
     await onTransaction?.({phase: 'submitted', hash: h})
     await confirmed(pub, h, 'setVerifierPolicy')
     await onTransaction?.({phase: 'confirmed', hash: h})
@@ -1302,12 +1529,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   async function setRulePolicy(slotId: Hex, policy: RulePolicyArgs): Promise<Hex> {
     const keyReg = requireAddress(addr, 'KeyRegistry')
     const guardian = await validateRulePolicy(policy)
-    const h = await wallet.writeContract({
-      address: keyReg,
-      abi: keyRegistryAbi,
-      functionName: 'setRulePolicy',
-      args: [slotId, policy.admin, guardian, policy.timelockSecs],
-    })
+    const h = await sendCall(keyReg, keyRegistryAbi, 'setRulePolicy', [slotId, policy.admin, guardian, policy.timelockSecs], 'setRulePolicy')
     await confirmed(pub, h, 'setRulePolicy')
     return h
   }
@@ -1568,12 +1790,17 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
    *  `minEurcOut` is the slippage floor the pre-audit hardening added to `redeem` (the
    *  VWAP can move between the read and the inclusion); `0n` accepts any fill. */
   async function redeemTsra(tsraAmount: bigint, minEurcOut: bigint = 0n): Promise<{approveTx: Hex; redeemTx: Hex}> {
-    const curve = requireAddress(addr, 'BondingCurve')
-    const approveTx = await wallet.writeContract({address: requireAddress(addr, 'TasraToken'), abi: tasraTokenAbi, functionName: 'approve', args: [curve, tsraAmount]})
-    await confirmed(pub, approveTx, 'approve')
-    const redeemTx = await wallet.writeContract({address: curve, abi: bondingCurveAbi, functionName: 'redeem', args: [tsraAmount, minEurcOut]})
-    await confirmed(pub, redeemTx, 'redeem')
-    return {approveTx, redeemTx}
+    const curve = requireAddress(addr, 'BondingCurve'), token = requireAddress(addr, 'TasraToken')
+    // The approve or permit and the redeem that spends it are one section for this owner and the curve, as in fundSlot.
+    const redeem = {to: curve, data: encodeFunctionData({abi: bondingCurveAbi, functionName: 'redeem', args: [tsraAmount, minEurcOut]}), label: 'redeem'}
+    return spending('redeemTsra', token, curve, async () => {
+      // With `raw` the permit and the redeem it serves are both carried by the relayer: the wallet sends nothing.
+      const approveTx = (await allowanceFor('redeemTsra', token, curve, tsraAmount, redeem, {named: true}))!
+      // The curve trusts the forwarder: the redeem is forwarded when a relay is configured.
+      const redeemTx = await sendCall(curve, bondingCurveAbi, 'redeem', [tsraAmount, minEurcOut], 'redeem')
+      await confirmed(pub, redeemTx, 'redeem')
+      return {approveTx, redeemTx}
+    })
   }
   /** Burn TSRA from the caller's balance (deflationary). */
   async function burnTsra(amount: bigint): Promise<Hex> {
@@ -1650,6 +1877,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     /** Receipt of the most recent relayed call (id, tx, gas the relayer paid). */
     lastRelay: () => lastRelay,
     pendingRelayAttempt: () => registeredRelay?.pendingAttempt(),
+    pendingRawRelayAttempt: () => rawRelay?.pendingAttempt() ?? found?.attempt,
+    reconcileRawRelay,
     reconcileRelay: async () => {
       const result = await registeredRelay?.reconcile()
       if (result?.receipt) lastRelay = result.receipt
@@ -1694,7 +1923,8 @@ export interface TasraWriteClient {
    * Create a slot using commit-reveal with an accountant seed; never waits for a beacon epoch (throws `SlotSeedUnavailableError` without a seed). Persist the slot ID and rule salt; prepared creation preserves them before submission.
    * Policy envelopes are checked as for `createSlot`; `rule` in the result is the exact string committed.
    * When the registry charges a slot creation deposit, the creator's TSRA allowance to KeyRegistry is raised to cover it
-   * before the commit, under the creator's own key (never relayed); `depositApproveTx` is that approval when one was sent.
+   * before the commit: by a direct `approve` under the creator's own key, or, when the relay configuration has `raw`, by a signed permit the relayer carries.
+   * `depositApproveTx` is the transaction that set the allowance, when one was needed.
    * The deposit is credited to the slot's Settlement balance on reveal and forfeited if the commitment expires.
    * Throws `SlotCreationDepositError`, before anything is sent, when the creator holds too little TSRA.
    */
@@ -1707,7 +1937,7 @@ export interface TasraWriteClient {
    */
   slotCreationDeposit(): Promise<bigint>
   /**
-   * Approve TSRA and fund the slot settlement balance in token base units.
+   * Approve TSRA and fund the slot settlement balance in token base units. When the relay configuration has `raw`, the allowance is granted by a signed permit the relayer carries and `approveTx` is the transaction that carried it; the wallet sends nothing.
    */
   fundSlot(slotId: Hex, amount: bigint): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}>
   /**
@@ -1821,7 +2051,7 @@ export interface TasraWriteClient {
    */
   eurcBalance(a: Address): Promise<bigint>
   /**
-   * Approve and redeem TSRA for EURC, enforcing any minimum output.
+   * Approve and redeem TSRA for EURC, enforcing any minimum output. When the relay configuration has `raw`, the allowance is granted by a signed permit and the redeem is forwarded, both carried by the relayer; `approveTx` is then the transaction that carried the permit.
    */
   redeemTsra(tsraAmount: bigint, minEurcOut?: bigint): Promise<{approveTx: Hex; redeemTx: Hex}>
   /**
@@ -1876,5 +2106,13 @@ export interface TasraWriteClient {
   /**
    * Inspect the pending attempt against the chain without signing a replacement.
    */
-  reconcileRelay(): Promise<{receipt?: RelayReceipt; expired: boolean} | undefined>
+  reconcileRelay(): Promise<RelayReconciliation | undefined>
+  /**
+   * Return the signed permit request whose outcome is not yet proven, if any: the one this write client sent, or the one it found stored (`relay.raw.resumeAttempt`) and still undecided when it was last asked for a permit. While one is pending no further permit is signed.
+   */
+  pendingRawRelayAttempt(): RelayRawAttempt | undefined
+  /**
+   * Read that permit's outcome from the chain without signing or sending anything. `executed` and `void` release the signer; `undecided` keeps it held. Every call that may need a permit does the same read first, from the stored record. Without a write client, `reconcileRelayedPermit` reads a stored record the same way.
+   */
+  reconcileRawRelay(): Promise<RelayRawOutcome | undefined>
 }
