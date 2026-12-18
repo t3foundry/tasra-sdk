@@ -44,8 +44,7 @@ if (!(await gate(s, cfg))) {
 }
 
 // The policy under test: `dept` must be Engineering. Both halves use THIS rule, so
-// "accepted" and "denied" are statements about one policy rather than two. Same shape
-// as test/slashing/verifier-misissue-slash.ts, which has always constrained the claim.
+// "accepted" and "denied" are statements about one policy rather than two.
 const ENGINEERING_ONLY_RULE =
   '{"credentials":[{"id":"emp","format":"jwt_vc_json","claims":[{"path":["dept"],"values":["Engineering"]}]}],"_kk_legacy":true}'
 
