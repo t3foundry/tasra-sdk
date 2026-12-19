@@ -1,6 +1,6 @@
 import {requireRule} from '../chain/ruleInput.js'
 import {toHex, type Address, type Hex} from 'viem'
-import {createTasraWriteClient, type CommitRevealOptions, type CreateSlotArgs, type TasraWriteClient, type WriteClientWalletConfig} from '../chain/write.js'
+import {createTasraWriteClient, type CommitRevealOptions, type CreateSlotArgs, type RelayConfig, type TasraWriteClient, type WriteClientWalletConfig} from '../chain/write.js'
 import {TasraError} from '../errors.js'
 import {protocolHex} from '../committee/receipts.js'
 import {defineDeployment, type TasraDeployment} from './deployment.js'
@@ -24,13 +24,13 @@ export interface SlotCreationJournal {
   /** Private durable data: includes the rule and its salt. Do not put in public evidence. */
   intent: CreateSlotArgs & {slotId: Hex; salt: Hex; ruleSalt: Hex}
   /**
-   * Saved commit-submission phase and transaction hash, when known.
+   * Saved commit-submission phase and transaction hash, when known. `relayed`: a relayer carried it, and the relay's store has its record.
    */
-  commit?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}
+  commit?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex; relayed?: true}
   /**
    * Saved reveal phase, transaction hash and seed-path choice.
    */
-  reveal?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex; seeded?: boolean}
+  reveal?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex; seeded?: boolean; relayed?: true}
   /**
    * Confirmed commit-reveal result after slot creation.
    */
@@ -66,14 +66,16 @@ export function prepareSlot(deployment: TasraDeployment, creator: Address, input
 
 /**
  * Create or resume one persisted slot intent. Persistence must be atomic and runs must be serialized. Saved transaction hashes are observed without resubmission; missing hashes require wallet reconciliation. Cancellation cannot undo a submitted transaction.
+ * With `relay`, the commit and the reveal are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too. A relayed step left without a hash is settled from its record in the relay's store: call again with the same journal and relay, and nothing is sent twice.
  * @param input Private journal returned by prepareSlot or a previous attempt.
- * @param config Creator wallet, durable persistence callback and commit-reveal controls.
+ * @param config Creator wallet, durable persistence callback, commit-reveal controls and the relay configuration when a relayer carries the calls.
  * @returns Updated journal after on-chain creation; key generation and rule provisioning are separate stages.
  */
 export async function createPreparedSlot(input: SlotCreationJournal, config: {
   wallet: WriteClientWalletConfig['wallet']
   persist: (journal: SlotCreationJournal) => Promise<void>
   options?: Omit<CommitRevealOptions, 'recovery'>
+  relay?: RelayConfig
 }): Promise<SlotCreationJournal> {
   const journal = structuredClone(input), deployment = defineDeployment(journal.deployment)
   if (journal.schemaVersion !== 1 || !journal.intent.slotId || !journal.intent.ruleSalt || !journal.intent.salt) throw new TasraError('Incomplete creation journal')
@@ -81,18 +83,19 @@ export async function createPreparedSlot(input: SlotCreationJournal, config: {
   if (config.wallet.account.address.toLowerCase() !== journal.creator.toLowerCase() || config.wallet.chain.id !== deployment.chainId) throw new TasraError('Creation wallet differs from the saved creator or chain')
   config.options?.signal?.throwIfAborted()
   for (const step of ['commit', 'reveal'] as const) {
-    if (journal[step] && !journal[step].hash) throw new CreationReconciliationRequiredError(journal.intent.slotId, step)
+    if (journal[step] && !journal[step].hash && !(config.relay && journal[step].relayed)) throw new CreationReconciliationRequiredError(journal.intent.slotId, step)
     if (journal[step]?.hash) protocolHex(journal[step].hash, 32, `${step} hash`)
   }
   if (journal.reveal && !journal.commit) throw new TasraError('Reveal journal has no commit')
-  const writer = createTasraWriteClient({rpcUrl: deployment.rpcUrl, addresses: deployment.addresses, chainId: deployment.chainId, wallet: config.wallet})
+  const writer = createTasraWriteClient({rpcUrl: deployment.rpcUrl, addresses: deployment.addresses, chainId: deployment.chainId, wallet: config.wallet,
+    ...(config.relay !== undefined ? {relay: config.relay} : {})})
   if (await writer.pub.getChainId() !== deployment.chainId) throw new TasraError('Creation RPC chain differs from the saved deployment')
   // Even a fresh journal is persisted here: a caller cannot accidentally omit the initial save.
   await config.persist(structuredClone(journal))
-  const result = await writer.createSlotCommitReveal({...journal.intent, ...config.options, recovery: {
+  const result = await writer.createSlotCommitReveal({...journal.intent, ...config.options, ...(config.relay ? {operation: `create-slot:${journal.intent.slotId}`} : {}), recovery: {
     commitTx: journal.commit?.hash, revealTx: journal.reveal?.hash, seeded: journal.reveal?.seeded,
     async onTransaction(event) {
-      journal[event.step] = {phase: event.phase, hash: event.hash, ...(event.step === 'reveal' ? {seeded: event.seeded} : {})}
+      journal[event.step] = {phase: event.phase, hash: event.hash, ...(event.step === 'reveal' ? {seeded: event.seeded} : {}), ...(config.relay ? {relayed: true as const} : {})}
       await config.persist(structuredClone(journal))
     },
   }})

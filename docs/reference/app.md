@@ -120,7 +120,7 @@ revoke(options?: {
 
 Manifest-first application API. Construction validates configuration without network I/O.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L66)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L77)
 
 Import: `import {TasraClient} from '@t3foundry/tasra-sdk/app'`
 
@@ -202,7 +202,7 @@ readonly wallets: {
 
 A creation state that requires inspection or reconciliation before resuming.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L20)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L22)
 
 Import: `import {ApplicationSlotRecoveryError} from '@t3foundry/tasra-sdk/app'`
 
@@ -704,7 +704,7 @@ Returns: ` Promise<DualOperationApprovalRecord> `.
 
 Present a credential for this exact request, then sign its canonical approval payload.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L153)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L159)
 
 Import: `import {approveWithCredential} from '@t3foundry/tasra-sdk/app'`
 
@@ -733,7 +733,7 @@ against the slot's ON-CHAIN policy before anything is sent: its quorum, and for 
 approver's membership. Signatures verify strictly; duplicates and approvals of another statement
 refuse. The keeper and every ECDSA member re-check all of it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L216)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L222)
 
 Import: `import {assembleOperationApproval} from '@t3foundry/tasra-sdk/app'`
 
@@ -756,7 +756,7 @@ Returns: ` Promise<DualOperationProof> `.
 
 Requests the user's wallet account. Chain switching remains an explicit wallet/user decision.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L207)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L218)
 
 Import: `import {connectWallet} from '@t3foundry/tasra-sdk/app'`
 
@@ -777,7 +777,7 @@ Return details: Wallet bound to the authorized account and matching chain.
 
 Durable creation, key readiness, rule delivery and explicit verifier policy in one operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L204)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L213)
 
 Import: `import {createApplicationSlot} from '@t3foundry/tasra-sdk/app'`
 
@@ -797,7 +797,7 @@ Returns: `` Promise<`0x${string}`> ``.
 
 Create a fresh DID and its credential signing key without a separate crypto library.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L44)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L45)
 
 Import: `import {createIdentity} from '@t3foundry/tasra-sdk/app'`
 
@@ -820,7 +820,7 @@ Return details: Identity with public DID metadata and explicitly managed private
 
 Create or restore a local key. Explicitly export and save a generated key before funding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L195)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L206)
 
 Import: `import {createLocalWallet} from '@t3foundry/tasra-sdk/app'`
 
@@ -858,16 +858,17 @@ key by waiting, in call order.
 Import: `import {createMemoryStore} from '@t3foundry/tasra-sdk/app'`
 
 ```ts
-declare function createMemoryStore(): ApplicationStore;
+declare function createMemoryStore(): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>>;
 ```
 
-Returns: ` ApplicationStore `.
+Returns: ` ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> `.
 
 ### createPreparedSlot
 
 Create or resume one persisted slot intent. Persistence must be atomic and runs must be serialized. Saved transaction hashes are observed without resubmission; missing hashes require wallet reconciliation. Cancellation cannot undo a submitted transaction.
+With `relay`, the commit and the reveal are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too. A relayed step left without a hash is settled from its record in the relay's store: call again with the same journal and relay, and nothing is sent twice.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/creation.ts#L73)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/creation.ts#L74)
 
 Import: `import {createPreparedSlot} from '@t3foundry/tasra-sdk/app'`
 
@@ -876,13 +877,25 @@ declare function createPreparedSlot(input: SlotCreationJournal, config: {
     wallet: WriteClientWalletConfig['wallet'];
     persist: (journal: SlotCreationJournal) => Promise<void>;
     options?: Omit<CommitRevealOptions, 'recovery'>;
+    relay?: RelayConfig;
 }): Promise<SlotCreationJournal>;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` input ` | ` SlotCreationJournal ` | Private journal returned by prepareSlot or a previous attempt. |
-| ` config ` | ` { wallet: WriteClientWalletConfig['wallet']; persist: (journal: SlotCreationJournal) => Promise<void>; options?: Omit<CommitRevealOptions, 'recovery'>; } ` | Creator wallet, durable persistence callback and commit-reveal controls. |
+| ` config ` | See detailed type below. | Creator wallet, durable persistence callback, commit-reveal controls and the relay configuration when a relayer carries the calls. |
+
+**` config ` type**
+
+```ts
+{
+    wallet: WriteClientWalletConfig['wallet'];
+    persist: (journal: SlotCreationJournal) => Promise<void>;
+    options?: Omit<CommitRevealOptions, 'recovery'>;
+    relay?: RelayConfig;
+}
+```
 
 Returns: ` Promise<SlotCreationJournal> `.
 
@@ -940,7 +953,7 @@ Returns: ` Promise<SlotPolicyRequest> `.
 
 Use a threshold ECDSA slot with fresh operation authorization on every signature.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L222)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L233)
 
 Import: `import {createSlotWallet} from '@t3foundry/tasra-sdk/app'`
 
@@ -1124,7 +1137,7 @@ Return details: A client with read-only checks and authorized slot operations.
 
 Authorize one exact SDK operation: sign its request, present a credential, collect bound proofs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L385)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L386)
 
 Import: `import {credentialAuthorization} from '@t3foundry/tasra-sdk/app'`
 
@@ -1142,7 +1155,7 @@ Returns: ` OperationAuthorizer `.
 
 Build and validate the policy committed to a slot, with issuer trust pinned explicitly.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L269)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L270)
 
 Import: `import {credentialPolicy} from '@t3foundry/tasra-sdk/app'`
 
@@ -1229,7 +1242,7 @@ Returns: ` Readonly<TasraDeployment> `.
 
 Adapt an SDK Ed25519 identity to native approval signatures without exporting its key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L134)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L140)
 
 Import: `import {identityApprover} from '@t3foundry/tasra-sdk/app'`
 
@@ -1249,7 +1262,7 @@ Return details: Approver adapter exposing the public key and signing callback.
 
 Issue a holder-bound SD-JWT credential; protocol claims cannot be replaced by app claims.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L152)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L153)
 
 Import: `import {issueCredential} from '@t3foundry/tasra-sdk/app'`
 
@@ -1339,9 +1352,11 @@ threshold-ECDSA slot is locked by its mode already, so it resolves that way too 
 `KeyRotationLocked`. Refused before sending, as a `RotationLockError`: `no-slot`, `cancelled`,
 `unsupported` (a KeyRegistry without the lock) and `not-creator`; `not-confirmed` when the
 transaction confirmed but the chain does not show the lock. A transaction whose outcome was
-unknown is reconciled by calling this again with the same name (the wallet's journal).
+unknown is reconciled by calling this again with the same name (the wallet's journal). With
+`relay`, the creator's wallet signs a forward request and the relayer sends the transaction: the
+wallet needs no native coin, and the signed request is kept in the store under the same name.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/rotation-lock.ts#L39)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/rotation-lock.ts#L42)
 
 Import: `import {lockKeyRotation} from '@t3foundry/tasra-sdk/app'`
 
@@ -1350,6 +1365,7 @@ declare function lockKeyRotation(app: Pick<TasraApplication, 'deployment' | 'cha
     wallet: TasraWallet;
     store: ApplicationStore;
     name?: string;
+    relay?: ApplicationRelayConfig;
 }): Promise<WalletTransactionJournal | RotationAlreadyLocked>;
 ```
 
@@ -1357,7 +1373,7 @@ declare function lockKeyRotation(app: Pick<TasraApplication, 'deployment' | 'cha
 |---|---|---|
 | ` app ` | ` Pick<TasraApplication, 'deployment' \| 'chain'> ` | Application client for the slot deployment. |
 | ` slotId ` | ` Hex ` | Slot whose rotation is being locked. |
-| ` options ` | ` { wallet: TasraWallet; store: ApplicationStore; name?: string; } ` | Creator wallet and durable store for the named lock transaction. |
+| ` options ` | ` { wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig; } ` | Creator wallet, durable store for the named lock transaction, and the relay configuration when a relayer carries it. |
 
 Returns: ` Promise<WalletTransactionJournal | RotationAlreadyLocked> `.
 
@@ -1458,7 +1474,7 @@ operation's request hash, current for at most 300 s. Reads the slot (mode, epoch
 the policy; sends nothing. Hand the result to each approver (`approveDualOperation` or
 `approveSigningIntent`), then assemble.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L190)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L196)
 
 Import: `import {prepareOperationApproval} from '@t3foundry/tasra-sdk/app'`
 
@@ -1509,7 +1525,7 @@ Present selected, holder-bound credentials to a signed OID4VP request. Passing c
 explicit consent to the default selection; provide `choose` to display a wallet consent screen.
 A local policy mismatch throws locally and is not evidence of a verifier rejection.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L317)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L318)
 
 Import: `import {presentCredentials} from '@t3foundry/tasra-sdk/app'`
 
@@ -1544,7 +1560,7 @@ Promise<{
 
 Read a slot's native approval policy (`KeyRegistry.dualControlPolicy` / `dualControlApprovers`).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L62)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L63)
 
 Import: `import {readApprovalPolicy} from '@t3foundry/tasra-sdk/app'`
 
@@ -1743,9 +1759,11 @@ threshold ECDSA (secp256k1 or P-256) slot. The slot creator's wallet sends it
 (`KeyRegistry.setDualControlPolicy`); no slot-key signature is involved. The policy is SET-ONCE:
 an identical policy already on chain resolves `already-installed` without sending, a different
 one refuses before sending. A transaction whose outcome was unknown is reconciled by calling this
-again with the same name (the wallet's journal), never by a replacement.
+again with the same name (the wallet's journal), never by a replacement. With `relay`, the
+creator's wallet signs a forward request and the relayer sends the transaction: the wallet needs
+no native coin, and the signed request is kept in the store under the same name.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L98)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L101)
 
 Import: `import {setApprovalPolicy} from '@t3foundry/tasra-sdk/app'`
 
@@ -1754,6 +1772,7 @@ declare function setApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'c
     wallet: TasraWallet;
     store: ApplicationStore;
     name?: string;
+    relay?: ApplicationRelayConfig;
 }): Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled>;
 ```
 
@@ -1762,7 +1781,7 @@ declare function setApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'c
 | ` app ` | ` Pick<TasraApplication, 'deployment' \| 'chain' \| 'slots'> ` | Application client for the slot deployment. |
 | ` slotId ` | ` Hex ` | Slot whose approval policy is being installed. |
 | ` input ` | ` ApprovalPolicy ` | Required quorum and either approver keys or a credential rule. |
-| ` options ` | ` { wallet: TasraWallet; store: ApplicationStore; name?: string; } ` | Creator wallet and durable store for the named policy transaction. |
+| ` options ` | ` { wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig; } ` | Creator wallet, durable store for the named policy transaction, and the relay configuration when a relayer carries it. |
 
 Returns: ` Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled> `.
 
@@ -1909,7 +1928,7 @@ Verify an SD-JWT issued by a self-certifying did:jwk/did:key, its lifetime and o
 Signature verification proves key control; trust in that issuer must come from the app's policy.
 This does not perform revocation/status checks or resolve did:web issuers.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L210)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L211)
 
 Import: `import {verifyCredential} from '@t3foundry/tasra-sdk/app'`
 
@@ -1993,11 +2012,12 @@ Return details: The normalized request.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 84 types</summary>
+<summary>Browse 85 types</summary>
 
 - [ApplicationDeployment](#applicationdeployment)
 - [ApplicationErrorCode](#applicationerrorcode)
 - [ApplicationManifest](#applicationmanifest)
+- [ApplicationRelayConfig](#applicationrelayconfig)
 - [ApplicationSlotRecoveryCode](#applicationslotrecoverycode)
 - [ApplicationStore](#applicationstore)
 - [ApprovalPolicy](#approvalpolicy)
@@ -2132,11 +2152,39 @@ Fields:
 - **` schemaVersion `**: Deployment descriptor schema version. Network manifest schema version.
 - **` chainId `**: EVM chain ID used to bind transactions and authorization. EVM chain ID matching the selected network profile.
 
+### ApplicationRelayConfig
+
+Relay configuration of an application: the records of its relayed operations are kept in the `ApplicationStore` the call already has.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L70)
+
+```ts
+export type ApplicationRelayConfig = Omit<RelayConfig, 'store'>;
+```
+
+Fields:
+
+- **` forwarder `**: Independently pinned deployment forwarder; never supplied by a relayer manifest.
+- **` signer `**: Abortable replacement for the wallet's own signing calls; it receives the signal that ends the signing step.
+- **` raw `**: Grant TSRA allowances by signed permit through the relayer's raw route, in place of direct `approve` transactions. Its presence enables it: the creation deposit, `fundSlot` and `redeemTsra` then send no transaction from the wallet. The raw route shares this configuration's approvals, transport, relay session and limits. Once enabled, a permit that cannot be relayed fails the call; a direct `approve` is never sent in its place.
+- **` sponsorship `**: Holder-bound voucher flow for user-class calls.
+- **` approvals `**: Application approvals, in preference order. Registry membership alone never selects a service.
+- **` transport `**: Guarded HTTP transport for service authentication and relay submission.
+- **` label `**: Default label shown to the relayer. It names the kind of call and identifies nothing.
+- **` pollMs `**: Relay status polling interval in milliseconds; defaults to 1500.
+- **` timeoutMs `**: Deadline in milliseconds after a submission leaves the serialization queue; defaults to 120000 and cannot exceed it. Sponsorship authorization does not count: the clock stops while it runs (bounded instead by the signed request's own deadline, less 60 s to forward it) and the full deadline restarts once the voucher is in.
+- **` maxAttempts `**: At most three authenticated providers receive the identical signed request.
+- **` attemptMs `**: Status polling budget per provider in milliseconds; defaults to 10000 and cannot exceed 30000.
+- **` busyRetries `**: Re-sends of the identical signed request to one provider after a busy refusal, 0..5 (default 3). Waits honor `Retry-After`, at most 10 s in total per provider.
+- **` session `**: Relay session whose voucher sponsors every request of this submitter (and of any other submitter sharing it), instead of one presentation per request. Excludes `sponsorship`. When the voucher lapses or a relayer refuses it, the session presents again and the SAME signed request is sent under the new voucher; a second voucher refusal of one request is a refusal, not another presentation.
+- **` signTimeoutMs `**: Separate limit for the wallet signature in milliseconds, 1..900000. When set, the relay clock is stopped while the wallet signs, the full `timeoutMs` starts once the signature is in, and the signed deadline is extended by this limit so that a slow signature still leaves 300 s to relay. Unset, signing counts against `timeoutMs` as before. The SDK cannot cancel `wallet.signTypedData`: without an abortable `signer`, a signature may still be produced after `submit` has failed. Such a signature is never sent, and the forwarder nonce stays unused.
+- **` finality `**: Block the outcome is read at: `latest` (default), `safe` or `finalized`. With `safe` or `finalized`, a request mined in a newer block is neither reported executed nor reported expired: `submit` keeps watching and ends in `RelayOutcomeUnknownError` when the block is not final within `timeoutMs`; `reconcile()` settles it later.
+
 ### ApplicationSlotRecoveryCode
 
 Stable recovery categories for a durable named slot creation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L15)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L17)
 
 ```ts
 export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_MISMATCH' | 'VERIFIER_POLICY_OUTCOME_UNKNOWN' | 'VERIFIER_POLICY_RECEIPT_PENDING' | 'VERIFIER_POLICY_REVERTED' | 'VERIFIER_POLICY_MISMATCH';
@@ -2146,7 +2194,7 @@ export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_
 
 Implementations must save atomically and exclusively lock across processes/tabs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L42)
 
 ```ts
 export interface ApplicationStore {
@@ -2160,17 +2208,17 @@ export interface ApplicationStore {
 
 Fields:
 
-- **` load `**: Load a saved value, or return undefined when the key does not exist.
+- **` load `**: Load a saved value, or return undefined when the key does not exist. Reject when it cannot be read: an unreadable record that reads as absent can make a retry repeat a payment.
 - **` save `**: Atomically persist private state before resolving.
 - **` withLock `**: Exclusively serialize work for the key across all participating processes or tabs.
 - **` list `**: Optional: keys starting with `prefix`, in any order, for an application's own maintenance of its records. The SDK's flows never need it.
-- **` claim `**: Optional: atomically and durably create the record `key` only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. For an application's own one-use claims (e.g. "this record is sent once"); the SDK's flows never need it.
+- **` claim `**: Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. Required with a relay, which claims the name of an operation before anything is signed for it; optional otherwise, for an application's own one-use claims.
 
 ### ApprovalPolicy
 
 Required approval count and either trusted Ed25519 keys or a credential rule.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L22)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L23)
 
 ```ts
 export interface ApprovalPolicy {
@@ -2190,7 +2238,7 @@ Fields:
 
 The policy was already on chain exactly as requested: nothing was sent (the policy is set-once).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L44)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L45)
 
 ```ts
 export interface ApprovalPolicyAlreadyInstalled {
@@ -2278,7 +2326,7 @@ Fields:
 
 Named slot intent with an authorization rule, key threshold and verifier quorum.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L69)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L74)
 
 ```ts
 export interface CreateApplicationSlot {
@@ -2314,7 +2362,7 @@ Fields:
 
 Creator wallet, durable storage and network controls for creating a ready slot.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L136)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L141)
 
 ```ts
 export interface CreateApplicationSlotOptions {
@@ -2326,6 +2374,7 @@ export interface CreateApplicationSlotOptions {
     signal?: AbortSignal;
     timeoutMs?: number;
     onProgress?: (progress: SlotCreationProgress) => void | Promise<void>;
+    relay?: ApplicationRelayConfig;
 }
 ```
 
@@ -2339,17 +2388,19 @@ Fields:
 - **` signal `**: Cancel pending work without reversing submitted transactions.
 - **` timeoutMs `**: Cooperative cancellation deadline in milliseconds; defaults to 300000. Checked between stages; in-flight RPC requests and wallet prompts may outlast it. A resumed verifier-policy receipt wait uses this duration independently.
 - **` onProgress `**: Observational progress callback. Callback failures do not interrupt creation.
+- **` relay `**: Approved relay configuration. With it the commit, the reveal and the verifier policy are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too.
 
 ### CreateSlotOptions
 
 Per-operation overrides for the creator wallet, durable store and cancellation deadline.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L43)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/tasra-client.ts#L50)
 
 ```ts
 export interface CreateSlotOptions {
     wallet?: TasraClientOptions['wallet'];
     store?: ApplicationStore;
+    relay?: ApplicationRelayConfig;
     signal?: AbortSignal;
     timeoutMs?: number;
     onProgress?: (progress: SlotCreationProgress) => void | Promise<void>;
@@ -2360,6 +2411,7 @@ Fields:
 
 - **` wallet `**: Creator wallet override for this creation request.
 - **` store `**: Durable store override for the named slot intent.
+- **` relay `**: Relay configuration override for this creation request; the client's when omitted.
 - **` signal `**: Cancel pending creation work; submitted transactions remain on-chain.
 - **` timeoutMs `**: Cooperative creation deadline in milliseconds. In-flight RPC requests and wallet prompts may outlast it; resumed receipt polling has its own wait.
 - **` onProgress `**: Receive safe creation milestones. Callback failures do not interrupt creation.
@@ -2368,7 +2420,7 @@ Fields:
 
 Approved verifier-agent endpoint, holder credentials and consent controls for operation authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L344)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L345)
 
 ```ts
 export interface CredentialAuthorizationOptions {
@@ -2400,7 +2452,7 @@ Fields:
 
 Trusted issuer and claim restrictions used to build a credential authorization rule.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L245)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L246)
 
 ```ts
 export interface CredentialPolicyOptions {
@@ -2771,7 +2823,7 @@ Fields:
 
 A slot's installed native approval policy, as `KeyRegistry` holds it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L34)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/approvals.ts#L35)
 
 ```ts
 export interface InstalledApprovalPolicy {
@@ -2791,7 +2843,7 @@ Fields:
 
 Issuer, holder and claims for a signed, expiring SD-JWT credential.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L103)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L104)
 
 ```ts
 export interface IssueCredentialOptions {
@@ -3157,7 +3209,7 @@ Fields:
 
 Credential selection, request validation and cancellation controls for OID4VP presentation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L301)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L302)
 
 ```ts
 export interface PresentCredentialsOptions extends PresentOpts {
@@ -3179,7 +3231,7 @@ Fields:
 
 Private creation journal tracking rule delivery and verifier-policy installation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L100)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L105)
 
 ```ts
 export interface ReadySlotJournal {
@@ -3190,6 +3242,7 @@ export interface ReadySlotJournal {
     verifierPolicy?: {
         phase: 'submitting' | 'submitted' | 'confirmed';
         hash?: Hex;
+        relayed?: true;
     };
 }
 ```
@@ -3244,7 +3297,7 @@ Fields:
 
 The slot was already locked against rotation: nothing was sent (the lock is set-once).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/rotation-lock.ts#L10)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/rotation-lock.ts#L11)
 
 ```ts
 export interface RotationAlreadyLocked {
@@ -3538,11 +3591,13 @@ export interface SlotCreationJournal {
     commit?: {
         phase: 'submitting' | 'submitted' | 'confirmed';
         hash?: Hex;
+        relayed?: true;
     };
     reveal?: {
         phase: 'submitting' | 'submitted' | 'confirmed';
         hash?: Hex;
         seeded?: boolean;
+        relayed?: true;
     };
     result?: Awaited<ReturnType<TasraWriteClient['createSlotCommitReveal']>>;
 }
@@ -3554,7 +3609,7 @@ Fields:
 - **` deployment `**: Deployment snapshot saved when the intent was prepared.
 - **` creator `**: Account authorized to commit and reveal this slot.
 - **` intent `**: Private durable data: includes the rule and its salt. Do not put in public evidence.
-- **` commit `**: Saved commit-submission phase and transaction hash, when known.
+- **` commit `**: Saved commit-submission phase and transaction hash, when known. `relayed`: a relayer carried it, and the relay's store has its record.
 - **` reveal `**: Saved reveal phase, transaction hash and seed-path choice.
 - **` result `**: Confirmed commit-reveal result after slot creation.
 
@@ -3562,7 +3617,7 @@ Fields:
 
 Public milestone emitted while a named slot is created or resumed.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L123)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L128)
 
 ```ts
 export interface SlotCreationProgress {
@@ -3808,6 +3863,7 @@ export interface TasraClientOptions extends ResolveApplicationManifestOptions {
     manifest: ApplicationManifest;
     store?: ApplicationStore;
     wallet?: Pick<ReturnType<typeof createLocalWallet>, 'wallet' | 'signer'>;
+    relay?: ApplicationRelayConfig;
     chain?: TasraApplicationConfig['chain'];
     keeperUrl?: TasraApplicationConfig['keeperUrl'];
     fetchImpl?: typeof fetch;
@@ -3820,6 +3876,7 @@ Fields:
 - **` manifest `**: Network manifest downloaded from tasra-releases, or approved application settings.
 - **` store `**: Private durable store required when creating slots.
 - **` wallet `**: Creator wallet; connect a browser wallet or explicitly generate a local one.
+- **` relay `**: Approved relay configuration for the transactions `slots.create` sends. With it the commit, the reveal and the verifier policy are forwarded by the relayer and the creator wallet only signs; with `relay.raw` the creation deposit is permitted instead of approved. Without it the creator wallet sends every transaction itself.
 - **` chain `**: Optional existing read client; deployment consistency is checked.
 - **` keeperUrl `**: Explicit mapping from registered keeper endpoints to reachable endpoints.
 - **` fetchImpl `**: HTTP implementation for manifest and keeper requests.
@@ -3862,7 +3919,7 @@ Fields:
 
 DID identity with holder and issuer adapters backed by one managed signing key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L17)
 
 ```ts
 export interface TasraIdentity {
@@ -3893,7 +3950,7 @@ Fields:
 
 Chain-bound wallet adapter with durable transaction submission and receipt recovery.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L76)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L82)
 
 ```ts
 export interface TasraWallet {
@@ -3964,7 +4021,7 @@ Fields:
 
 Optional issuer, holder, type and subject pins applied during credential verification.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L179)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L180)
 
 ```ts
 export interface VerifyCredentialOptions {
@@ -3988,7 +4045,7 @@ Fields:
 
 Recipient, native-token value and optional calldata, gas limit and nonce.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L18)
 
 ```ts
 export interface WalletTransactionInput {
@@ -4012,7 +4069,7 @@ Fields:
 
 Private durable evidence; signed bytes permit explicit recovery without creating a new transaction.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L39)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/wallet.ts#L41)
 
 ```ts
 export interface WalletTransactionJournal {
@@ -4024,6 +4081,7 @@ export interface WalletTransactionJournal {
     hash?: Hex;
     signedTransaction?: Hex;
     receipt?: TransactionReceipt;
+    relay?: RelayReceipt;
 }
 ```
 
@@ -4037,6 +4095,7 @@ Fields:
 - **` hash `**: Transaction hash, when known.
 - **` signedTransaction `**: Private signed bytes available for explicit transaction recovery.
 - **` receipt `**: Observed chain receipt after confirmation.
+- **` relay `**: Set when a relayer carried the call: `hash` is then the relayer's transaction and `from` the account the call was forwarded for, which sent nothing.
 
 ## Constants and ABI values
 

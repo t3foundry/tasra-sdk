@@ -20,6 +20,7 @@ import type {TasraChainClient} from './client.js'
 import {keyRegistryAbi} from './abis/index.js'
 import {resolveAccountantUrls} from './discovery.js'
 import {parseRetryAfter} from '../internal/retryAfter.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** What an accountant returns from `POST /v1/slot-seed`. */
 export interface SlotSeed {
@@ -106,7 +107,7 @@ async function askOne(url: string, commitment: Hex, timeoutMs: number, expectedD
       method: 'POST',
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({commitment}),
-      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
+      signal: anySignal([AbortSignal.timeout(timeoutMs), signal]),
     })
   } catch (e) {
     // A timeout is "busy", and asked again in the next round. A refused or reset connection is
@@ -139,7 +140,7 @@ type Round = {seed: SlotSeed} | {asked: Extract<Asked, {answer: SlotSeedAnswer}>
 function askRound(order: string[], commitment: Hex, timeoutMs: number, expected: string, hedgeMs: number, outer?: AbortSignal): Promise<Round> {
   return new Promise(resolve => {
     const cancel = new AbortController()
-    const signal = outer ? AbortSignal.any([cancel.signal, outer]) : cancel.signal
+    const signal = outer ? anySignal([cancel.signal, outer]) : cancel.signal
     const asked: Extract<Asked, {answer: SlotSeedAnswer}>[] = []
     let next = 0, pending = 0, done = false
     let timer: ReturnType<typeof setTimeout> | undefined

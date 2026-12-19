@@ -19,8 +19,10 @@ import type {ServiceDiscoveryTransport} from '../chain/serviceIdentity.js'
 import type {AgentHttpResponse} from '../chain/registeredAgent.js'
 import type {SessionAgentTransport, SessionControlHttpResponse} from '../chain/sessionControlTransport.js'
 import type {RelayHttpResponse, RelayTransport} from '../chain/registeredRelay.js'
+import type {StatusRefreshHttpResponse, StatusRefreshTransport} from '../committee/status-refresh.js'
 import type {ApplicationStore} from './ready-slot.js'
 import {StoreLockedError} from './store-errors.js'
+import {anySignal} from '../internal/anySignal.js'
 
 export {StoreLockedError}
 export type {ApplicationStore}
@@ -63,7 +65,7 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
  * finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
  * @param options Database name, factory/lock overrides and lock-wait behavior.
  */
-export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): ApplicationStore {
+export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> {
   const name = options.name ?? 'tasra-sdk-state'
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) throw new TasraError('Invalid IndexedDB store name')
   const factory = options.indexedDB ?? globalThis.indexedDB
@@ -170,7 +172,7 @@ function browserTransport(mode: ServiceTransportMode, options: BrowserTransportO
     if (privateLiteral(parsed.hostname) && !privateHosts.has(parsed.hostname)) throw new Error('Service destination policy refuses address')
     const response = await doFetch(url, {method: shape.method, headers: shape.headers, body: request.body?.slice(),
       redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', mode: 'cors',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)])})
+      signal: anySignal([request.signal, AbortSignal.timeout(timeout)])})
     const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
     const noContent = mode === 'session-control' && response.status === 204
     if (!acceptsServiceResponse(mode, shape, Boolean(request.body), response.status, type, request.exchange === true)) {
@@ -213,21 +215,24 @@ function discovery(options: BrowserTransportOptions): ServiceDiscoveryTransport 
 
 /**
  * Browser transport for an approved verifier-agent: authenticated discovery, session creation and
- * polling (the poll secret travels only to that session's GET), and session-grant refresh and
- * revoke, with the same route, method, bearer and bound checks as the Node transport.
+ * polling (the poll secret travels only to that session's GET, or with a proof to its
+ * status-refresh route), and session-grant refresh and revoke, with the same route, method,
+ * bearer and bound checks as the Node transport.
  * @param options Fetch override, approved private hosts and request deadline.
  */
-export function createBrowserAgentTransport(options: BrowserTransportOptions = {}): SessionAgentTransport {
+export function createBrowserAgentTransport(options: BrowserTransportOptions = {}): SessionAgentTransport & StatusRefreshTransport {
   const agent = browserTransport('agent', options), control = browserTransport('session-control', options)
+  const refresh = browserTransport('status-refresh', options)
   return {...discovery(options),
     agentRequest: async (url, opts) => (await agent(url, opts)).body,
     agentExchange: (url, opts): Promise<AgentHttpResponse> => agent(url, {...opts, exchange: true}),
-    sessionControlRequest: (url, opts): Promise<SessionControlHttpResponse> => control(url, opts)}
+    sessionControlRequest: (url, opts): Promise<SessionControlHttpResponse> => control(url, opts),
+    statusRefreshRequest: (url, opts): Promise<StatusRefreshHttpResponse> => refresh(url, opts)}
 }
 
 /**
- * Browser transport for registered relayers: discovery, forward and status, with
- * `relayExchange` reporting busy refusals and their `Retry-After`.
+ * Browser transport for registered relayers: discovery, forward, raw, voucher intents and status,
+ * with `relayExchange` reporting busy refusals and their `Retry-After`.
  * @param options Fetch override, approved private hosts and request deadline.
  */
 export function createBrowserRelayTransport(options: BrowserTransportOptions = {}): RelayTransport {

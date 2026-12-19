@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {createWalletClient, defineChain, http, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {createPreparedSlot, prepareSlot, CreationReconciliationRequiredError, type SlotCreationJournal} from '../../src/app/creation.js'
-import type {CommitRevealOptions, CreateSlotArgs} from '../../src/chain/write.js'
+import type {CommitRevealOptions, CreateSlotArgs, RelayConfig} from '../../src/chain/write.js'
 const mock = vi.hoisted(() => ({create: vi.fn(), chain: vi.fn()}))
 vi.mock('../../src/chain/write.js', () => ({createTasraWriteClient: () => ({pub: {getChainId: mock.chain}, createSlotCommitReveal: mock.create})}))
 const hex = (v: string) => `0x${v.repeat(32)}` as Hex
@@ -31,6 +31,18 @@ describe('durable slot creation', () => {
     expect(result.reveal?.phase).toBe('confirmed')
     expect(result.result?.slotId).toBe(journal.intent.slotId)
     expect(journal).not.toHaveProperty('result')
+  })
+  it('names the relayed creation after its slot, the same at every retry and another for another slot', async () => {
+    const relay = {} as RelayConfig, names: unknown[] = []
+    mock.create.mockImplementation(async (args: {operation?: string}) => { names.push(args.operation); throw new Error('the answer was lost') })
+    const journal = prepare(), begun: SlotCreationJournal = {...journal, commit: {phase: 'submitting', relayed: true}}
+    for (const each of [journal, begun, journal, prepare()]) {
+      await expect(createPreparedSlot(each, {wallet, persist: vi.fn(), relay})).rejects.toThrow('the answer was lost')
+    }
+    expect(names.slice(0, 3)).toEqual(Array(3).fill(`create-slot:${journal.intent.slotId}`))
+    expect(names[3]).not.toBe(names[0])
+    await expect(createPreparedSlot(journal, {wallet, persist: vi.fn()})).rejects.toThrow('the answer was lost')
+    expect(names[4]).toBeUndefined()
   })
   it('does not send a transaction if the initial durable save fails', async () => {
     await expect(createPreparedSlot(prepare(), {wallet, persist: async () => {throw new Error('disk full')}})).rejects.toThrow('disk full')

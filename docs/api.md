@@ -50,8 +50,9 @@ For Ethereum signatures, see [signing](signing.md) (`tasra.slots.ecdsa`,
 adapters, credential helpers, slot creation and native approval helpers.
 `@t3foundry/tasra-sdk/app/node` provides `createFileStore`; keep this Node-only import out of
 browser bundles. `@t3foundry/tasra-sdk/app/browser` provides `createIndexedDbStore` and the
-fetch-based `createBrowserAgentTransport` (verifier-agent sessions and session-grant refresh
-and revoke) and `createBrowserRelayTransport`. See the [application guide](application-api.md) for the normal
+fetch-based `createBrowserAgentTransport` (verifier-agent sessions, session-grant refresh
+and revoke, and the status-refresh relay) and `createBrowserRelayTransport` (forwarded and raw
+relay requests, voucher and relay-session intents). See the [application guide](application-api.md) for the normal
 workflow and [generated application reference](reference/app.md) for complete signatures.
 
 ## Main entry exports

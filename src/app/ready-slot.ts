@@ -3,13 +3,15 @@ import {headFollowerOf} from '../chain/headFollower.js'
 import {isOauthFormat, validate as validateRule} from '../auth/oid4vp.js'
 import type {TasraApplication} from './client.js'
 import {prepareSlot, createPreparedSlot, type SlotCreationJournal} from './creation.js'
-import {createTasraWriteClient, ruleCommitment, type CreateSlotArgs, type WriteClientWalletConfig} from '../chain/write.js'
+import {relayStoreOf} from '../chain/relayOperation.js'
+import {createTasraWriteClient, ruleCommitment, type CreateSlotArgs, type RelayConfig, type WriteClientWalletConfig} from '../chain/write.js'
 import {provisionRule} from '../chain/provisionRule.js'
 import {requireRule} from '../chain/ruleInput.js'
 import {resolveSlotKeeperUrls} from '../chain/discovery.js'
 import {TasraError} from '../errors.js'
 import type {TypedDataSigner} from '../oid4vp/verifier-agent.js'
 import {WRITE_POLL_INTERVAL_MS} from '../chain/receipt.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Stable recovery categories for a durable named slot creation. */
 export type ApplicationSlotRecoveryCode =
@@ -39,7 +41,8 @@ export class ApplicationSlotRecoveryError extends TasraError {
 /** Implementations must save atomically and exclusively lock across processes/tabs. */
 export interface ApplicationStore {
   /**
-   * Load a saved value, or return undefined when the key does not exist.
+   * Load a saved value, or return undefined when the key does not exist. Reject when it cannot be
+   * read: an unreadable record that reads as absent can make a retry repeat a payment.
    */
   load<T>(key: string): Promise<T | undefined>
   /**
@@ -56,13 +59,15 @@ export interface ApplicationStore {
    */
   list?(prefix: string): Promise<string[]>
   /**
-   * Optional: atomically and durably create the record `key` only if it does not exist, across all
-   * participating processes or tabs. Resolves true for exactly one caller, false when the key
-   * already exists. For an application's own one-use claims (e.g. "this record is sent once"); the
-   * SDK's flows never need it.
+   * Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not
+   * exist, across all participating processes or tabs. Resolves true for exactly one caller, false
+   * when the key already exists. Required with a relay, which claims the name of an operation before
+   * anything is signed for it; optional otherwise, for an application's own one-use claims.
    */
   claim?(key: string): Promise<boolean>
 }
+/** Relay configuration of an application: the records of its relayed operations are kept in the `ApplicationStore` the call already has. */
+export type ApplicationRelayConfig = Omit<RelayConfig, 'store'>
 /**
  * Named slot intent with an authorization rule, key threshold and verifier quorum.
  */
@@ -117,7 +122,7 @@ export interface ReadySlotJournal {
   /**
    * Durable verifier-policy transaction phase and hash.
    */
-  verifierPolicy?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}
+  verifierPolicy?: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex; relayed?: true}
 }
 /** Public milestone emitted while a named slot is created or resumed. */
 export interface SlotCreationProgress {
@@ -164,6 +169,10 @@ export interface CreateApplicationSlotOptions {
   timeoutMs?: number
   /** Observational progress callback. Callback failures do not interrupt creation. */
   onProgress?: (progress: SlotCreationProgress) => void | Promise<void>
+  /**
+   * Approved relay configuration. With it the commit, the reveal and the verifier policy are forwarded by the relayer and the creator's wallet sends nothing; with `relay.raw` the creation deposit's allowance is a relayed permit too.
+   */
+  relay?: ApplicationRelayConfig
 }
 
 function validate(request: CreateApplicationSlot) {
@@ -209,9 +218,9 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
   if (options.signer.address.toLowerCase() !== options.wallet.account.address.toLowerCase()) throw new Error('Provisioning signer differs from the creation wallet')
   const timeoutMs = options.timeoutMs ?? 300_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Invalid slot creation timeout')
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
   signal.throwIfAborted()
-  const key = `slot-${request.name}`
+  const key = `slot-${request.name}`, relay: RelayConfig | undefined = options.relay && {...options.relay, store: relayStoreOf(options.store)}
   return options.store.withLock(key, async () => {
     signal.throwIfAborted()
     const {deployment, chain} = app
@@ -252,7 +261,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
             progress({step, phase: transaction.phase, slotId, ...(transaction.hash ? {transactionHash: transaction.hash} : {})})
           }
         }
-      }, options: {signal}})
+      }, options: {signal}, ...(relay !== undefined ? {relay} : {})})
       await save()
     }
     let slot = await app.slots.get(slotId)
@@ -281,6 +290,8 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
       progress({step: 'rule_provisioning', phase: 'complete', slotId})
     }
     signal.throwIfAborted()
+    // A relayed step has a record under its name: the same call settles it. Only a step the wallet sent itself cannot be told.
+    if (state.verifierPolicy?.phase === 'submitting' && !state.verifierPolicy.hash && relay && state.verifierPolicy.relayed) delete state.verifierPolicy
     if (state.verifierPolicy?.phase === 'submitting' && !state.verifierPolicy.hash) throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; reconcile its transaction hash before resuming`, {slotId})
     if (state.verifierPolicy?.hash && state.verifierPolicy.phase !== 'confirmed') {
       progress({step: 'verifier_policy', phase: 'submitted', slotId, transactionHash: state.verifierPolicy.hash})
@@ -292,19 +303,19 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
       progress({step: 'verifier_policy', phase: 'confirmed', slotId, transactionHash: state.verifierPolicy.hash})
     }
     if (!state.verifierPolicy) {
-      const writer = createTasraWriteClient({...deployment, wallet: options.wallet})
+      const writer = createTasraWriteClient({...deployment, wallet: options.wallet, ...(relay !== undefined ? {relay} : {})})
       const currentPolicy = () => state.verifierPolicy
       try {
         await writer.setVerifierPolicy(slotId, request.verifiers.committee, request.verifiers.quorum, async event => {
           if (event.phase === 'submitting') signal.throwIfAborted()
-          state.verifierPolicy = event
+          state.verifierPolicy = relay ? {...event, relayed: true as const} : event
           await save()
           progress({step: 'verifier_policy', phase: event.phase, slotId, ...(event.hash ? {transactionHash: event.hash} : {})})
-        })
+        }, relay && {operation: `verifier-policy:${slotId}`})
       } catch (cause) {
         const policy = currentPolicy()
         if (policy?.phase === 'submitting' && !policy.hash) {
-          throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; reconcile its transaction hash before resuming`, {slotId, cause})
+          throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_OUTCOME_UNKNOWN', request.name, `Verifier policy outcome unknown for ${slotId}; ${relay ? 'create the slot again under the same name to settle it' : 'reconcile its transaction hash before resuming'}`, {slotId, cause})
         }
         if (policy?.phase === 'submitted' && policy.hash) {
           throw new ApplicationSlotRecoveryError('VERIFIER_POLICY_RECEIPT_PENDING', request.name, `Verifier policy receipt pending for ${slotId}; resume the saved transaction hash`, {slotId, transactionHash: policy.hash, cause})

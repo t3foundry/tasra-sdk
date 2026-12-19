@@ -57,29 +57,30 @@ Operations you can import and call.
 ### createBrowserAgentTransport
 
 Browser transport for an approved verifier-agent: authenticated discovery, session creation and
-polling (the poll secret travels only to that session's GET), and session-grant refresh and
-revoke, with the same route, method, bearer and bound checks as the Node transport.
+polling (the poll secret travels only to that session's GET, or with a proof to its
+status-refresh route), and session-grant refresh and revoke, with the same route, method,
+bearer and bound checks as the Node transport.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L220)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L223)
 
 Import: `import {createBrowserAgentTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
-declare function createBrowserAgentTransport(options?: BrowserTransportOptions): SessionAgentTransport;
+declare function createBrowserAgentTransport(options?: BrowserTransportOptions): SessionAgentTransport & StatusRefreshTransport;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` options? ` | ` BrowserTransportOptions ` | Fetch override, approved private hosts and request deadline. |
 
-Returns: ` SessionAgentTransport `.
+Returns: ` SessionAgentTransport & StatusRefreshTransport `.
 
 ### createBrowserRelayTransport
 
-Browser transport for registered relayers: discovery, forward and status, with
-`relayExchange` reporting busy refusals and their `Retry-After`.
+Browser transport for registered relayers: discovery, forward, raw, voucher intents and status,
+with `relayExchange` reporting busy refusals and their `Retry-After`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L233)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L238)
 
 Import: `import {createBrowserRelayTransport} from '@t3foundry/tasra-sdk/app/browser'`
 
@@ -100,19 +101,19 @@ durability before `save` resolves, and Web Locks (exclusive, shared by every tab
 extension service worker of this origin) for `withLock`. Values must be plain data (strings,
 finite numbers, booleans, bigints, Uint8Array, arrays and plain objects).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L66)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L68)
 
 Import: `import {createIndexedDbStore} from '@t3foundry/tasra-sdk/app/browser'`
 
 ```ts
-declare function createIndexedDbStore(options?: IndexedDbStoreOptions): ApplicationStore;
+declare function createIndexedDbStore(options?: IndexedDbStoreOptions): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>>;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` options? ` | ` IndexedDbStoreOptions ` | Database name, factory/lock overrides and lock-wait behavior. |
 
-Returns: ` ApplicationStore `.
+Returns: ` ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> `.
 
 ## Types
 
@@ -131,7 +132,7 @@ Options, data structures and return types.
 
 Implementations must save atomically and exclusively lock across processes/tabs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L40)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L42)
 
 ```ts
 export interface ApplicationStore {
@@ -145,17 +146,17 @@ export interface ApplicationStore {
 
 Fields:
 
-- **` load `**: Load a saved value, or return undefined when the key does not exist.
+- **` load `**: Load a saved value, or return undefined when the key does not exist. Reject when it cannot be read: an unreadable record that reads as absent can make a retry repeat a payment.
 - **` save `**: Atomically persist private state before resolving.
 - **` withLock `**: Exclusively serialize work for the key across all participating processes or tabs.
 - **` list `**: Optional: keys starting with `prefix`, in any order, for an application's own maintenance of its records. The SDK's flows never need it.
-- **` claim `**: Optional: atomically and durably create the record `key` only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. For an application's own one-use claims (e.g. "this record is sent once"); the SDK's flows never need it.
+- **` claim `**: Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. Required with a relay, which claims the name of an operation before anything is signed for it; optional otherwise, for an application's own one-use claims.
 
 ### BrowserTransportOptions
 
 Options shared by the browser transports.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L135)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L137)
 
 ```ts
 export interface BrowserTransportOptions {
@@ -175,7 +176,7 @@ Fields:
 
 Options for [createIndexedDbStore](#createindexeddbstore).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L31)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/browser.ts#L33)
 
 ```ts
 export interface IndexedDbStoreOptions {

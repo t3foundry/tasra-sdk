@@ -71,6 +71,7 @@ export async function createRegoSlot(writer: TasraWriteClient, chain: TasraChain
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const ruleSalt = `0x${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')}` as const
   await journal({rule: envelope, ruleSalt})
+  // A writer with a relay also needs `operation: '<your id of this creation>'` here, the same for every retry.
   const created = await writer.createSlotCommitReveal({rule: envelope, ruleSalt, authType: 'oauth',
     mode: 'frost', k: 2, n: 3})
   await journal({rule: created.rule, ruleSalt, slotId: created.slotId})

@@ -9,6 +9,7 @@ import {presentToRequestUri, type PresentOpts} from '../oid4vp/wallet.js'
 import {awaitVerifierAgentResult, openVerifierAgentSession, type TypedDataSigner} from '../oid4vp/verifier-agent.js'
 import type {PresentationDelegation, SessionPhase} from '../verifier-agent/index.js'
 import type {AuthorizationRequest, OperationAuthorizer} from './client.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * DID identity with holder and issuer adapters backed by one managed signing key.
@@ -323,7 +324,7 @@ export async function presentCredentials(requestUri: string, identity: TasraIden
   const fetchImpl: typeof fetch = (input, init) => {
     options.signal?.throwIfAborted()
     const signals = [options.signal, init?.signal].filter((signal): signal is AbortSignal => signal != null)
-    return transport(input, {...init, ...(signals.length ? {signal: AbortSignal.any(signals)} : {})})
+    return transport(input, {...init, ...(signals.length ? {signal: anySignal(signals)} : {})})
   }
   const choose: PresentOpts['choose'] = async plan => {
     options.signal?.throwIfAborted()

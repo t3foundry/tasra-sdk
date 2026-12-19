@@ -48,6 +48,11 @@ You can also transfer AVAX from a wallet you control on the same network.
 Keep enough AVAX for creation, token approvals, purchases and deposits. Then rerun
 creation. A nonzero gas balance does not guarantee every transaction can be paid.
 
+An application that configures an approved relay needs no AVAX for the calls the relayer
+sponsors: the write client forwards them, and with `relay.raw` it relays a permit in
+place of each TSRA approval. See
+[Relay what the write client sends](chain.md#relay-what-the-write-client-sends).
+
 ## 2. Inspect the saved account and slot
 
 Continue in the same project with its original `network.json`, `network-pin.json`

@@ -23,6 +23,7 @@ import {
   defineChain,
   http,
   concat,
+  decodeFunctionData,
   encodeFunctionData,
   isAddress,
   keccak256,
@@ -36,9 +37,15 @@ import {
   type Transport,
   type WalletClient,
 } from 'viem'
+import type {TransactionReceipt} from 'viem'
 import {generatePrivateKey, privateKeyToAccount} from 'viem/accounts'
+import {headFollowerOf} from './headFollower.js'
 import {createTasraChainClient} from './client.js'
-import {createRegisteredRelaySubmitter, type RegisteredRelayConfig, type RelayReceipt, type RelayAttempt} from './registeredRelay.js'
+import {createRegisteredRelaySubmitter, RelayOutcomeUnknownError, RelaySignerBusyError, scope, type RegisteredRelayConfig, type RelayCallStanding, type RelayReceipt, type RelayAttempt, type RelayReconciliation} from './registeredRelay.js'
+import {createRawRelaySubmitter, RelayRawOutcomeUnknownError, type RelayRawAttempt, type RelayRawOutcome, type RelayRawSponsorshipConfig} from './relayRaw.js'
+import {allowanceTransaction, permitOutcomeProof, permitTransaction, settlePermitRecord, signPermitRelayCall, type RelayPermitRecord, type SignedPermit} from './relayPermit.js'
+import {inRelayName} from '../internal/relayLanes.js'
+import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayName, isRelayNameFree, keepRelayRecord, readRelayRecord, relayCallRecord, relayCreationRecord, RelayOperationConflictError, relayOperationKey, relayPermitKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation} from './relayOperation.js'
 import {describeRevert} from './revertReason.js'
 export type {RelayReceipt} from './registeredRelay.js'
 import {canonicalize, isOid4vpRule} from '../auth/oid4vp.js'
@@ -107,6 +114,7 @@ import {
   type VaultTranche,
 } from './deployments.js'
 import {pollTransactionReceipt, WRITE_POLL_INTERVAL_MS} from './receipt.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
@@ -158,9 +166,38 @@ export function slotAuthTypeOf(ordinal: number): SlotAuthType {
 }
 
 /**
- * Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. ERC-20 approvals still require direct transactions.
+ * Approved relay configuration for gas-sponsored sender-bound contract calls. The creator signs the forward request; the relayer pays gas. Every relayed call names its `operation`, and `store` keeps what was signed under each name, so calling again under the same name never runs it twice. With `raw`, the TSRA allowances the write client needs are granted by signed permit through the relayer as well; without it they still require direct `approve` transactions.
  */
-export type RelayConfig = RegisteredRelayConfig
+export interface RelayConfig extends RegisteredRelayConfig {
+  /**
+   * Grant TSRA allowances by signed permit through the relayer's raw route, in place of direct `approve` transactions. Its presence enables it: the creation deposit, `fundSlot` and `redeemTsra` then send no transaction from the wallet. The raw route shares this configuration's approvals, transport, relay session and limits. Once enabled, a permit that cannot be relayed fails the call; a direct `approve` is never sent in its place.
+   */
+  raw?: RelayRawPermitConfig
+}
+
+/**
+ * Relayed permits. The last permit signed by one owner on one token and chain is kept in the relay's
+ * `store` and settled from the chain before another is signed, because a token accepts an owner's
+ * permits one nonce at a time.
+ */
+export interface RelayRawPermitConfig {
+  /** One presentation per permit. Required exactly when the relay configuration uses per-request `sponsorship`; a relay session sponsors permits itself. */
+  sponsorship?: RelayRawSponsorshipConfig
+}
+
+/** The name of a write that a relayer carries. */
+export interface RelayedWriteOptions {
+  /**
+   * Your own id of this operation, 1 to 128 printable ASCII characters without spaces. Required with
+   * a relay, and refused without one: a transaction the wallet sends itself is not recorded under a
+   * name. Choose it before the first call, and use the same one for every retry: the operation then
+   * runs once, also after a restart. A new name is a new operation.
+   */
+  operation?: string
+}
+
+/** Seconds a relayed permit stays valid on chain: the raw request's own five minutes and the time to sign it, twice over. */
+const PERMIT_LIFETIME_SECS = 600
 
 interface WriteClientConfigBase {
   /** JSON-RPC endpoint for the deployment selected from the network manifest. */
@@ -564,19 +601,26 @@ export async function amendmentPreflight(rule: string, state: AmendmentOnChain, 
  * salt and never touches the rule.
  */
 
-// One approve-then-fund at a time per (chain, token, owner, spender) in this process. `approve` SETS
-// the allowance, so two concurrent fundSlot calls from one owner (write clients made per slot share
-// no state) could mine approve, approve, fund, fund: the second fund then finds the allowance the
-// first consumed and reverts. The receipt wait's 1 s grid used to space them by chance.
-const fundingQueues = new Map<string, Promise<unknown>>()
-function oneFundingAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const previous = fundingQueues.get(key) ?? Promise.resolve()
+// One allowance-then-spend at a time per key in this process, across write clients (those made per
+// slot or per application call share no other state). An `approve` and a permit both SET the
+// allowance, so two concurrent calls of one owner for one spender could mine approve, approve,
+// spend, spend: the second spend then finds the allowance the first consumed and reverts. The
+// receipt wait's 1 s grid used to space them by chance.
+const allowanceQueues = new Map<string, Promise<unknown>>()
+function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = allowanceQueues.get(key) ?? Promise.resolve()
   const run = previous.then(work, work)
   const tail = run.then(() => undefined, () => undefined)
-  fundingQueues.set(key, tail)
-  void tail.then(() => { if (fundingQueues.get(key) === tail) fundingQueues.delete(key) })
+  allowanceQueues.set(key, tail)
+  void tail.then(() => { if (allowanceQueues.get(key) === tail) allowanceQueues.delete(key) })
   return run
 }
+/** Where the record of a spending call keeps the transaction of its allowance. */
+const APPROVAL = 'approveTx'
+/** How long a stored permit's outcome may take to read from the chain. */
+const PERMIT_SETTLE_MS = 30_000
+/** How long the application's store may take to answer when the relay sets no limit of its own: the relay's default limit. */
+const STORE_READ_MS = 120_000
 
 /** How long a write step waits for its receipt: viem's waitForTransactionReceipt default, unchanged. */
 export const WRITE_RECEIPT_TIMEOUT_MS = 180_000
@@ -587,7 +631,7 @@ export const WRITE_RECEIPT_TIMEOUT_MS = 180_000
  * most every 1 s; pollTransactionReceipt), instead of on viem's fixed 1 s grid: one confirmation,
  * the same 180 s deadline (viem's WaitForTransactionReceiptTimeoutError), a reverted one refused.
  */
-async function confirmed(
+async function receiptOf(
   pub: PublicClient,
   hash: Hex,
   what: string,
@@ -684,21 +728,264 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   // block-number cache keeps viem's 4 s default so nothing else reads the head more often.
   const pub = createPublicClient({chain, transport: http(cfg.rpcUrl), pollingInterval: WRITE_POLL_INTERVAL_MS, cacheTime: 4_000}) as PublicClient
   const addr = cfg.addresses
-  const relay = cfg.relay
+  if (cfg.relay !== undefined) assertRelayStore(cfg.relay.store)
+  const settling = cfg.relay && new SettlingRelayStore(cfg.relay.store)
+  const relay = cfg.relay && settling && {...cfg.relay, store: settling}
+  const raw = relay?.raw
+  if (raw !== undefined) {
+    if (raw === null || typeof raw !== 'object') throw new TasraError('createTasraWriteClient: relay.raw must be an object')
+    if ((relay?.sponsorship !== undefined) !== (raw.sponsorship !== undefined)) {
+      throw new TasraError('createTasraWriteClient: relay.raw.sponsorship is required exactly when relay.sponsorship is set; with a relay session neither is')
+    }
+  }
   let lastRelay: RelayReceipt | undefined
   let registeredRelay: ReturnType<typeof createRegisteredRelaySubmitter> | undefined
-  async function relayForward(to: Address, data: Hex, label?: string): Promise<RelayReceipt> {
-    if (!relay) throw new Error('relayForward: no relay configured')
-    registeredRelay ??= createRegisteredRelaySubmitter(
-      createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id}), relay, wallet,
-    )
-    lastRelay = await registeredRelay.submit(to, data, label)
+  /** The one forward submitter of this write client, made when a forwarded call first needs it. */
+  const forwardSubmitter = (config: RelayConfig) => registeredRelay ??= createRegisteredRelaySubmitter(
+    createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id}), config, wallet,
+  )
+  // The receipts of relayed steps, until the step that made the call takes its own.
+  const relayed = new Map<Hex, RelayReceipt>()
+  /** One part of a named operation; nothing without a relay. */
+  type Named = RelayOperation | undefined
+  /** The name of a write, checked before anything else is done for it. */
+  function named(what: string, options: RelayedWriteOptions | undefined): Named {
+    if (relay) {
+      assertRelayOperation({operation: options?.operation}, what)
+      return {operation: options!.operation!}
+    }
+    if (options?.operation !== undefined) {
+      throw new TasraError(`${what}: \`operation\` names a relayed call, and this write client has no relay. A transaction its wallet sends is not recorded under a name, so a repeated call would send it again. Nothing was signed or sent`)
+    }
+    return undefined
+  }
+  const stepOf = (of: Named, step: string): Named => of && {...of, step}
+  async function relayForward(to: Address, data: Hex, label: string, of: Named, more: {journal?: () => Promise<void>; context?: Record<string, string>} = {}): Promise<RelayReceipt> {
+    if (!relay || !of) throw new Error('relayForward: no relay configured')
+    lastRelay = await forwardSubmitter(relay).submit(to, data, {...of, label, ...more})
+    relayed.set(lastRelay.txHash, lastRelay)
     return lastRelay
   }
-  /** One door for every sender-bound write: the relayer when configured, else the local key. */
-  async function sendCall(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[], label: string): Promise<Hex> {
+  /** Where a named call stands; a call without a relay has nothing to ask. */
+  async function standingOf(to: Address, data: Hex, of: Named): Promise<RelayCallStanding> {
+    return relay && of ? forwardSubmitter(relay).standing(to, data, of) : {state: 'free'}
+  }
+  /** What the store holds for one part of a named operation, without asking the chain. */
+  async function callRecord(of: Named): Promise<RelayCallRecord | undefined> {
+    return relay && of ? inStoreTime(async run => relayCallRecord(await readRelayRecord(relay.store, relayOperationKey(chain.id, account.address, of), run), of)) : undefined
+  }
+  /** Save which call a name stands for, before anything is signed for it. */
+  async function bindName(of: Named, to: Address, data: Hex): Promise<void> {
+    if (!relay || !of) return
+    const key = relayOperationKey(chain.id, account.address, of)
+    await inRelayName(key, () => inStoreTime(async run => {
+      const read = await readRelayRecord(relay.store, key, run)
+      assertRecordedCall(read, of, {to, data})
+      if (!isRelayNameFree(read)) return
+      await claimRelayName(relay.store, key, read, of, run)
+      await keepRelayRecord(relay.store, key, {schemaVersion: 1, kind: 'intent', ...of, to, data}, run)
+    }))
+  }
+  /** The store is the application's: one that never answers must not hold a call, or the owner's queue, for good. */
+  async function inStoreTime<T>(work: (run: <R>(step: () => Promise<R>) => Promise<R>) => Promise<T>): Promise<T> {
+    const limit = scope(relay?.timeoutMs ?? STORE_READ_MS)
+    return work(step => limit.run(step))
+      .catch((e: unknown) => { throw limit.signal.aborted ? new Error('the relay store did not answer within the relay limit') : e })
+      .finally(() => limit.close())
+  }
+  /**
+   * Wait for a step. A relayed one was verified on the chain before its receipt was returned, and
+   * is not read again: the result of a named operation does not depend on the node still having it.
+   */
+  async function confirmed(client: PublicClient, hash: Hex, what: string): Promise<void> {
+    const verified = relayed.get(hash)
+    relayed.delete(hash)
+    if (verified?.blockNumber === undefined) await receiptOf(client, hash, what)
+    // Reads after this must not use a followed tip from before the transaction.
+    else headFollowerOf(client)?.noteMinedBlock(BigInt(verified.blockNumber))
+  }
+  let rawRelay: ReturnType<typeof createRawRelaySubmitter> | undefined
+  let rawChain: ReturnType<typeof createTasraChainClient> | undefined
+  const permitReader = () => rawChain ??= createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id})
+  // The permits being relayed, by the calldata that carries them, each stored with its request; the
+  // last record this write client stored; a record found stored and still undecided; and the id of
+  // the last record read as decided.
+  const signing = new Map<string, {permit: SignedPermit; operation?: string}>()
+  let lastStored: RelayPermitRecord | undefined
+  let found: RelayPermitRecord | undefined
+  let decided: Hex | undefined
+  /**
+   * Settle the stored record of this owner's last permit on `token` from the chain, before anything
+   * is read for a new one and before the wallet is asked. Executed or void: go on. Undecided: the
+   * call ends in `RelayRawOutcomeUnknownError` with nothing signed. The record is checked first; one
+   * for another owner, token or chain, or one that does not carry its own permit, is refused.
+   */
+  async function settleStoredPermit(what: string, token: Address): Promise<void> {
+    if (!relay || !raw) return
+    try {
+      const stored = await inStoreTime(run => readRelayRecord(relay.store, relayPermitKey(chain.id, token, account.address), run, cfg.relay!.store))
+      const record = stored as RelayPermitRecord | undefined
+      if (record === undefined) return
+      // Decided once is decided: a spent nonce and a passed deadline do not come back.
+      if (decided !== undefined && record.attempt?.id === decided) return
+      const read = await settlePermitRecord(permitReader(), record, {token, owner: account.address}, PERMIT_SETTLE_MS, relay.finality ?? 'latest')
+      if (read.state === 'undecided') {
+        found = record
+        throw new RelayRawOutcomeUnknownError(record.attempt, 'A stored permit of this owner can still run')
+      }
+      decided = record.attempt.id
+      if (found?.attempt.id === decided) found = undefined
+    } catch (e) {
+      // A typed error says what it is; anything else that was thrown is passed on as it came.
+      if (!(e instanceof Error && e.name === 'Error')) throw e
+      throw new TasraError(`${what}: the stored permit record could not be settled (${e.message}); nothing was signed or sent`, {cause: e})
+    }
+  }
+  /**
+   * One allowance-then-spend at a time for this owner and `spender` on `token`, across the write
+   * clients of this process: the approve or permit and the call that spends it never interleave
+   * with another approve or permit for the same spender. With relayed permits the section also
+   * holds the owner's own queue (every spender shares the owner's permit nonce), and the stored
+   * record of the last permit is settled before anything else.
+   */
+  function spending<T>(what: string, token: Address, spender: Address, work: () => Promise<T>): Promise<T> {
+    const ownerKey = `${chain.id}|${token}|${account.address}`.toLowerCase()
+    return oneAtATime(`${ownerKey}|${spender.toLowerCase()}`, () => raw
+      ? oneAtATime(ownerKey, async () => { await settleStoredPermit(what, token); return work() })
+      : work())
+  }
+  /**
+   * The allowance one spending call needs, and the transaction that gave it. Call it inside
+   * `spending`, with the named forwarded call that will spend the allowance.
+   *
+   * With a relay the call is first asked where it stands, with nothing signed. A call that cannot go
+   * on (its own signed request is undecided, or another request of the signer can still run) ends
+   * there with that error: no permit is signed and no approve is sent for a call that cannot follow
+   * it, and none can overwrite an allowance an undecided call still has to spend. A call that already
+   * executed, or whose signed request goes out again, has its allowance: nothing is signed, and its
+   * record names the transaction.
+   *
+   * A call that is free gets its allowance: with relayed permits an allowance that already covers
+   * the amount is used and no permit is signed; otherwise a permit is relayed, or without
+   * `relay.raw` the wallet approves. `mustName` says that the caller returns the transaction: an
+   * allowance whose transaction the token's log does not show is then set again.
+   */
+  async function allowanceFor(what: string, token: Address, spender: Address, amount: bigint,
+    options: {mustName: boolean; call: {to: Address; data: Hex; of: Named}; signal?: AbortSignal; free?: () => Promise<void>}): Promise<Hex | undefined> {
+    const {call, mustName} = options, standing = await standingOf(call.to, call.data, call.of)
+    if (standing.state !== 'free') return approvalOf(what, standing, mustName)
+    // What only a call that is still to run must satisfy.
+    await options.free?.()
+    if (raw || !mustName) {
+      const allowance = await pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'allowance', args: [account.address, spender]})
+      if (allowance >= amount) {
+        const tx = mustName ? await allowanceTransaction(permitReader(), {token, owner: account.address, spender}, amount, await pub.getBlockNumber({cacheTime: 0})) : undefined
+        if (tx !== undefined || !mustName) return tx
+      }
+    }
+    options.signal?.throwIfAborted()
+    if (raw) return relayPermit(what, token, spender, amount, call.of?.operation, options.signal)
+    const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [spender, amount]})
+    await confirmed(pub, approveTx, 'approve')
+    return approveTx
+  }
+  /** The transaction that gave the allowance of a request already signed, as its record names it. */
+  function approvalOf(what: string, standing: Exclude<RelayCallStanding, {state: 'free'}>, mustName: boolean): Hex | undefined {
+    const tx = standing.context?.[APPROVAL]
+    if (tx === undefined && mustName) throw new TasraError(`${what}: this operation was signed outside this write client, so the transaction of its allowance is not recorded${standing.state === 'executed' ? `; it already executed in ${standing.receipt.txHash}` : ''}. Nothing was signed or sent`)
+    return tx as Hex | undefined
+  }
+  const approvedIn = (tx: Hex | undefined): Record<string, string> | undefined => tx === undefined ? undefined : {[APPROVAL]: tx}
+  /**
+   * Give `spender` an allowance of exactly `value` by a signed permit sent through the relayer's raw
+   * route, and return the transaction in which the token logged it. The wallet sends nothing. Any
+   * failure fails the caller: a direct approve is never sent in its place. Call it inside
+   * `spending`: the owner's queue and the settled record are what keep two permits apart.
+   */
+  async function relayPermit(what: string, token: Address, spender: Address, value: bigint, operation?: string, signal?: AbortSignal): Promise<Hex> {
+    if (!relay || !raw) throw new Error('relayPermit: no raw relay configured')
+    const reader = permitReader()
+    rawRelay ??= createRawRelaySubmitter(reader, {
+      approvals: relay.approvals, transport: relay.transport,
+      // The record: the signed request with the permit it carries, durable before any relayer receives it.
+      persistAttempt: async attempt => {
+        const {permit, operation} = signing.get(attempt.request.data.toLowerCase()) ?? {}
+        if (!permit) throw new Error('relayPermit: the request carries no permit that is being relayed')
+        const record = {attempt, permit}
+        await inStoreTime(run => keepRelayRecord({load: key => relay.store.load(key), save: (key, kept) => relay.store.saveFor(operation, key, kept)}, relayPermitKey(chain.id, permit.token, account.address), record, run, cfg.relay!.store))
+        lastStored = record
+      },
+      ...(raw.sponsorship !== undefined ? {sponsorship: raw.sponsorship} : {}), ...(relay.session !== undefined ? {session: relay.session} : {}),
+      ...(relay.pollMs !== undefined ? {pollMs: relay.pollMs} : {}), ...(relay.timeoutMs !== undefined ? {timeoutMs: relay.timeoutMs} : {}),
+      ...(relay.maxAttempts !== undefined ? {maxAttempts: relay.maxAttempts} : {}), ...(relay.attemptMs !== undefined ? {attemptMs: relay.attemptMs} : {}),
+      ...(relay.busyRetries !== undefined ? {busyRetries: relay.busyRetries} : {}), ...(relay.signTimeoutMs !== undefined ? {signTimeoutMs: relay.signTimeoutMs} : {}),
+      ...(relay.signer !== undefined ? {signer: relay.signer} : {}), ...(relay.finality !== undefined ? {finality: relay.finality} : {}),
+    }, wallet)
+    const submitter = rawRelay
+    try {
+      signal?.throwIfAborted()
+      // A permit this write client left undecided holds its submitter as well. The stored record was
+      // settled a moment ago; when the store no longer has it, the chain is asked here.
+      const held = submitter.pendingAttempt()
+      if (held && lastStored?.attempt.id === held.id) await submitter.reconcile(permitOutcomeProof(reader, lastStored.permit))
+      // Everything that can fail without sending comes before the wallet is asked for the permit.
+      await submitter.ready()
+      const head = await pub.getBlock({blockTag: 'latest'})
+      // The token compares the deadline with block time; an idle chain's clock is behind and a test chain's can be ahead.
+      const extension = relay.signTimeoutMs === undefined ? 0 : 2 * Math.ceil(relay.signTimeoutMs / 1000)
+      const deadline = Math.max(Number(head.timestamp), Math.floor(Date.now() / 1000)) + PERMIT_LIFETIME_SECS + extension
+      signal?.throwIfAborted()
+      // The permit signature has a limit of its own: the signing limit when one is set, else the permit's
+      // lifetime (signed after its deadline it could never run). A prompt nobody answers would otherwise
+      // hold every later permit of this owner in this process.
+      const lapse = new AbortController()
+      const limit = setTimeout(() => lapse.abort(new Error('The wallet did not sign the permit within its limit')),
+        Math.min(relay.signTimeoutMs ?? Math.max(1, deadline * 1000 - Date.now()), 2_147_483_647))
+      ;(limit as {unref?: () => void}).unref?.()
+      const call = await signPermitRelayCall(reader, wallet, {token, spender, value, deadline, label: 'permit',
+        ...(relay.signer !== undefined ? {signer: relay.signer} : {}), signal: signal ? anySignal([signal, lapse.signal]) : lapse.signal})
+        .finally(() => clearTimeout(limit))
+      const carried = call.data.toLowerCase()
+      signing.set(carried, {permit: call.permit, ...(operation !== undefined ? {operation} : {})})
+      const receipt = await submitter.submit(call).finally(() => signing.delete(carried))
+      decided = receipt.id
+      // The relayer's transaction when the chain shows it carrying this permit to the token, else the one the
+      // token's own log names: a signed permit takes effect whoever submits it, through whatever contract.
+      const tx = receipt.txHash ?? await permitTransaction(reader, call.permit, head.number, BigInt(receipt.blockNumber))
+      if (tx === undefined) {
+        throw new TasraError(`${what}: the allowance for ${spender} is the permitted amount, but the token's log of its approval was not found in the blocks since the permit was signed; ` +
+          'call again', {retryable: true})
+      }
+      return tx
+    } catch (e) {
+      // The caller's own cancellation and a typed error say what they are; a plain error is told apart from the call it interrupted.
+      if (signal?.aborted || !(e instanceof Error) || e.name !== 'Error' || e instanceof RelayRawOutcomeUnknownError) throw e
+      throw new TasraError(`${what}: the TSRA permit for ${spender} was not relayed (${e.message}); no approve transaction was sent in its place`, {cause: e})
+    }
+  }
+  /** Read the outcome of the permit that is pending here, or of the one found stored and undecided; a decided one releases its holder. */
+  async function reconcileRawRelay(): Promise<RelayRawOutcome | undefined> {
+    const held = rawRelay?.pendingAttempt()
+    const record = held && lastStored?.attempt.id === held.id ? lastStored : found
+    if (!relay || !record) return undefined
+    const read = await settlePermitRecord(permitReader(), record, {token: record.permit.token, owner: account.address}, PERMIT_SETTLE_MS, relay.finality ?? 'latest')
+    if (read.state !== 'undecided') {
+      decided = record.attempt.id
+      if (found?.attempt.id === decided) found = undefined
+      if (held?.id === decided) await rawRelay?.reconcile(() => Promise.resolve(read))
+    }
+    return read
+  }
+  /**
+   * One door for every sender-bound write: the relayer when configured, else the local key. A
+   * `journal` records the step before it is signed; with the relayer it runs once the signer is
+   * known to be free, so a call refused for another request leaves no step behind.
+   */
+  async function sendCall(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[], label: string, of: Named,
+    more: {journal?: () => Promise<void>; context?: Record<string, string>} = {}): Promise<Hex> {
     const call = {abi, functionName, args} as unknown as Parameters<typeof encodeFunctionData>[0]
-    if (relay) return (await relayForward(address, encodeFunctionData(call), label)).txHash
+    if (relay) return (await relayForward(address, encodeFunctionData(call), label, of, more)).txHash
+    await more.journal?.()
     return wallet.writeContract({address, ...call} as unknown as Parameters<typeof wallet.writeContract>[0])
   }
 
@@ -822,7 +1109,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
    * draw on a deployment whose active set holds non-keeper roles, and a FILTERED draw asking for
    * more of a tag than the active set carries.
    */
-  async function resolveDrawTags(tags: string[] | undefined, n: number): Promise<Hex[]> {
+  const drawTags = (tags: string[] | undefined): Hex[] => (tags ?? ['keykeeper']).map(t => keccak256(toHex(t)))
+  async function assertDrawable(tags: string[] | undefined, n: number): Promise<void> {
     const chosen = tags ?? ['keykeeper']
     // The candidate count KeyRegistry judges a shortfall on: the candidate-array length for these
     // tags. ONE read, no per-operator loop - the same cost at 15 operators or 10,000 - and it does
@@ -873,7 +1161,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
             'every draw. Size n from this count, not from how many endpoints respond.',
         )
       }
-      return hashes
+      return
     }
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
     const nodeRegistry =
@@ -896,21 +1184,40 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
           'created and paid for, and its DKG would never run.',
       )
     }
-    return []
   }
 
+  type CreationIds = {slotId: Hex; salt: Hex; ruleSalt: Hex}
+  /**
+   * The ids of a creation: the caller's own, and fresh random ones for the rest. A named creation
+   * saves them before anything of it is signed, and gets the same ones back on every retry: with new
+   * ones it would pay for a second slot, and the first one's `ruleSalt` would be lost.
+   */
+  async function creationIds(what: string, args: CreateSlotArgs | CreateSlotFromPolicyArgs, rule: string, of: Named): Promise<CreationIds> {
+    const fresh = (): CreationIds => ({slotId: args.slotId ?? random32(), salt: args.salt ?? random32(), ruleSalt: args.ruleSalt ?? random32()})
+    if (!relay || !of) return fresh()
+    const key = relayOperationKey(chain.id, account.address, of), policy = args.rulePolicy
+    const digest = keccak256(toHex(JSON.stringify([rule, args.k, args.n, modeIndex(args.mode), authTypeIndex(args.authType, args.mode), drawTags(args.tags), !!args.exportable,
+      policy ? [policy.admin.toLowerCase(), (policy.guardian ?? ZERO_ADDRESS).toLowerCase(), Number(policy.timelockSecs)] : null])))
+    return inRelayName(key, () => inStoreTime(async run => {
+      const read = await readRelayRecord(relay.store, key, run), saved = relayCreationRecord(read, of, what, digest, args)
+      if (saved) return {slotId: saved.slotId, salt: saved.salt, ruleSalt: saved.ruleSalt}
+      await claimRelayName(relay.store, key, read, of, run)
+      const ids = fresh()
+      await keepRelayRecord(relay.store, key, {schemaVersion: 1, kind: 'creation', ...of, method: what, ...ids, args: digest}, run)
+      return ids
+    }))
+  }
   /** Self-sign createKeySlotFiltered. Returns the slot id once the tx is mined. */
-  async function createSlot(args: CreateSlotArgs | CreateSlotFromPolicyArgs): Promise<{slotId: Hex; txHash: Hex; ruleSalt: Hex; rule: string; relay?: RelayReceipt}> {
+  async function createSlot(args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & RelayedWriteOptions): Promise<{slotId: Hex; txHash: Hex; ruleSalt: Hex; rule: string; relay?: RelayReceipt}> {
+    const of = named('createSlot', args)
     const rule = await creationRule(args, 'createSlot')
-    const slotId = args.slotId ?? random32()
-    const salt = args.salt ?? random32()
-    const ruleSalt = args.ruleSalt ?? random32()
+    const {slotId, salt, ruleSalt} = await creationIds('createSlot', args, rule, of), create = stepOf(of, 'create')
     // Named `…Hash` only because `ruleCommitment` is the function that derives it;
     // this is the SALTED value the contract stores as `KeySlot.ruleCommitment`.
     const ruleCommitmentHash = ruleCommitment(ruleSalt, rule)
     const mode = modeIndex(args.mode)
     const auth = authTypeIndex(args.authType, args.mode)
-    const tags = await resolveDrawTags(args.tags, args.n)
+    const tags = drawTags(args.tags)
     // The `…WithPolicy` entry point is used only when there is a policy: a slot with
     // no amendment authority is created through the original function, so the common
     // path keeps its long-standing, widely-verified call shape.
@@ -922,12 +1229,11 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     }
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
     const policy = args.rulePolicy ? await policyTuple(args.rulePolicy) : undefined
-    const txHash = await (args.exportable
-      ? sendCall(keyRegistry, keyRegistryAbi, 'createKeySlotFilteredExportable', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags], 'createKeySlotFilteredExportable')
-      : policy
-      ? sendCall(keyRegistry, keyRegistryAbi, 'createKeySlotFilteredWithPolicy', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, policy], 'createKeySlotFilteredWithPolicy')
-      : sendCall(keyRegistry, keyRegistryAbi, 'createKeySlotFiltered', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags], 'createKeySlotFiltered')
-    ).catch(rethrowCommitRevealRequired)
+    const entry = args.exportable ? 'createKeySlotFilteredExportable' : policy ? 'createKeySlotFilteredWithPolicy' : 'createKeySlotFiltered'
+    const values = [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, ...(policy ? [policy] : [])]
+    // The pool is judged whenever the call is still to be signed, also when an earlier request of it never ran.
+    if (await isUnsigned(keyRegistry, encodeFunctionData({abi: keyRegistryAbi, functionName: entry, args: values} as unknown as Parameters<typeof encodeFunctionData>[0]), create)) await assertDrawable(args.tags, args.n)
+    const txHash = await sendCall(keyRegistry, keyRegistryAbi, entry, values, entry, create).catch(rethrowCommitRevealRequired)
     await confirmed(pub, txHash, 'createKeySlotFiltered')
     // ruleSalt is returned because it exists NOWHERE else: without it the rule
     // can never be provisioned to a keeper.
@@ -943,8 +1249,9 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
    * (`recovery.commitTx`), which checks its target epoch once ({@link SlotRevealNotYetError}).
    */
   async function createSlotCommitReveal(
-    args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions,
+    args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions & RelayedWriteOptions,
   ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean; depositApproveTx?: Hex}> {
+    const of = named('createSlotCommitReveal', args)
     args.signal?.throwIfAborted()
     // ⚠ The beacon-epoch path is gone. An untyped caller still passing `slotSeed: false` asked for
     //   the wait explicitly; refusing says so, where ignoring it would silently change the path.
@@ -955,15 +1262,16 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     const seedHedgeMs = args.slotSeedHedgeMs ?? DEFAULT_SLOT_SEED_HEDGE_MS
     if (args.exportable) throw new Error('Commit-reveal does not support raw-export slots')
     const rule = await creationRule(args, 'createSlotCommitReveal')
-    const slotId = args.slotId ?? random32()
-    const salt = args.salt ?? random32()
-    const ruleSalt = args.ruleSalt ?? random32()
+    const {slotId, salt, ruleSalt} = await creationIds('createSlotCommitReveal', args, rule, of)
+    // What an earlier call of this name signed: its commit, and its reveal.
+    const committing = stepOf(of, 'commit'), revealing = stepOf(of, 'reveal')
+    const begun = await callRecord(committing), revealed = await callRecord(revealing)
     const ruleCommitmentHash = ruleCommitment(ruleSalt, rule)
     const mode = modeIndex(args.mode)
     // `auth` is not an input to `computeCommitment` - the commitment deliberately
     // does not cover it, so it is passed at the REVEAL only.
     const auth = authTypeIndex(args.authType, args.mode)
-    const tags = await resolveDrawTags(args.tags, args.n)
+    const tags = drawTags(args.tags)
     // Application descriptors already pin KeyRegistry. Its configured beacon is
     // authoritative when the caller has no separate beacon address in its book.
     const beacon = addr.ThresholdRandomBeacon ?? await pub.readContract({
@@ -982,15 +1290,24 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       args: [slotId, ruleCommitmentHash, args.k, args.n, mode, s, tags, account.address],
     })
     const commitment = await commitmentFor(salt)
+    // Where the commit of this name stands. One that never ran pays its deposit in this call, so everything that
+    // protects the deposit is judged again for it; the pool of today does not decide one that ran or still can.
+    const commitCall = (name: string): Hex => encodeFunctionData({abi: keyRegistryAbi, functionName: name, args: [commitment]} as unknown as Parameters<typeof encodeFunctionData>[0])
+    // Signed by an earlier call of this name: the request says which entry point it went to.
+    const signedCommit = begun && (decodeFunctionData({abi: keyRegistryAbi, data: begun.attempt.request.data}).functionName === 'commitKeySlotSeeded' ? 'commitKeySlotSeeded' : 'commitKeySlot')
+    const committed: RelayCallStanding = signedCommit ? await standingOf(keyReg, commitCall(signedCommit), committing) : {state: 'free'}
+    if (committed.state === 'free' && !args.recovery?.commitTx) await assertDrawable(args.tags, args.n)
     // Four words: `slotCommitsAbi` decodes both registry generations (see slotCommitsAbi.ts).
     const readCommit = async (c: Hex): Promise<readonly [bigint, bigint, string, boolean]> => await pub.readContract({address: keyReg, abi: slotCommitsAbi, functionName: 'slotCommits', args: [c]})
     const seedChain = () => createTasraChainClient({rpcUrl: cfg.rpcUrl, addresses: cfg.addresses, chainId: chain.id})
 
-    const transact = async (step: 'commit' | 'reveal', name: string, values: readonly unknown[], seeded?: boolean): Promise<Hex> => {
+    const transact = async (step: 'commit' | 'reveal', name: string, values: readonly unknown[], seeded?: boolean, context?: Record<string, string>): Promise<Hex> => {
       args.signal?.throwIfAborted()
-      await args.recovery?.onTransaction({step, phase: 'submitting', seeded})
-      args.signal?.throwIfAborted()
-      const hash = await sendCall(keyReg, keyRegistryAbi, name, values, name)
+      const hash = await sendCall(keyReg, keyRegistryAbi, name, values, name, step === 'commit' ? committing : revealing, {...(context ? {context} : {}), journal: async () => {
+        args.signal?.throwIfAborted()
+        await args.recovery?.onTransaction({step, phase: 'submitting', seeded})
+        args.signal?.throwIfAborted()
+      }})
       await args.recovery?.onTransaction({step, phase: 'submitted', hash, seeded})
       return hash
     }
@@ -1007,6 +1324,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     if (args.recovery?.commitTx) {
       // The saved commit decides; the creation it belongs to is checked against slotCommits below.
       commitPath = await readCommitPath(pub, keyReg, commitment)
+    } else if (signedCommit && committed.state !== 'free') {
+      commitPath = signedCommit === 'commitKeySlotSeeded' ? 'seeded' : 'legacy'
     } else {
       let discovery: string | undefined
       const [urls, registry] = await Promise.all([
@@ -1030,8 +1349,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     }
     const seededCommit = commitPath === 'seeded'
     const commitName = seededCommit ? 'commitKeySlotSeeded' : 'commitKeySlot'
-    const sendCommit = async (): Promise<Hex> => {
-      const tx = await transact('commit', commitName, [commitment], seededCommit)
+    const sendCommit = async (approveTx?: Hex): Promise<Hex> => {
+      const tx = await transact('commit', commitName, [commitment], seededCommit, approvedIn(approveTx))
       await confirmed(pub, tx, commitName)
       return tx
     }
@@ -1046,16 +1365,20 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       // the creator's allowance to KeyRegistry must cover it first. The approve and the commit that
       // consumes it share one lock per (chain, token, owner, registry): `approve` SETS the allowance,
       // so two creations racing would otherwise both approve and the second commit would revert.
-      const deposit = await readSlotCreationDeposit(pub, keyReg)
+      // A commit that cannot go on now, because another request holds the signer, ends here.
+      if (!signedCommit) await standingOf(keyReg, commitCall(commitName), committing)
+      const deposit = committed.state === 'executed' ? 0n : await readSlotCreationDeposit(pub, keyReg)
       if (deposit === 0n) {
+        // A commit that already executed has paid, and its record names the allowance it paid from.
+        depositApproveTx = committed.state === 'free' ? undefined : approvalOf('createSlotCommitReveal', committed, false)
         commitTx = await sendCommit()
       } else {
         // The token the registry pulls, not the address book's: a stale book must not approve the wrong token.
         const nodes = await pub.readContract({address: keyReg, abi: keyRegistryAbi, functionName: 'nodeRegistry'})
         const token = await pub.readContract({address: nodes, abi: nodeRegistryAbi, functionName: 'token'})
-        ;({commitTx, depositApproveTx} = await oneFundingAtATime(`${chain.id}|${token}|${account.address}|${keyReg}`.toLowerCase(), async () => {
-          const approveTx = await ensureCommitDeposit(token, keyReg, deposit, args.signal)
-          return {commitTx: await sendCommit(), depositApproveTx: approveTx}
+        ;({commitTx, depositApproveTx} = await spending('createSlotCommitReveal', token, keyReg, async () => {
+          const approveTx = await ensureCommitDeposit(token, keyReg, deposit, {to: keyReg, data: commitCall(commitName), of: committing}, args.signal)
+          return {commitTx: await sendCommit(approveTx), depositApproveTx: approveTx}
         }))
       }
     }
@@ -1063,6 +1386,11 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
 
     // slotCommits -> (targetEpoch, expiryEpoch, creator, used).
     const commit = await readCommit(commitment)
+    // Zeros are no commitment at all: this commit ran, so the node that answered has not seen its block yet. Calling
+    // again is safe where the ids are kept. A commit the caller saved may also be another creation's: see below.
+    if (commit[0] === 0n && (of || args.recovery) && !args.recovery?.commitTx) {
+      throw new TasraError(`createSlotCommitReveal: the commitment of slot ${slotId} is paid, and this node does not show it yet; call again`, {retryable: true})
+    }
     const targetEpoch = Number(commit[0])
 
     // An older SDK completed a seeded-path commitment it could not seed through a SECOND commitment
@@ -1076,7 +1404,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       if (fc[2].toLowerCase() === account.address.toLowerCase()) fallback = {commitment: c, commit: fc}
     }
     if (args.recovery) {
-      if (commit[2].toLowerCase() !== account.address.toLowerCase() || commit[0] === 0n) throw new TasraError('Saved creation does not match this creator and commitment')
+      if (commit[2].toLowerCase() !== account.address.toLowerCase() || commit[0] === 0n) throw new TasraError(`Saved creation does not match this creator and commitment${commit[0] === 0n ? ', or this node does not show its commit yet' : ''}`)
       const consumed = commit[3] || Boolean(fallback?.commit[3])
       if (args.recovery.revealTx) {
         await confirmed(pub, args.recovery.revealTx, 'revealKeySlot')
@@ -1085,7 +1413,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
         await args.recovery.onTransaction({step: 'reveal', phase: 'confirmed', hash: args.recovery.revealTx, seeded: args.recovery.seeded})
         return {slotId, commitTx, revealTx: args.recovery.revealTx, targetEpoch: Number((fallback?.commit ?? commit)[0]), ruleSalt, rule, seeded: args.recovery.seeded ?? false}
       }
-      if (consumed) throw new TasraError('Commitment already consumed; reconcile the reveal hash before continuing')
+      // A relayed reveal of this name consumed it: its record has the result.
+      if (consumed && !revealed) throw new TasraError('Commitment already consumed; reconcile the reveal hash before continuing')
     }
 
     // RECOVERY OF AN EXISTING BEACON-EPOCH COMMITMENT (an older SDK's): one check, never a wait.
@@ -1109,9 +1438,29 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       return {slotId, commitTx, revealTx, targetEpoch: target, ruleSalt, rule, seeded: false, ...(depositApproveTx ? {depositApproveTx} : {})}
     }
 
+    // The reveal exactly as an earlier call of this name signed it. Its seed is in it, and an accountant is not asked
+    // again for a commitment that may be used by now. The commitment does not cover the policy and the
+    // authorization family, so they are compared here.
+    const revealArgs = (signature: Hex): readonly unknown[] => [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, signature, ...(policy ? [policy] : [])]
+    const revealName = policy ? 'revealKeySlotWithSeedAndPolicy' : 'revealKeySlotWithSeed'
+    let signature: Hex | undefined
+    if (revealed) {
+      const data = revealed.attempt.request.data, call = decodeFunctionData({abi: keyRegistryAbi, data})
+      signature = (call.args as readonly unknown[] | undefined)?.[8] as Hex
+      if (call.functionName !== revealName || encodeFunctionData({abi: keyRegistryAbi, functionName: revealName, args: revealArgs(signature)} as unknown as Parameters<typeof encodeFunctionData>[0]).toLowerCase() !== data.toLowerCase()) {
+        throw new RelayOperationConflictError(of!.operation, 'already names a creation with another policy or authorization family')
+      }
+      if ((await standingOf(keyReg, data, revealing)).state !== 'free') {
+        const revealTx = await transact('reveal', revealName, revealArgs(signature), true)
+        await confirmed(pub, revealTx, revealName)
+        await args.recovery?.onTransaction({step: 'reveal', phase: 'confirmed', hash: revealTx, seeded: true})
+        return {slotId, commitTx, revealTx, targetEpoch, ruleSalt, rule, seeded: true, ...(depositApproveTx ? {depositApproveTx} : {})}
+      }
+    }
+
     // A RESUMED commitment may have outlived its reveal window (a fresh one was committed a moment
     // ago and cannot have): say so before asking for a seed the reveal could not use.
-    if (args.recovery) {
+    if (args.recovery || committed.state !== 'free') {
       const cur = await pub.readContract({address: beacon, abi: thresholdRandomBeaconAbi, functionName: 'epoch'})
       if (BigInt(cur) > commit[1]) throw new SlotCommitmentExpiredError(chain.id, keyReg, slotId, commitment, account.address, salt)
     }
@@ -1119,36 +1468,37 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     // THE CREATION PATH: ask the accountant set to threshold-sign this commitment, and reveal at once.
     // The seed is deterministic (one commitment, one BLS signature, one committee), so asking several
     // accountants concurrently or again later can never yield a different draw.
-    let seed: SlotSeed | null = null
-    let failure: SlotSeedFailure | undefined
-    try {
-      seed = await requestSlotSeed(seedChain(), keyReg, commitment, {
-        urls: accountantUrls,
-        timeoutMs: args.slotSeedTimeoutMs,
-        // The commit receipt is in; an accountant whose view is a block behind answers 404, and
-        // one already leading another creator's round answers 503. Both clear in well under a
-        // second; the window bounds the rest.
-        retryForMs: seedRetryMs,
-        hedgeMs: seedHedgeMs,
-        signal: args.signal,
-        onFailure: f => { failure = f },
-      })
-    } catch (e) {
-      if (args.signal?.aborted) throw e
-      failure = {rounds: 0, answers: [], reason: `seed request failed: ${e instanceof Error ? e.message : String(e)}`}
+    if (signature === undefined) {
+      let seed: SlotSeed | null = null
+      let failure: SlotSeedFailure | undefined
+      try {
+        seed = await requestSlotSeed(seedChain(), keyReg, commitment, {
+          urls: accountantUrls,
+          timeoutMs: args.slotSeedTimeoutMs,
+          // The commit receipt is in; an accountant whose view is a block behind answers 404, and
+          // one already leading another creator's round answers 503. Both clear in well under a
+          // second; the window bounds the rest.
+          retryForMs: seedRetryMs,
+          hedgeMs: seedHedgeMs,
+          signal: args.signal,
+          onFailure: f => { failure = f },
+        })
+      } catch (e) {
+        if (args.signal?.aborted) throw e
+        failure = {rounds: 0, answers: [], reason: `seed request failed: ${e instanceof Error ? e.message : String(e)}`}
+      }
+      if (!seed) {
+        const f = failure ?? {rounds: 0, answers: [], reason: 'no seed'}
+        args.onSeedError?.(f)
+        throw new SlotSeedUnavailableError({slotId, committed: true, commitment, commitTx, expiryEpoch: Number(commit[1]), failure: f})
+      }
+      args.onSeed?.(seed)
+      signature = seed.signature
     }
-    if (!seed) {
-      const f = failure ?? {rounds: 0, answers: [], reason: 'no seed'}
-      args.onSeedError?.(f)
-      throw new SlotSeedUnavailableError({slotId, committed: true, commitment, commitTx, expiryEpoch: Number(commit[1]), failure: f})
-    }
-    args.onSeed?.(seed)
     // A failed reveal is RETHROWN, never retried here: a relay submitter owns the retries of the one
     // request it signed, and a direct-wallet revert has left the commitment untouched, so resuming
     // the same creation (recovery.commitTx) asks for the same seed and reveals again.
-    const seededTx = policy
-      ? await transact('reveal', 'revealKeySlotWithSeedAndPolicy', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, seed.signature, policy], true)
-      : await transact('reveal', 'revealKeySlotWithSeed', [slotId, ruleCommitmentHash, args.k, args.n, mode, auth, salt, tags, seed.signature], true)
+    const seededTx = await transact('reveal', revealName, revealArgs(signature), true)
     await confirmed(pub, seededTx, 'revealKeySlotWithSeed')
     await args.recovery?.onTransaction({step: 'reveal', phase: 'confirmed', hash: seededTx, seeded: true})
     return {slotId, commitTx, revealTx: seededTx, targetEpoch, ruleSalt, rule, seeded: true, ...(depositApproveTx ? {depositApproveTx} : {})}
@@ -1156,33 +1506,42 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
 
   /**
    * AR-15: make the creator's allowance to KeyRegistry cover the commit deposit. Refuses, before
-   * sending anything, when the balance cannot pay it. The approve goes out under the creator's own
-   * key: TasraToken is not ERC-2771-aware, so a relayed approve would set the FORWARDER's allowance.
+   * sending anything, when the balance cannot pay it. The allowance is never set by a forwarded
+   * approve: TasraToken is not ERC-2771-aware, so that would set the FORWARDER's allowance. With
+   * `relay.raw` it is set by a permit the creator signs and the relayer submits on its raw route,
+   * and the wallet sends nothing; without it the approve goes out under the creator's own key.
    */
-  async function ensureCommitDeposit(token: Address, keyReg: Address, deposit: bigint, signal?: AbortSignal): Promise<Hex | undefined> {
-    const [balance, allowance] = await Promise.all([
-      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'balanceOf', args: [account.address]}),
-      pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'allowance', args: [account.address, keyReg]}),
-    ])
-    if (balance < deposit) throw new SlotCreationDepositError(deposit, balance, account.address, token)
-    if (allowance >= deposit) return undefined
-    signal?.throwIfAborted()
-    const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [keyReg, deposit]})
-    await confirmed(pub, approveTx, 'approve')
-    return approveTx
+  async function ensureCommitDeposit(token: Address, keyReg: Address, deposit: bigint, call: {to: Address; data: Hex; of: Named}, signal?: AbortSignal): Promise<Hex | undefined> {
+    // A commit whose signed request is undecided has its allowance: the balance is asked only of a commit that is still to run.
+    return allowanceFor('createSlotCommitReveal', token, keyReg, deposit, {mustName: false, call, signal, free: async () => {
+      const balance = await pub.readContract({address: token, abi: tasraTokenAbi, functionName: 'balanceOf', args: [account.address]})
+      if (balance < deposit) throw new SlotCreationDepositError(deposit, balance, account.address, token)
+    }})
   }
 
   /** Prepay a slot's metered usage: approve TSRA then Settlement.fund(slot, amount). */
-  async function fundSlot(slotId: Hex, amount: bigint): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}> {
+  async function fundSlot(slotId: Hex, amount: bigint, options?: RelayedWriteOptions): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}> {
+    const of = named('fundSlot', options)
     const token = requireAddress(addr, 'TasraToken')
     const settlement = requireAddress(addr, 'Settlement')
-    return oneFundingAtATime(`${chain.id}|${token}|${account.address}|${settlement}`.toLowerCase(), async () => {
-      const approveTx = await wallet.writeContract({address: token, abi: tasraTokenAbi, functionName: 'approve', args: [settlement, amount]})
-      await confirmed(pub, approveTx, 'approve')
-      const fundTx = await sendCall(settlement, settlementAbi, 'fund', [slotId, amount], 'fund')
-      await confirmed(pub, fundTx, 'fund')
-      return {approveTx, fundTx, relay: relay ? lastRelay : undefined}
-    })
+    const {approveTx, tx, relay: receipt} = await spend('fundSlot', token, amount, {to: settlement, abi: settlementAbi, functionName: 'fund', args: [slotId, amount], of})
+    return {approveTx, fundTx: tx, relay: receipt}
+  }
+  /** Give a contract the allowance one call of it needs, and make the call. An operation that already ran needs neither. */
+  async function spend(what: string, token: Address, amount: bigint, call: {to: Address; abi: readonly unknown[]; functionName: string; args: readonly unknown[]; of: Named}): Promise<{approveTx: Hex; tx: Hex; relay?: RelayReceipt}> {
+    const {to, functionName, args, of} = call
+    const data = encodeFunctionData({abi: call.abi, functionName, args} as unknown as Parameters<typeof encodeFunctionData>[0])
+    const made = async (approveTx: Hex) => {
+      const receipt = relay ? await relayForward(to, data, functionName, of, {context: approvedIn(approveTx)}) : undefined
+      const tx = receipt ? receipt.txHash : await sendCall(to, call.abi, functionName, args, functionName, undefined)
+      await confirmed(pub, tx, functionName)
+      return {approveTx, tx, ...(receipt ? {relay: receipt} : {})}
+    }
+    const standing = await standingOf(to, data, of)
+    if (standing.state === 'executed') return made(approvalOf(what, standing, true)!)
+    // From its allowance on, the name stands for this call: another amount under it must not find it free.
+    const free = () => bindName(of, to, data)
+    return spending(what, token, to, async () => made((await allowanceFor(what, token, to, amount, {mustName: true, call: {to, data, of}, free}))!))
   }
 
   /** Send native ETH (gas) - e.g. a funded key backing a faucet. */
@@ -1270,9 +1629,10 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     await confirmed(pub, h, 'reshareKey')
     return h
   }
-  /** Cancel a slot. */
-  async function cancelSlot(slotId: Hex): Promise<Hex> {
-    const h = await wallet.writeContract({address: requireAddress(addr, 'KeyRegistry'), abi: keyRegistryAbi, functionName: 'cancelSlot', args: [slotId]})
+  /** Cancel a slot. Creator-only: forwarded when a relay is configured, like `renewSlot`. */
+  async function cancelSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named('cancelSlot', options)
+    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'cancelSlot', [slotId], 'cancelSlot', of)
     await confirmed(pub, h, 'cancelSlot')
     return h
   }
@@ -1280,16 +1640,18 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
    *  routed through `sendCall` so it relays (ERC-2771 forward) when a relay is configured, exactly
    *  like `createSlot`. A direct `writeContract` here would sign with the local key, which is not
    *  the creator when the slot was created under a forwarded (`_msgSender()`) identity. */
-  async function renewSlot(slotId: Hex): Promise<Hex> {
-    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'renew', [slotId], 'renew')
+  async function renewSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named('renewSlot', options)
+    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'renew', [slotId], 'renew', of)
     await confirmed(pub, h, 'renew')
     return h
   }
   /** Set the slot's per-request verifier-committee policy: committee
    *  draw size + signing quorum. */
-  async function setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}) => Promise<void>): Promise<Hex> {
-    await onTransaction?.({phase: 'submitting'})
-    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'setVerifierPolicy', [slotId, committee, quorum], 'setVerifierPolicy')
+  async function setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}) => Promise<void>, options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named('setVerifierPolicy', options)
+    const h = await sendCall(requireAddress(addr, 'KeyRegistry'), keyRegistryAbi, 'setVerifierPolicy', [slotId, committee, quorum], 'setVerifierPolicy', of,
+      {journal: async () => { await onTransaction?.({phase: 'submitting'}) }})
     await onTransaction?.({phase: 'submitted', hash: h})
     await confirmed(pub, h, 'setVerifierPolicy')
     await onTransaction?.({phase: 'confirmed', hash: h})
@@ -1299,15 +1661,11 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   /**
    * Pin amendment authority while the slot is fresh. Prefer passing rulePolicy at creation so key generation cannot win the race. The guardian must differ from the administrator, and omitting a guardian requires the contract minimum timelock.
    */
-  async function setRulePolicy(slotId: Hex, policy: RulePolicyArgs): Promise<Hex> {
+  async function setRulePolicy(slotId: Hex, policy: RulePolicyArgs, options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named('setRulePolicy', options)
     const keyReg = requireAddress(addr, 'KeyRegistry')
     const guardian = await validateRulePolicy(policy)
-    const h = await wallet.writeContract({
-      address: keyReg,
-      abi: keyRegistryAbi,
-      functionName: 'setRulePolicy',
-      args: [slotId, policy.admin, guardian, policy.timelockSecs],
-    })
+    const h = await sendCall(keyReg, keyRegistryAbi, 'setRulePolicy', [slotId, policy.admin, guardian, policy.timelockSecs], 'setRulePolicy', of)
     await confirmed(pub, h, 'setRulePolicy')
     return h
   }
@@ -1316,34 +1674,38 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   // Every refusal below is raised BEFORE `sendCall`: a proposal no keeper will store never
   // activates, and on a slot without a guardian nobody can clear it.
   /** Propose a new rule as the slot's rule admin; checks every contract precondition first. */
-  async function proposeRuleUpdate(a: ProposeRuleArgs): Promise<ProposeRuleResult> {
-    const what = 'proposeRuleUpdate'
+  async function proposeRuleUpdate(a: ProposeRuleArgs, options?: RelayedWriteOptions): Promise<ProposeRuleResult> {
+    const what = 'proposeRuleUpdate', of = named(what, options)
     requireBytes32(a.slotId, 'slotId', what)
     requireBytes32(a.ruleSalt, 'ruleSalt', what)
     const rule = await resolveAmendmentRule(a, what)
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
-    const state = await readAmendmentOnChain(pub.readContract, keyRegistry, a.slotId)
-    if (sameAddress(state.admin, ZERO_ADDRESS)) throw immutableError(a.slotId)
-    if (!sameAddress(account.address, state.admin)) {
-      throw new RuleAmendmentError(
-        'not-admin',
-        a.slotId,
-        `${what}: slot ${a.slotId} has rule admin ${state.admin}, but this client signs as ${account.address} ` +
-          '(a relayed call is still signed by this account). Use a write client for the rule admin key',
-      )
-    }
-    if (state.pending) throw pendingError(a.slotId, state)
-    await amendmentPreflight(rule, state, a.slotId, what)
     const commitment = ruleCommitment(a.ruleSalt, rule)
-    if (commitment.toLowerCase() === state.ruleCommitment.toLowerCase()) {
-      throw new RuleAmendmentError(
-        'same-rule',
-        a.slotId,
-        `${what}: slot ${a.slotId} already enforces this rule (same salted commitment ${commitment}); nothing to amend`,
-      )
+    const data = encodeFunctionData({abi: keyRegistryAbi, functionName: 'proposeRuleUpdate', args: [a.slotId, commitment]})
+    if (await isUnsigned(keyRegistry, data, of)) {
+      const state = await readAmendmentOnChain(pub.readContract, keyRegistry, a.slotId)
+      if (sameAddress(state.admin, ZERO_ADDRESS)) throw immutableError(a.slotId)
+      if (!sameAddress(account.address, state.admin)) {
+        throw new RuleAmendmentError(
+          'not-admin',
+          a.slotId,
+          `${what}: slot ${a.slotId} has rule admin ${state.admin}, but this client signs as ${account.address} ` +
+            '(a relayed call is still signed by this account). Use a write client for the rule admin key',
+        )
+      }
+      if (state.pending) throw pendingError(a.slotId, state)
+      await amendmentPreflight(rule, state, a.slotId, what)
+      if (commitment.toLowerCase() === state.ruleCommitment.toLowerCase()) {
+        throw new RuleAmendmentError(
+          'same-rule',
+          a.slotId,
+          `${what}: slot ${a.slotId} already enforces this rule (same salted commitment ${commitment}); nothing to amend`,
+        )
+      }
     }
-    const txHash = await sendCall(keyRegistry, keyRegistryAbi, 'proposeRuleUpdate', [a.slotId, commitment], what)
-    const receipt = await confirmed(pub, txHash, what)
+    const txHash = await sendCall(keyRegistry, keyRegistryAbi, 'proposeRuleUpdate', [a.slotId, commitment], what, of)
+    relayed.delete(txHash)
+    const receipt = await receiptOf(pub, txHash, what)
     const proposed = parseEventLogs({abi: keyRegistryAbi, eventName: 'RuleUpdateProposed', logs: receipt.logs})
       .find(l => sameAddress(l.address, keyRegistry) && l.args.slotId.toLowerCase() === a.slotId.toLowerCase())
     if (!proposed) {
@@ -1361,89 +1723,115 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     }
   }
 
+  /**
+   * Whether a named call has no signed request yet. What the chain must show BEFORE a call is judged
+   * only then: for a retry of one that ran, the chain shows its effect.
+   */
+  async function isUnsigned(to: Address, data: Hex, of: Named): Promise<boolean> { return (await standingOf(to, data, of)).state === 'free' }
   /** Endorse or veto the pending amendment as the slot's guardian. */
-  async function guardianCall(slotId: Hex, functionName: 'endorseRuleUpdate' | 'vetoRuleUpdate'): Promise<Hex> {
+  async function guardianCall(slotId: Hex, functionName: 'endorseRuleUpdate' | 'vetoRuleUpdate', options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named(functionName, options)
     requireBytes32(slotId, 'slotId', functionName)
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
-    const state = await readAmendmentOnChain(pub.readContract, keyRegistry, slotId)
-    if (sameAddress(state.guardian, ZERO_ADDRESS)) {
-      throw new RuleAmendmentError('not-guardian', slotId, `${functionName}: slot ${slotId} has no rule guardian, so nobody can call it`, {hasGuardian: false})
+    if (await isUnsigned(keyRegistry, encodeFunctionData({abi: keyRegistryAbi, functionName, args: [slotId]}), of)) {
+      const state = await readAmendmentOnChain(pub.readContract, keyRegistry, slotId)
+      if (sameAddress(state.guardian, ZERO_ADDRESS)) {
+        throw new RuleAmendmentError('not-guardian', slotId, `${functionName}: slot ${slotId} has no rule guardian, so nobody can call it`, {hasGuardian: false})
+      }
+      if (!sameAddress(account.address, state.guardian)) {
+        throw new RuleAmendmentError(
+          'not-guardian',
+          slotId,
+          `${functionName}: slot ${slotId} has rule guardian ${state.guardian}, but this client signs as ${account.address}. ` +
+            'Use a write client for the guardian key',
+          {hasGuardian: true},
+        )
+      }
+      if (!state.pending) {
+        throw new RuleAmendmentError('no-pending', slotId, `${functionName}: slot ${slotId} has no pending rule amendment`)
+      }
     }
-    if (!sameAddress(account.address, state.guardian)) {
-      throw new RuleAmendmentError(
-        'not-guardian',
-        slotId,
-        `${functionName}: slot ${slotId} has rule guardian ${state.guardian}, but this client signs as ${account.address}. ` +
-          'Use a write client for the guardian key',
-        {hasGuardian: true},
-      )
-    }
-    if (!state.pending) {
-      throw new RuleAmendmentError('no-pending', slotId, `${functionName}: slot ${slotId} has no pending rule amendment`)
-    }
-    const h = await sendCall(keyRegistry, keyRegistryAbi, functionName, [slotId], functionName)
+    const h = await sendCall(keyRegistry, keyRegistryAbi, functionName, [slotId], functionName, of)
     await confirmed(pub, h, functionName)
     return h
   }
-  const endorseRuleUpdate = (slotId: Hex) => guardianCall(slotId, 'endorseRuleUpdate')
-  const vetoRuleUpdate = (slotId: Hex) => guardianCall(slotId, 'vetoRuleUpdate')
+  const endorseRuleUpdate = (slotId: Hex, options?: RelayedWriteOptions) => guardianCall(slotId, 'endorseRuleUpdate', options)
+  const vetoRuleUpdate = (slotId: Hex, options?: RelayedWriteOptions) => guardianCall(slotId, 'vetoRuleUpdate', options)
 
   /** Activate the pending amendment once chain time and keeper adoption allow it. */
-  async function activateRuleUpdate(slotId: Hex): Promise<Hex> {
-    const what = 'activateRuleUpdate'
+  async function activateRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'activateRuleUpdate', of = named(what, options)
     requireBytes32(slotId, 'slotId', what)
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
-    const state = await readAmendmentOnChain(pub.readContract, keyRegistry, slotId, {withVotes: true})
-    const pending = state.pending
-    if (!pending) throw new RuleAmendmentError('no-pending', slotId, `${what}: slot ${slotId} has no pending rule amendment`)
-    // The contract compares `block.timestamp`, so the check must too: the local clock can be far
-    // ahead of an idle chain.
-    const block = await pub.getBlock({blockTag: 'latest'})
-    const chainTime = Number(block.timestamp)
-    if (chainTime < pending.notBefore) {
-      throw new RuleAmendmentError(
-        'timelock',
-        slotId,
-        `${what}: amendment version ${pending.version} of slot ${slotId} may activate from chain time ${pending.notBefore}; ` +
-          `the latest block is at ${chainTime} (${pending.notBefore - chainTime}s to go)`,
-        {notBefore: pending.notBefore, chainTime, pendingVersion: pending.version},
-      )
+    if (await isUnsigned(keyRegistry, encodeFunctionData({abi: keyRegistryAbi, functionName: what, args: [slotId]}), of)) {
+      const state = await readAmendmentOnChain(pub.readContract, keyRegistry, slotId, {withVotes: true})
+      const pending = state.pending
+      if (!pending) throw new RuleAmendmentError('no-pending', slotId, `${what}: slot ${slotId} has no pending rule amendment`)
+      // The contract compares `block.timestamp`, so the check must too: the local clock can be far
+      // ahead of an idle chain.
+      const block = await pub.getBlock({blockTag: 'latest'})
+      const chainTime = Number(block.timestamp)
+      if (chainTime < pending.notBefore) {
+        throw new RuleAmendmentError(
+          'timelock',
+          slotId,
+          `${what}: amendment version ${pending.version} of slot ${slotId} may activate from chain time ${pending.notBefore}; ` +
+            `the latest block is at ${chainTime} (${pending.notBefore - chainTime}s to go)`,
+          {notBefore: pending.notBefore, chainTime, pendingVersion: pending.version},
+        )
+      }
+      const have = pending.adoptions ?? 0
+      const need = pending.needed ?? 0
+      if (have < need) {
+        throw new RuleAmendmentError(
+          'below-threshold',
+          slotId,
+          `${what}: amendment version ${pending.version} of slot ${slotId} has ${have} of ${need} keeper adoptions; ` +
+            'keepers adopt it once they hold the rule - deliver it with provisionRule({expect: \'pending\'})',
+          {have, need, pendingVersion: pending.version},
+        )
+      }
     }
-    const have = pending.adoptions ?? 0
-    const need = pending.needed ?? 0
-    if (have < need) {
-      throw new RuleAmendmentError(
-        'below-threshold',
-        slotId,
-        `${what}: amendment version ${pending.version} of slot ${slotId} has ${have} of ${need} keeper adoptions; ` +
-          'keepers adopt it once they hold the rule - deliver it with provisionRule({expect: \'pending\'})',
-        {have, need, pendingVersion: pending.version},
-      )
-    }
-    const h = await sendCall(keyRegistry, keyRegistryAbi, what, [slotId], what)
+    const h = await sendCall(keyRegistry, keyRegistryAbi, what, [slotId], what, of)
     await confirmed(pub, h, what)
     return h
   }
 
   //  slot hand-offs (KeyRegistry.proposeCreator / acceptCreator / proposeRuleAdmin / acceptRuleAdmin)
   // Each step judges from one read, refuses before signing, and reads the slot again to confirm.
-  /** Send one hand-off step, then return the slot's state read back. */
+  /**
+   * Send one hand-off step, then return the slot's state read back, and the roles it had before.
+   * `after` is left out when an earlier call of this name had already done the step: the slot may
+   * have changed since, or be gone, and neither is this step's failure.
+   */
   async function handoffStep(
     slotId: Hex,
     what: string,
     functionName: 'proposeCreator' | 'acceptCreator' | 'proposeRuleAdmin' | 'acceptRuleAdmin',
     args: readonly unknown[],
+    of: Named,
     verdict: (s: SlotHandoffStatus) => void,
     alsoRequire?: () => Promise<void>,
-  ): Promise<{txHash: Hex; before: SlotHandoffStatus; after: SlotHandoffStatus}> {
+  ): Promise<{txHash: Hex; roles: {ruleAdmin: Address | null; guardian: Address | null}; after?: SlotHandoffStatus}> {
     requireBytes32(slotId, 'slotId', what)
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
-    const before = await readHandoffOnChain(pub.readContract, keyRegistry, slotId)
-    verdict(before)
-    await alsoRequire?.()
-    const txHash = await sendCall(keyRegistry, keyRegistryAbi, functionName, args, what)
+    const standing = await standingOf(keyRegistry, encodeFunctionData({abi: keyRegistryAbi, functionName, args} as unknown as Parameters<typeof encodeFunctionData>[0]), of)
+    let roles: {ruleAdmin: Address | null; guardian: Address | null}
+    if (standing.state === 'free') {
+      const before = await readHandoffOnChain(pub.readContract, keyRegistry, slotId)
+      verdict(before)
+      await alsoRequire?.()
+      roles = {ruleAdmin: before.ruleAdmin, guardian: before.guardian}
+    } else roles = {ruleAdmin: (standing.context?.ruleAdmin as Address | undefined) ?? null, guardian: (standing.context?.guardian as Address | undefined) ?? null}
+    // Kept with the request, so that a retry returns what the first call would have.
+    const context = {...(roles.ruleAdmin ? {ruleAdmin: roles.ruleAdmin} : {}), ...(roles.guardian ? {guardian: roles.guardian} : {})}
+    const txHash = await sendCall(keyRegistry, keyRegistryAbi, functionName, args, what, of, {context})
     await confirmed(pub, txHash, what)
-    return {txHash, before, after: await readHandoffOnChain(pub.readContract, keyRegistry, slotId)}
+    if (standing.state === 'executed') return {txHash, roles}
+    const after = await readHandoffOnChain(pub.readContract, keyRegistry, slotId).catch((cause: unknown) => {
+      throw new SlotHandoffError('not-confirmed', slotId, `${what}: tx ${txHash} is confirmed, and slot ${slotId} could not be read afterwards; read its hand-off state before calling again`, {cause})
+    })
+    return {txHash, roles, after}
   }
   const notConfirmed = (slotId: Hex, what: string, txHash: Hex, seen: string) =>
     new SlotHandoffError('not-confirmed', slotId, `${what}: tx ${txHash} confirmed but slot ${slotId} shows ${seen}`)
@@ -1464,13 +1852,13 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   }
 
   /** Offer the slot to `to` as its creator; see {@link TasraWriteClient.proposeSlotTransfer}. */
-  async function proposeSlotTransfer(slotId: Hex, to: Address): Promise<SlotTransferProposal> {
-    const what = 'proposeSlotTransfer'
+  async function proposeSlotTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<SlotTransferProposal> {
+    const what = 'proposeSlotTransfer', of = named(what, options)
     requireRecipient(to, what, 'withdrawSlotTransfer')
-    const {txHash, before, after} = await handoffStep(slotId, what, 'proposeCreator', [slotId, to], s =>
+    const {txHash, roles, after} = await handoffStep(slotId, what, 'proposeCreator', [slotId, to], of, s =>
       creatorOfferVerdict(s, slotId, account.address, to), () => requireAccountRecipient(slotId, to, what),
     )
-    if (!after.pendingCreator || !sameAddress(after.pendingCreator, to)) {
+    if (after && (!after.pendingCreator || !sameAddress(after.pendingCreator, to))) {
       throw notConfirmed(slotId, what, txHash, `pending creator ${after.pendingCreator ?? 'none'}`)
     }
     let settlementBalance: bigint | undefined
@@ -1481,55 +1869,55 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
       slotId,
       txHash,
       to,
-      ruleAdmin: before.ruleAdmin,
-      guardian: before.guardian,
-      callerIsRuleAdmin: !!before.ruleAdmin && sameAddress(before.ruleAdmin, account.address),
+      ruleAdmin: roles.ruleAdmin,
+      guardian: roles.guardian,
+      callerIsRuleAdmin: !!roles.ruleAdmin && sameAddress(roles.ruleAdmin, account.address),
       ...(settlementBalance !== undefined ? {settlementBalance} : {}),
       relay: lastRelay?.txHash === txHash ? lastRelay : undefined,
     }
   }
   /** Withdraw the pending creator offer; creator only. */
-  async function withdrawSlotTransfer(slotId: Hex): Promise<Hex> {
-    const what = 'withdrawSlotTransfer'
-    const {txHash, after} = await handoffStep(slotId, what, 'proposeCreator', [slotId, ZERO_ADDRESS], s =>
+  async function withdrawSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'withdrawSlotTransfer', of = named(what, options)
+    const {txHash, after} = await handoffStep(slotId, what, 'proposeCreator', [slotId, ZERO_ADDRESS], of, s =>
       creatorOfferVerdict(s, slotId, account.address, ZERO_ADDRESS),
     )
-    if (after.pendingCreator) throw notConfirmed(slotId, what, txHash, `pending creator ${after.pendingCreator}`)
+    if (after && after.pendingCreator) throw notConfirmed(slotId, what, txHash, `pending creator ${after.pendingCreator}`)
     return txHash
   }
   /** Become the slot's creator; the offered wallet only. */
-  async function acceptSlotTransfer(slotId: Hex): Promise<Hex> {
-    const what = 'acceptSlotTransfer'
-    const {txHash, after} = await handoffStep(slotId, what, 'acceptCreator', [slotId], s => creatorAcceptVerdict(s, slotId, account.address))
-    if (!sameAddress(after.creator, account.address) || after.pendingCreator) throw notConfirmed(slotId, what, txHash, `creator ${after.creator}`)
+  async function acceptSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'acceptSlotTransfer', of = named(what, options)
+    const {txHash, after} = await handoffStep(slotId, what, 'acceptCreator', [slotId], of, s => creatorAcceptVerdict(s, slotId, account.address))
+    if (after && (!sameAddress(after.creator, account.address) || after.pendingCreator)) throw notConfirmed(slotId, what, txHash, `creator ${after.creator}`)
     return txHash
   }
   /** Offer the slot's rule admin role to `to`; rule admin only, never to the guardian. */
-  async function proposeRuleAdminTransfer(slotId: Hex, to: Address): Promise<Hex> {
-    const what = 'proposeRuleAdminTransfer'
+  async function proposeRuleAdminTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'proposeRuleAdminTransfer', of = named(what, options)
     requireRecipient(to, what, 'withdrawRuleAdminTransfer')
-    const {txHash, after} = await handoffStep(slotId, what, 'proposeRuleAdmin', [slotId, to], s =>
+    const {txHash, after} = await handoffStep(slotId, what, 'proposeRuleAdmin', [slotId, to], of, s =>
       adminOfferVerdict(s, slotId, account.address, to),
     )
-    if (!after.pendingRuleAdmin || !sameAddress(after.pendingRuleAdmin, to)) {
+    if (after && (!after.pendingRuleAdmin || !sameAddress(after.pendingRuleAdmin, to))) {
       throw notConfirmed(slotId, what, txHash, `pending rule admin ${after.pendingRuleAdmin ?? 'none'}`)
     }
     return txHash
   }
   /** Withdraw the pending rule admin offer; rule admin only. */
-  async function withdrawRuleAdminTransfer(slotId: Hex): Promise<Hex> {
-    const what = 'withdrawRuleAdminTransfer'
-    const {txHash, after} = await handoffStep(slotId, what, 'proposeRuleAdmin', [slotId, ZERO_ADDRESS], s =>
+  async function withdrawRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'withdrawRuleAdminTransfer', of = named(what, options)
+    const {txHash, after} = await handoffStep(slotId, what, 'proposeRuleAdmin', [slotId, ZERO_ADDRESS], of, s =>
       adminOfferVerdict(s, slotId, account.address, ZERO_ADDRESS),
     )
-    if (after.pendingRuleAdmin) throw notConfirmed(slotId, what, txHash, `pending rule admin ${after.pendingRuleAdmin}`)
+    if (after && after.pendingRuleAdmin) throw notConfirmed(slotId, what, txHash, `pending rule admin ${after.pendingRuleAdmin}`)
     return txHash
   }
   /** Become the slot's rule admin; the offered wallet only. */
-  async function acceptRuleAdminTransfer(slotId: Hex): Promise<Hex> {
-    const what = 'acceptRuleAdminTransfer'
-    const {txHash, after} = await handoffStep(slotId, what, 'acceptRuleAdmin', [slotId], s => adminAcceptVerdict(s, slotId, account.address))
-    if (!after.ruleAdmin || !sameAddress(after.ruleAdmin, account.address) || after.pendingRuleAdmin) {
+  async function acceptRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex> {
+    const what = 'acceptRuleAdminTransfer', of = named(what, options)
+    const {txHash, after} = await handoffStep(slotId, what, 'acceptRuleAdmin', [slotId], of, s => adminAcceptVerdict(s, slotId, account.address))
+    if (after && (!after.ruleAdmin || !sameAddress(after.ruleAdmin, account.address) || after.pendingRuleAdmin)) {
       throw notConfirmed(slotId, what, txHash, `rule admin ${after.ruleAdmin ?? 'none'}`)
     }
     return txHash
@@ -1537,43 +1925,51 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
 
   //  rotation lock (KeyRegistry.lockKeyRotation, ADR-0099)
   /** Lock the slot's key against every rotation; creator only, set-once. */
-  async function lockKeyRotation(slotId: Hex): Promise<RotationLockResult> {
-    const what = 'lockKeyRotation'
+  async function lockKeyRotation(slotId: Hex, options?: RelayedWriteOptions): Promise<RotationLockResult> {
+    const what = 'lockKeyRotation', of = named(what, options)
     requireBytes32(slotId, 'slotId', what)
     const keyRegistry = requireAddress(addr, 'KeyRegistry')
-    const before = await readRotationLockOnChain(pub.readContract, keyRegistry, slotId)
-    if (before.cancelled) throw new RotationLockError('cancelled', slotId, `${what}: slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
-    if (before.locked) return {phase: 'already-locked', slotId, lockedByCreator: before.lockedByCreator, lockedByMode: before.lockedByMode}
-    if (!sameAddress(before.creator, account.address)) {
-      throw new RotationLockError('not-creator', slotId, `${what}: slot ${slotId} has creator ${before.creator}, but this client signs as ${account.address}`)
+    const {state} = await standingOf(keyRegistry, encodeFunctionData({abi: keyRegistryAbi, functionName: what, args: [slotId]}), of)
+    if (state === 'free') {
+      const before = await readRotationLockOnChain(pub.readContract, keyRegistry, slotId)
+      if (before.cancelled) throw new RotationLockError('cancelled', slotId, `${what}: slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
+      if (before.locked) return {phase: 'already-locked', slotId, lockedByCreator: before.lockedByCreator, lockedByMode: before.lockedByMode}
+      if (!sameAddress(before.creator, account.address)) {
+        throw new RotationLockError('not-creator', slotId, `${what}: slot ${slotId} has creator ${before.creator}, but this client signs as ${account.address}`)
+      }
     }
-    const txHash = await sendCall(keyRegistry, keyRegistryAbi, what, [slotId], what)
+    const txHash = await sendCall(keyRegistry, keyRegistryAbi, what, [slotId], what, of)
     await confirmed(pub, txHash, what)
-    const after = await readRotationLockOnChain(pub.readContract, keyRegistry, slotId)
+    const locked = {phase: 'locked' as const, slotId, txHash, relay: lastRelay?.txHash === txHash ? lastRelay : undefined}
+    // Set once: an operation that had already run left the lock for good.
+    if (state === 'executed') return locked
+    const after = await readRotationLockOnChain(pub.readContract, keyRegistry, slotId).catch((cause: unknown) => {
+      throw new RotationLockError('not-confirmed', slotId, `${what}: tx ${txHash} is confirmed, and slot ${slotId} could not be read afterwards; calling again reports the lock`, {cause})
+    })
     if (!after.lockedByCreator) {
       throw new RotationLockError('not-confirmed', slotId, `${what}: tx ${txHash} confirmed but slot ${slotId} shows lastRotatedAt ${after.lastRotatedAt}, not the lock`)
     }
-    return {phase: 'locked', slotId, txHash, relay: lastRelay?.txHash === txHash ? lastRelay : undefined}
+    return locked
   }
 
   //  TASRA tokenomics (BondingCurve / TasraToken)
   /** Buy TSRA from the bonding curve. Approve `eurcAmount` of EURC to the
    *  BondingCurve first; read balances for the fill. */
-  async function buyTsra(eurcAmount: bigint, minTsraOut: bigint): Promise<Hex> {
-    const h = await sendCall(requireAddress(addr, 'BondingCurve'), bondingCurveAbi, 'buy', [eurcAmount, minTsraOut], 'buy')
+  async function buyTsra(eurcAmount: bigint, minTsraOut: bigint, options?: RelayedWriteOptions): Promise<Hex> {
+    const of = named('buyTsra', options)
+    const h = await sendCall(requireAddress(addr, 'BondingCurve'), bondingCurveAbi, 'buy', [eurcAmount, minTsraOut], 'buy', of)
     await confirmed(pub, h, 'buy')
     return h
   }
   /** Redeem TSRA back to the bonding curve (approves TSRA to the curve first).
    *  `minEurcOut` is the slippage floor the pre-audit hardening added to `redeem` (the
    *  VWAP can move between the read and the inclusion); `0n` accepts any fill. */
-  async function redeemTsra(tsraAmount: bigint, minEurcOut: bigint = 0n): Promise<{approveTx: Hex; redeemTx: Hex}> {
-    const curve = requireAddress(addr, 'BondingCurve')
-    const approveTx = await wallet.writeContract({address: requireAddress(addr, 'TasraToken'), abi: tasraTokenAbi, functionName: 'approve', args: [curve, tsraAmount]})
-    await confirmed(pub, approveTx, 'approve')
-    const redeemTx = await wallet.writeContract({address: curve, abi: bondingCurveAbi, functionName: 'redeem', args: [tsraAmount, minEurcOut]})
-    await confirmed(pub, redeemTx, 'redeem')
-    return {approveTx, redeemTx}
+  async function redeemTsra(tsraAmount: bigint, minEurcOut: bigint = 0n, options?: RelayedWriteOptions): Promise<{approveTx: Hex; redeemTx: Hex}> {
+    const of = named('redeemTsra', options)
+    const curve = requireAddress(addr, 'BondingCurve'), token = requireAddress(addr, 'TasraToken')
+    // With `raw` the permit and the redeem it serves are both carried by the relayer: the wallet sends nothing.
+    const {approveTx, tx} = await spend('redeemTsra', token, tsraAmount, {to: curve, abi: bondingCurveAbi, functionName: 'redeem', args: [tsraAmount, minEurcOut], of})
+    return {approveTx, redeemTx: tx}
   }
   /** Burn TSRA from the caller's balance (deflationary). */
   async function burnTsra(amount: bigint): Promise<Hex> {
@@ -1610,7 +2006,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
   const settlementBalance = (slotId: Hex) =>
     pub.readContract({address: requireAddress(addr, 'Settlement'), abi: settlementAbi, functionName: 'balanceOf', args: [slotId]})
 
-  return {
+  const client = {
     account,
     address: account.address,
     createSlot,
@@ -1650,6 +2046,8 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     /** Receipt of the most recent relayed call (id, tx, gas the relayer paid). */
     lastRelay: () => lastRelay,
     pendingRelayAttempt: () => registeredRelay?.pendingAttempt(),
+    pendingRawRelayAttempt: () => rawRelay?.pendingAttempt() ?? found?.attempt,
+    reconcileRawRelay,
     reconcileRelay: async () => {
       const result = await registeredRelay?.reconcile()
       if (result?.receipt) lastRelay = result.receipt
@@ -1670,10 +2068,13 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
     wallet,
     pub,
   }
+  return settling ? settling.aroundAll(client) : client
 }
 
 /**
  * Account-bound operations for slot creation, lifecycle management, settlement funding and token transactions.
+ * With a relay, every write that takes `operation` requires it: the same name is the same operation and
+ * runs once, a new name is a new one.
  */
 export interface TasraWriteClient {
   /** The account every write is signed with. */
@@ -1689,17 +2090,18 @@ export interface TasraWriteClient {
    * Create a slot directly. Persist the generated slot ID and rule salt; provisioning requires the saved salt. Use prepared creation to persist the intent before submission.
    * A `kk_oauth` policy envelope (as `rule`, or authored as `oauthPolicy`) requires `authType: 'oauth'` and must pass the network's gate; both are checked before any chain call. `rule` in the result is the exact string committed.
    */
-  createSlot(args: CreateSlotArgs | CreateSlotFromPolicyArgs): Promise<{slotId: Hex; txHash: Hex; ruleSalt: Hex; rule: string; relay?: RelayReceipt}>
+  createSlot(args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & RelayedWriteOptions): Promise<{slotId: Hex; txHash: Hex; ruleSalt: Hex; rule: string; relay?: RelayReceipt}>
   /**
    * Create a slot using commit-reveal with an accountant seed; never waits for a beacon epoch (throws `SlotSeedUnavailableError` without a seed). Persist the slot ID and rule salt; prepared creation preserves them before submission.
    * Policy envelopes are checked as for `createSlot`; `rule` in the result is the exact string committed.
    * When the registry charges a slot creation deposit, the creator's TSRA allowance to KeyRegistry is raised to cover it
-   * before the commit, under the creator's own key (never relayed); `depositApproveTx` is that approval when one was sent.
+   * before the commit: by a direct `approve` under the creator's own key, or, when the relay configuration has `raw`, by a signed permit the relayer carries.
+   * `depositApproveTx` is the transaction that set the allowance, when one was needed.
    * The deposit is credited to the slot's Settlement balance on reveal and forfeited if the commitment expires.
    * Throws `SlotCreationDepositError`, before anything is sent, when the creator holds too little TSRA.
    */
   createSlotCommitReveal(
-    args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions,
+    args: (CreateSlotArgs | CreateSlotFromPolicyArgs) & CommitRevealOptions & RelayedWriteOptions,
   ): Promise<{slotId: Hex; commitTx: Hex; revealTx: Hex; targetEpoch: number; ruleSalt: Hex; rule: string; seeded: boolean; depositApproveTx?: Hex}>
   /**
    * The slot creation deposit a commit-reveal creation pays now, in TSRA base units: 0 when the registry charges none,
@@ -1707,9 +2109,9 @@ export interface TasraWriteClient {
    */
   slotCreationDeposit(): Promise<bigint>
   /**
-   * Approve TSRA and fund the slot settlement balance in token base units.
+   * Approve TSRA and fund the slot settlement balance in token base units. When the relay configuration has `raw`, the allowance is granted by a signed permit the relayer carries and `approveTx` is the transaction that carried it; the wallet sends nothing.
    */
-  fundSlot(slotId: Hex, amount: bigint): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}>
+  fundSlot(slotId: Hex, amount: bigint, options?: RelayedWriteOptions): Promise<{approveTx: Hex; fundTx: Hex; relay?: RelayReceipt}>
   /**
    * Send native currency in base units and wait for a successful receipt.
    */
@@ -1733,38 +2135,38 @@ export interface TasraWriteClient {
   /**
    * Cancel the slot using the configured account authority.
    */
-  cancelSlot(slotId: Hex): Promise<Hex>
+  cancelSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Renew the slot lease; the configured account must be its creator.
    */
-  renewSlot(slotId: Hex): Promise<Hex>
+  renewSlot(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Set the verifier committee size and quorum, optionally persisting transaction progress.
    */
-  setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}) => Promise<void>): Promise<Hex>
+  setVerifierPolicy(slotId: Hex, committee: number, quorum: number, onTransaction?: (event: {phase: 'submitting' | 'submitted' | 'confirmed'; hash?: Hex}) => Promise<void>, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Pin amendment authority while the slot is fresh. Prefer passing rulePolicy at creation so key generation cannot win the race. The guardian must differ from the administrator, and omitting a guardian requires the contract minimum timelock.
    */
-  setRulePolicy(slotId: Hex, policy: RulePolicyArgs): Promise<Hex>
+  setRulePolicy(slotId: Hex, policy: RulePolicyArgs, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Propose a new rule for the slot, signed by its rule admin (relayed calls are still signed by this account). The slot's saved `ruleSalt` is reused.
    * Refused before signing, as a `RuleAmendmentError`: a missing slot, an immutable slot, a signer that is not the rule admin, an amendment already pending, a policy envelope on a slot not created with `authType: 'oauth'`, an envelope keepers would not store, and the current rule.
    * An amendable rule means whoever holds the admin key can change who may sign with this key, without changing the key: keep the admin key as safe as the slot itself. The guardian can veto during the delay; without a guardian nobody can. A slot created without a rule admin can never become amendable.
    * Deliver the returned `rule` with `provisionRule({expect: 'pending'})`; the amendment activates only once enough keepers hold it.
    */
-  proposeRuleUpdate(a: ProposeRuleArgs): Promise<ProposeRuleResult>
+  proposeRuleUpdate(a: ProposeRuleArgs, options?: RelayedWriteOptions): Promise<ProposeRuleResult>
   /**
    * Waive the remaining delay of the pending amendment, signed by the slot's guardian. Refuses `not-guardian` and `no-pending` before signing.
    */
-  endorseRuleUpdate(slotId: Hex): Promise<Hex>
+  endorseRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Discard the pending amendment, signed by the slot's guardian. Refuses `not-guardian` and `no-pending` before signing.
    */
-  vetoRuleUpdate(slotId: Hex): Promise<Hex>
+  vetoRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Activate the pending amendment; anyone may send it. Refuses `no-pending`, `timelock` (judged on the latest block timestamp, not the local clock) and `below-threshold` before signing.
    */
-  activateRuleUpdate(slotId: Hex): Promise<Hex>
+  activateRuleUpdate(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
 
   /**
    * Offer the slot to `to` as its next creator, signed by the current creator. It moves only when `to` accepts with acceptSlotTransfer; a new offer replaces an earlier one.
@@ -1772,29 +2174,29 @@ export interface TasraWriteClient {
    * At acceptance every delegation this account signed for the slot stops working. The slot's Settlement balance goes with the slot and nothing is refunded; the result carries the balance when a Settlement address is configured.
    * Refused before signing, as a `SlotHandoffError`: `no-slot`, `cancelled`, `unsupported` (a KeyRegistry without the hand-off), `not-creator`, `same-holder`, `already-offered`, `self-custody` (the slot's own threshold account, which could never authorize an operation of itself again) and `contract-holder` (keepers accept creator signatures from an externally owned account only).
    */
-  proposeSlotTransfer(slotId: Hex, to: Address): Promise<SlotTransferProposal>
+  proposeSlotTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<SlotTransferProposal>
   /**
    * Withdraw the pending creator offer, signed by the creator. Refuses `not-creator` and `nothing-pending` before signing.
    */
-  withdrawSlotTransfer(slotId: Hex): Promise<Hex>
+  withdrawSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Become the slot's creator, signed by the offered wallet. Refuses `nothing-pending`, `not-offered` and `self-custody` before signing.
    * Afterwards sign fresh delegations for the apps that use the slot and update their configuration: the previous creator's delegations no longer verify.
    */
-  acceptSlotTransfer(slotId: Hex): Promise<Hex>
+  acceptSlotTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Offer the slot's rule admin role to `to`, signed by the rule admin. It moves only when `to` accepts. It can never go to the guardian, and the guardian is not asked.
    * Refuses `immutable`, `not-admin`, `same-holder`, `guardian` and `already-offered` before signing.
    */
-  proposeRuleAdminTransfer(slotId: Hex, to: Address): Promise<Hex>
+  proposeRuleAdminTransfer(slotId: Hex, to: Address, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Withdraw the pending rule admin offer, signed by the rule admin. Refuses `not-admin` and `nothing-pending` before signing.
    */
-  withdrawRuleAdminTransfer(slotId: Hex): Promise<Hex>
+  withdrawRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Become the slot's rule admin, signed by the offered wallet. Refuses `nothing-pending`, `not-offered` and `guardian` before signing.
    */
-  acceptRuleAdminTransfer(slotId: Hex): Promise<Hex>
+  acceptRuleAdminTransfer(slotId: Hex, options?: RelayedWriteOptions): Promise<Hex>
 
   /**
    * Lock the slot's key against every rotation, for good, signed by its creator (`KeyRegistry.lockKeyRotation`, relayed when a relay is configured).
@@ -1802,12 +2204,12 @@ export interface TasraWriteClient {
    * Set-once: a slot that is already locked resolves `already-locked` without sending. That includes every threshold-ECDSA slot (`tecdsa`, `tecdsa-p256`), which the network locks by its mode, so such a slot never emits `KeyRotationLocked`; read the state with `isRotationLocked`.
    * Refused before signing, as a `RotationLockError`: `no-slot`, `cancelled`, `unsupported` (a KeyRegistry without the lock) and `not-creator`; `not-confirmed` when the transaction mined but the chain does not show the lock.
    */
-  lockKeyRotation(slotId: Hex): Promise<RotationLockResult>
+  lockKeyRotation(slotId: Hex, options?: RelayedWriteOptions): Promise<RotationLockResult>
 
   /**
    * Buy TSRA with approved EURC while enforcing the minimum output amount.
    */
-  buyTsra(eurcAmount: bigint, minTsraOut: bigint): Promise<Hex>
+  buyTsra(eurcAmount: bigint, minTsraOut: bigint, options?: RelayedWriteOptions): Promise<Hex>
   /**
    * Approve the bonding curve to spend the specified EURC base units.
    */
@@ -1821,9 +2223,9 @@ export interface TasraWriteClient {
    */
   eurcBalance(a: Address): Promise<bigint>
   /**
-   * Approve and redeem TSRA for EURC, enforcing any minimum output.
+   * Approve and redeem TSRA for EURC, enforcing any minimum output. When the relay configuration has `raw`, the allowance is granted by a signed permit and the redeem is forwarded, both carried by the relayer; `approveTx` is then the transaction that carried the permit.
    */
-  redeemTsra(tsraAmount: bigint, minEurcOut?: bigint): Promise<{approveTx: Hex; redeemTx: Hex}>
+  redeemTsra(tsraAmount: bigint, minEurcOut?: bigint, options?: RelayedWriteOptions): Promise<{approveTx: Hex; redeemTx: Hex}>
   /**
    * Permanently burn TSRA from the configured account.
    */
@@ -1870,11 +2272,19 @@ export interface TasraWriteClient {
    */
   lastRelay(): RelayReceipt | undefined
   /**
-   * Return the signed relay attempt awaiting reconciliation, if any.
+   * Return the signed relay attempt whose outcome this client has not reported, if any. Calling the write again under its `operation` settles it.
    */
   pendingRelayAttempt(): RelayAttempt | undefined
   /**
    * Inspect the pending attempt against the chain without signing a replacement.
    */
-  reconcileRelay(): Promise<{receipt?: RelayReceipt; expired: boolean} | undefined>
+  reconcileRelay(): Promise<RelayReconciliation | undefined>
+  /**
+   * Return the signed permit request whose outcome is not yet proven, if any: the one this write client sent, or the one it found in the store and still undecided when it was last asked for a permit. While one is pending no further permit is signed.
+   */
+  pendingRawRelayAttempt(): RelayRawAttempt | undefined
+  /**
+   * Read that permit's outcome from the chain without signing or sending anything. `executed` and `void` release the signer; `undecided` keeps it held. Every call that may need a permit does the same read first, from the stored record. Without a write client, `reconcileRelayedPermit` reads a stored record the same way.
+   */
+  reconcileRawRelay(): Promise<RelayRawOutcome | undefined>
 }

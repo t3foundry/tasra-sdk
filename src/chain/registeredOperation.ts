@@ -10,6 +10,7 @@ import {VerifierAgentSessionError, nextPollDelay, submitOauthResponse, type Pres
 import {type RegisteredAgentSession, type RegisteredOauthAgentSession, type createRegisteredAgentClient} from './registeredAgent.js'
 import type {DpopSigner} from '../auth/dpop.js'
 import {sessionKeyThumbprint, type SessionGrantRequestWire} from '../committee/session-grant.js'
+import {shareAgentSession} from '../internal/agentSession.js'
 
 /**
  * Authenticated provider session bound to one signed operation and request hash.
@@ -57,10 +58,11 @@ export async function openRegisteredVerifierAgentSession(
   const session = await client.createSession({operation, operationSig, messageHex, delegation: opts.delegation,
     ...(opts.decryption ? {decryption: structuredClone(opts.decryption)} : {}),
     ...(opts.sessionGrant ? {sessionGrant: structuredClone(opts.sessionGrant)} : {})}, {profileIndex: opts.profileIndex, signal: opts.signal})
-  return Object.freeze({...session, operation: Object.freeze(operation), verifierAgentUrl: session.profile.endpoint,
+  // The object returned stands for the authenticated session it was built over.
+  return shareAgentSession(Object.freeze({...session, operation: Object.freeze(operation), verifierAgentUrl: session.profile.endpoint,
     get recovery() { return session.recovery },
     get requestHash() { return expectedHash.slice() },
-  })
+  }), session)
 }
 
 /**
@@ -269,9 +271,9 @@ export async function openRegisteredOauthSession(
   const session = await client.createOauthSession({operation, operationSig, messageHex, delegation: opts.delegation,
     ...(opts.decryption ? {decryption: structuredClone(opts.decryption)} : {}),
     ...(opts.sessionGrant ? {sessionGrant: structuredClone(opts.sessionGrant)} : {})}, {profileIndex: opts.profileIndex, signal: opts.signal})
-  return Object.freeze({...session, operation: Object.freeze(operation), verifierAgentUrl: session.profile.endpoint,
+  return shareAgentSession(Object.freeze({...session, operation: Object.freeze(operation), verifierAgentUrl: session.profile.endpoint,
     get requestHash() { return expectedHash.slice() },
-  })
+  }), session)
 }
 
 /**

@@ -1,0 +1,118 @@
+{
+  "cases": [
+    {
+      "chain_id": "43112",
+      "payload_digest": "0xf523e65c6a0e90cdf7c448d3a7e6cc610e6db9cfa42d599d086a13964680a4ca",
+      "relay_session_digest": "0xadca4024aca71ca886ef275158315b974d7bf7168d4ce269f1750bdbdc7a1639",
+      "relay_session_proof_hash": "0xb8e43c461f28394c63620bdbf21a4a9003a08fa55592c7e270a493067e36b005",
+      "request_digest": "0x7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+      "request_hash": "0x918e0e2e31a2139cee09412c0d6fe57275f0645f868aa7ae79908c10b11a70d4",
+      "session_key": {
+        "crv": "Ed25519",
+        "kty": "OKP",
+        "x": "DXVQdU4IAKXSN-71gmA1dmubPloVhoqUCrKJlYeI47A"
+      },
+      "session_key_thumbprint": "0x773d274f5f5527ee7df19cc24d27cb7c84f2caf0207029aa6c7359378b0cc6cc",
+      "signature": "0x1674f3cf20e8a7e18034a372cbe929c719eaedd400f11599509348155ef3f8ef5815f4f738a5eee7e113bbdbc38e1d25f9524eeb930b44c12838910251daec04",
+      "slot_id": "0x5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "token_hash": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+    },
+    {
+      "chain_id": "43113",
+      "payload_digest": "0x27a09cd2d5e36d02ea58f47884f6fb22cc60609d99e532633be6a7a8b8e1d212",
+      "relay_session_digest": "0x1bad50bd604a524406956697c8208634d31c946bebe12ef19f543e98f2e41d3b",
+      "relay_session_proof_hash": "0x1584aca7259b58f8ea783bdeb4ac862e0498a2bd88dc062258010a9c3e3fb3e5",
+      "request_digest": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "request_hash": "0x45d6e5276abd3767c6a87b14b340e9da9b50bdc9c71b9aa3f937e03259289077",
+      "session_key": {
+        "crv": "Ed25519",
+        "kty": "OKP",
+        "x": "DXVQdU4IAKXSN-71gmA1dmubPloVhoqUCrKJlYeI47A"
+      },
+      "session_key_thumbprint": "0x773d274f5f5527ee7df19cc24d27cb7c84f2caf0207029aa6c7359378b0cc6cc",
+      "signature": "0xca7a3d2f2f42e478a3c6b4db7e658132e3d792cd13698327d48b85cfe53bf95a273b0a00214a34a42adedf09b7911449a5721b4abac70f5287073e102a4a240b",
+      "slot_id": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "token_hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "chain_id": "18446744073709551615",
+      "payload_digest": "0x789377d347180218ecad8a9390017b7203b4813e715f9606d12154412745e6e9",
+      "relay_session_digest": "0xd68b4dcc9be00d41258ba07f5e97f361d903eeb4ef0f5e252b7a12d76dc63795",
+      "relay_session_proof_hash": "0xaaa86bb8511968550c5682f7a8c1d0fc9c8ca2245dc57f3f4b91418fa8e5b5ae",
+      "request_digest": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "request_hash": "0x97cef56894754fca81e4782765ef8cd79fab0ade0f90774f5f2ce598bfeb3165",
+      "session_key": {
+        "crv": "Ed25519",
+        "kty": "OKP",
+        "x": "DXVQdU4IAKXSN-71gmA1dmubPloVhoqUCrKJlYeI47A"
+      },
+      "session_key_thumbprint": "0x773d274f5f5527ee7df19cc24d27cb7c84f2caf0207029aa6c7359378b0cc6cc",
+      "signature": "0xfe06ea9bc24a92aef89b901ad45863cbfc4aa48ac55a0a38f584f318c5ed5fb2189b2fdd6c1eaa5e0773b7ccf2c00e72f925033b64b6f98ad84dd5d6c94f2c04",
+      "slot_id": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "token_hash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "chain_id": "43112",
+      "payload_digest": "0xc119e27b2dcac4b670776cbe94a2a4409c647d9cba9d9a13cf1754349f2a2fd6",
+      "relay_session_digest": "0x7dff6b8790dc086fbdab11f3663fd029de62ad29e9f741858dd45025fd33242c",
+      "relay_session_proof_hash": "0xb8e43c461f28394c63620bdbf21a4a9003a08fa55592c7e270a493067e36b005",
+      "request_digest": "0x7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+      "request_hash": "0x6149b220ad134e425aa2e788ea4462691213b0ff6d52ed2664bc9d086a6875c7",
+      "session_key": {
+        "crv": "P-256",
+        "kty": "EC",
+        "x": "OtOGGpViE5JRa7WT7wVYPtLlhm9ctiYKMBcjf9ibkK8",
+        "y": "0JYcfjcHWmeRo5xh9WKVsCttJlZ7YV5gqkHuHI6DOI0"
+      },
+      "session_key_thumbprint": "0x0f0864dcef465e66806edd6676050a6e3c25d76ee042dbd1b81cc425c3e12c3a",
+      "signature": "0x0380ec1d7c686df322a0265bede85ddbc913a32a45eb979b1cad7bd16656a1f17b0ea458eab13d347914d9c03d1d9b63ac7a9260c23573d7360335f212bef832",
+      "slot_id": "0x5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "token_hash": "0x7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+    },
+    {
+      "chain_id": "43113",
+      "payload_digest": "0x429296d7d8c313079342ff82ea4cac5d5ebd3d986721c83a0c0b76a29255c254",
+      "relay_session_digest": "0x3b321e6502d3e07d2173071bd0f76405b8a878c535d7dec36fac50e831513317",
+      "relay_session_proof_hash": "0x1584aca7259b58f8ea783bdeb4ac862e0498a2bd88dc062258010a9c3e3fb3e5",
+      "request_digest": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "request_hash": "0x3cc6283dbb90378e82026114ffa8cedcf910d74abef9b653a6a01ffa0e6524b5",
+      "session_key": {
+        "crv": "P-256",
+        "kty": "EC",
+        "x": "OtOGGpViE5JRa7WT7wVYPtLlhm9ctiYKMBcjf9ibkK8",
+        "y": "0JYcfjcHWmeRo5xh9WKVsCttJlZ7YV5gqkHuHI6DOI0"
+      },
+      "session_key_thumbprint": "0x0f0864dcef465e66806edd6676050a6e3c25d76ee042dbd1b81cc425c3e12c3a",
+      "signature": "0xbac35cd5d8fc1d3445fe9c6b478f6be7aaa0bec61df6e9ba922d1857b5d82756ad8a8f216e107fde9ff45c32e0f37f57ab545741204fea7c90705c377fbb1ea3",
+      "slot_id": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "token_hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "chain_id": "18446744073709551615",
+      "payload_digest": "0x4b1ff92b412efecea13508b5b0d5f1732c3b507bd04185346a098994f98d15d0",
+      "relay_session_digest": "0x9b9148bd87bcdb1730600c36cda80e53c5ce16d3ab0e65d797345c46a09afb58",
+      "relay_session_proof_hash": "0xaaa86bb8511968550c5682f7a8c1d0fc9c8ca2245dc57f3f4b91418fa8e5b5ae",
+      "request_digest": "0x0101010101010101010101010101010101010101010101010101010101010101",
+      "request_hash": "0x348ad3d25fce6479f706220ff76b8686f996816f081b183bcce26a4218ff7252",
+      "session_key": {
+        "crv": "P-256",
+        "kty": "EC",
+        "x": "OtOGGpViE5JRa7WT7wVYPtLlhm9ctiYKMBcjf9ibkK8",
+        "y": "0JYcfjcHWmeRo5xh9WKVsCttJlZ7YV5gqkHuHI6DOI0"
+      },
+      "session_key_thumbprint": "0x0f0864dcef465e66806edd6676050a6e3c25d76ee042dbd1b81cc425c3e12c3a",
+      "signature": "0xd6f758ad6b366c47e857ef5d33782a8616fae7a8e18a9347b0236eedb238e7139439d5e6692bad493940b4b18a2bc2f7092e903a990012f5eaed7894d237eae5",
+      "slot_id": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "token_hash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "layout": {
+    "relay_session_digest": "keccak256(domain ‖ chain_id u64 BE ‖ slot_id 32 ‖ session_key_thumbprint 32)",
+    "relay_session_proof_hash": "keccak256(proof domain ‖ token_hash 32 ‖ request_digest 32)",
+    "request_digest": "the request's identity, as the relayer prints it for the request id: on /v1/relay/forward the EIP-712 digest of the forward request; on /v1/relay/raw keccak256(signer 20 ‖ envelope digest 32), never the bare envelope digest",
+    "signature": "64 bytes. Ed25519: over the 32-byte proof hash as the message. P-256: ES256, r ‖ s, with the 32-byte proof hash as the MESSAGE (ES256 hashes it with SHA-256); a signature that takes the proof hash as the prehash does not verify",
+    "token_binding": "request_hash(chain_id, slot_id, \"relay\", sha256(relay_session_digest))"
+  },
+  "relay_session_domain": "keykeeper-committee/relay-session/v1",
+  "relay_session_proof_domain": "keykeeper-committee/relay-session-proof/v1"
+}

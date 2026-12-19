@@ -13,7 +13,8 @@ import {STORE_COMMIT, type StoreCommitSteps} from './store-commit.js'
  */
 export interface ApplicationStore {
   /**
-   * Load a saved value, or return undefined when the key does not exist.
+   * Load a saved value, or return undefined when the key does not exist. Reject when it cannot be
+   * read: an unreadable record that reads as absent can make a retry repeat a payment.
    */
   load<T>(key: string): Promise<T | undefined>
   /**
@@ -30,10 +31,10 @@ export interface ApplicationStore {
    */
   list?(prefix: string): Promise<string[]>
   /**
-   * Optional: atomically and durably create the record `key` only if it does not exist, across all
-   * participating processes or tabs. Resolves true for exactly one caller, false when the key
-   * already exists. For an application's own one-use claims (e.g. "this record is sent once"); the
-   * SDK's flows never need it.
+   * Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not
+   * exist, across all participating processes or tabs. Resolves true for exactly one caller, false
+   * when the key already exists. Required with a relay, which claims the name of an operation before
+   * anything is signed for it; optional otherwise, for an application's own one-use claims.
    */
   claim?(key: string): Promise<boolean>
 }
@@ -178,7 +179,7 @@ export interface FileStoreOptions {
  * @param directory Private application state directory owned by the current operating-system user.
  * @param options Bounded wait for a lock held by another process.
  */
-export function createFileStore(directory: string, options: FileStoreOptions = {}): ApplicationStore {
+export function createFileStore(directory: string, options: FileStoreOptions = {}): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> {
   const root = resolve(directory)
   const lockWaitMs = options.lockWaitMs ?? 10_000
   if (!Number.isSafeInteger(lockWaitMs) || lockWaitMs < 0 || lockWaitMs > 600_000) throw new TasraError('Invalid file store lock wait')
@@ -383,7 +384,11 @@ export function createFileStore(directory: string, options: FileStoreOptions = {
           if (stat.nlink === 0 && stat.isFile() && attempt < LOAD_REPLACED_RETRIES) continue
           const superseded = stat.nlink === 0
           if (!stat.isFile() || (stat.nlink !== 1 && !superseded) || (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()) throw new TasraError('State file must be a private regular file')
-          const envelope = JSON.parse(await file.readFile('utf8')) as {schemaVersion: number; value: Encoded}
+          const text = await file.readFile('utf8')
+          // A save publishes complete files only, so an empty one is a `claim` whose process ended
+          // before it wrote the content: claimed, and nothing saved since.
+          if (text === '') return {claimed: true} as T
+          const envelope = JSON.parse(text) as {schemaVersion: number; value: Encoded}
           if (envelope.schemaVersion !== 1) throw new TasraError('Unsupported state schema')
           return decode(envelope.value) as T
         } finally { await file.close() }
@@ -419,7 +424,7 @@ export function createFileStore(directory: string, options: FileStoreOptions = {
       return true
     },
     withLock(key, action) { return locked([key], true, action) },
-  } as ApplicationStore
+  } as ReturnType<typeof createFileStore>
   // Not enumerable: an application wrapper `{...store, load: wrapped}` must not copy the native
   // steps, or it would share this store's identity (and its journal commit batches, whose duplicate
   // check reads through the first caller's `load`) while behaving differently. A copy is an

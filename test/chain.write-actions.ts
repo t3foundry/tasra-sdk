@@ -21,6 +21,7 @@
 //
 // Run: tsx test/chain.write-actions.ts — exits non-zero on any failure.
 
+import {eachCall, memoryRelayStore, nameWrites} from './support/namedWrites.js'
 import {
   decodeFunctionData,
   encodeFunctionResult,
@@ -558,7 +559,7 @@ try {
     // action by whether it tried. The approvals name a different chain id than the client,
     // so `submit` fails at its first check — before any transport, signing or discovery.
     // That makes "did this call go through the relay?" a clean yes/no.
-    const relayClient = createTasraWriteClient({
+    const relayClient = nameWrites(createTasraWriteClient({
       rpcUrl,
       addresses,
       privateKey,
@@ -578,8 +579,9 @@ try {
           request: () => Promise.reject(new Error('transport must not be reached')),
           relayRequest: () => Promise.reject(new Error('transport must not be reached')),
         },
+        store: memoryRelayStore(),
       },
-    })
+    }), eachCall)
     eq('relayEnabled is true with a relay configured', relayClient.relayEnabled, true)
 
     const rule = 'any'
@@ -590,9 +592,12 @@ try {
       ['renewSlot', () => relayClient.renewSlot(slotId), true],
       ['setVerifierPolicy', () => relayClient.setVerifierPolicy(slotId, 5, 3), true],
       ['buyTsra', () => relayClient.buyTsra(100n, 90n), true],
+      ['cancelSlot', () => relayClient.cancelSlot(slotId), true],
+      ['setRulePolicy', () => relayClient.setRulePolicy(slotId, {admin: addr(0x41), guardian: addr(0x42), timelockSecs: 60}), true],
+      // Its approve is the wallet's own (the token does not trust the forwarder); the redeem itself is forwarded.
+      ['redeemTsra', () => relayClient.redeemTsra(1n), true],
       // Local key: not ERC-2771 aware, or deliberately owner-gated on the local account.
       ['rotateKey', () => relayClient.rotateKey(slotId), false],
-      ['cancelSlot', () => relayClient.cancelSlot(slotId), false],
       ['reshareKey', () => relayClient.reshareKey(slotId, [addr(0x21)], 1, 1, ''), false],
       ['transferTsra', () => relayClient.transferTsra(addr(0x31), 1n), false],
       ['burnTsra', () => relayClient.burnTsra(1n), false],
@@ -601,8 +606,6 @@ try {
       ['treasuryWithdraw', () => relayClient.treasuryWithdraw(addr(0x33), 1n), false],
       ['treasuryRefund', () => relayClient.treasuryRefund(addr(0x34), 1n), false],
       ['vaultRelease', () => relayClient.vaultRelease('team'), false],
-      ['setRulePolicy', () => relayClient.setRulePolicy(slotId, {admin: addr(0x41), guardian: addr(0x42), timelockSecs: 60}), false],
-      ['redeemTsra', () => relayClient.redeemTsra(1n), false],
     ]
 
     const misrouted: string[] = []
@@ -642,13 +645,14 @@ try {
       [lastTx().to, lastTx().data.slice(0, 10)],
       [EURC.toLowerCase(), selectorOf('MockEurc', 'approve')],
     )
-    // fundSlot is mixed on purpose: the approve is local, the fund is forwarded.
+    // fundSlot is mixed on purpose: the approve is local, the fund is forwarded. The relay is asked
+    // first: no approve is sent for a fund it cannot carry (chain.write-relay-permit has the one it can).
     reset()
     let fundFailed = ''
     await relayClient.fundSlot(slotId, 10n).catch((e: unknown) => {
       fundFailed = e instanceof Error ? e.message : String(e)
     })
-    ok('fundSlot signs its approve locally', txs.length === 1 && txs[0]?.to === TOKEN.toLowerCase())
+    eq('fundSlot sends no approve for a fund that cannot be forwarded', txs.length, 0)
     ok('fundSlot forwards the fund itself', /Relay chain mismatch/.test(fundFailed))
     reset()
   }

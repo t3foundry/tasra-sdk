@@ -10,9 +10,10 @@ import {b64urlDecode} from '../oid4vp/jose.js'
 import type {TasraApplication, OperationAuthorizer} from './client.js'
 import {signingIntentDigest, type SigningIntent} from './signing-intents.js'
 import type {TasraIdentity} from './identity.js'
-import type {ApplicationStore} from './ready-slot.js'
+import type {ApplicationRelayConfig, ApplicationStore} from './ready-slot.js'
 import type {TasraWallet, WalletTransactionJournal} from './wallet.js'
 import {TasraApplicationError} from './client.js'
+import {relayedTransfer} from './relayed-transfer.js'
 import {assembleDualOperation, prepareDualOperation, type DualOperationApprovalRecord, type DualOperationKind, type DualOperationProof,
   type PreparedDualOperation} from '../committee/dual-operation.js'
 
@@ -89,14 +90,16 @@ async function policySlot(app: Pick<TasraApplication, 'slots'>, slotId: Hex) {
  * (`KeyRegistry.setDualControlPolicy`); no slot-key signature is involved. The policy is SET-ONCE:
  * an identical policy already on chain resolves `already-installed` without sending, a different
  * one refuses before sending. A transaction whose outcome was unknown is reconciled by calling this
- * again with the same name (the wallet's journal), never by a replacement.
+ * again with the same name (the wallet's journal), never by a replacement. With `relay`, the
+ * creator's wallet signs a forward request and the relayer sends the transaction: the wallet needs
+ * no native coin, and the signed request is kept in the store under the same name.
  * @param app Application client for the slot deployment.
  * @param slotId Slot whose approval policy is being installed.
  * @param input Required quorum and either approver keys or a credential rule.
- * @param options Creator wallet and durable store for the named policy transaction.
+ * @param options Creator wallet, durable store for the named policy transaction, and the relay configuration when a relayer carries it.
  */
 export async function setApprovalPolicy(app: Pick<TasraApplication, 'deployment' | 'chain' | 'slots'>, slotId: Hex,
-  input: ApprovalPolicy, options: {wallet: TasraWallet; store: ApplicationStore; name?: string}): Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled> {
+  input: ApprovalPolicy, options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig}): Promise<WalletTransactionJournal | ApprovalPolicyAlreadyInstalled> {
   protocolHex(slotId, 32, 'slot id')
   const {quorum, credentialPolicy} = input, approvers = input.approvers?.map(key => key.slice())
   const {wallet, store} = options, name = options.name ?? `approval-${slotId.slice(2)}`
@@ -119,7 +122,10 @@ export async function setApprovalPolicy(app: Pick<TasraApplication, 'deployment'
     if (samePolicy(before, quorum, ruleHash, keys)) return {phase: 'already-installed', slotId}
     throw new Error('A different approval policy is already installed on this slot; policies are set-once')
   }
-  const transaction = await wallet.transfer(name, {to: app.deployment.addresses.KeyRegistry!, data}, store)
+  const registry = app.deployment.addresses.KeyRegistry!
+  const transaction = options.relay !== undefined
+    ? await relayedTransfer(app, wallet, options.relay, name, {to: registry, data, label: 'setDualControlPolicy'}, store)
+    : await wallet.transfer(name, {to: registry, data}, store)
   const observed = await readApprovalPolicy(app, slotId)
   if (observed.quorum !== quorum || observed.ruleHash !== ruleHash.toLowerCase()) throw new Error('On-chain approval policy differs from the requested policy')
   if (!samePolicy(observed, quorum, ruleHash, keys)) throw new Error('On-chain approval keys differ from the requested policy')

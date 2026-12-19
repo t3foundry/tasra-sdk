@@ -23,28 +23,29 @@ Operations you can import and call.
 ### createNodeAgentTransport
 
 Everything a client sends to an approved verifier-agent, on one guarded connection policy:
-discovery, session creation and polling (a session secret can only travel to a session GET) and
-session-grant refresh and revoke (no bearer; the session-key signature authorizes them).
+discovery, session creation and polling (a session secret can only travel to a session GET, or
+with a proof to that session's status-refresh route) and session-grant refresh and revoke (no
+bearer; the session-key signature authorizes them).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L91)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L93)
 
 Import: `import {createNodeAgentTransport} from '@t3foundry/tasra-sdk/chain/node'`
 
 ```ts
-declare function createNodeAgentTransport(policy?: ServiceTransportPolicy): SessionAgentTransport;
+declare function createNodeAgentTransport(policy?: ServiceTransportPolicy): SessionAgentTransport & StatusRefreshTransport;
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | ` policy? ` | ` ServiceTransportPolicy ` | Explicit private-host exceptions and additional trusted certificate roots. |
 
-Returns: ` SessionAgentTransport `.
+Returns: ` SessionAgentTransport & StatusRefreshTransport `.
 
 ### createNodeAgentWalletFetch
 
 Wallet protocol requests restricted to the selected session and approved DID, with socket checks.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L105)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L110)
 
 Import: `import {createNodeAgentWalletFetch} from '@t3foundry/tasra-sdk/chain/node'`
 
@@ -63,7 +64,7 @@ Returns: ` typeof fetch `.
 
 Discovery and relay traffic use the same socket-bound destination and TLS policy.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L78)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L79)
 
 Import: `import {createNodeRelayTransport} from '@t3foundry/tasra-sdk/chain/node'`
 
@@ -81,7 +82,7 @@ Returns: ` RelayTransport `.
 
 Create a bounded HTTPS transport that validates destinations at socket connection time.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L62)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L63)
 
 Import: `import {createNodeServiceDiscoveryTransport} from '@t3foundry/tasra-sdk/chain/node'`
 
@@ -99,7 +100,7 @@ Returns: ` ServiceDiscoveryTransport `.
 
 Public readiness and relay-policy observations, with the same socket/TLS policy.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L70)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L71)
 
 Import: `import {createNodeServiceStatusTransport} from '@t3foundry/tasra-sdk/chain/node'`
 
@@ -117,7 +118,7 @@ Returns: ` ServiceDiscoveryTransport `.
 
 Conservative globally routable destinations; special-purpose exceptions require explicit policy.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L42)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L43)
 
 Import: `import {isPublicServiceAddress} from '@t3foundry/tasra-sdk/chain/node'`
 
@@ -146,7 +147,7 @@ Options, data structures and return types.
 
 Caller-approved destination and certificate policy for Node.js service transports.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L51)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/chain/node.ts#L52)
 
 ```ts
 export interface ServiceTransportPolicy {

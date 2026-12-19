@@ -73,6 +73,7 @@ export {
   classifyStatusRefreshResponse,
   refreshStatusDirect,
   refreshStatusViaAgent,
+  refreshStatusViaAgentTransport,
   acceptStatusRefreshRelay,
   withdrawsOriginal,
   STATUS_REFRESH_DOMAIN,
@@ -94,6 +95,8 @@ export type {
   StatusRefreshHttpResponse,
   RefreshStatusDirectOptions,
   RefreshStatusViaAgentOptions,
+  RefreshStatusViaAgentTransportOptions,
+  StatusRefreshTransport,
 } from './status-refresh.js'
 export {
   committeeAuthorize,

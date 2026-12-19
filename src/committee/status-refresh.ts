@@ -41,6 +41,7 @@ import {p256} from '@noble/curves/p256'
 import {bytesToHex, hexToBytes} from '../crypto/hex.js'
 import {isStatusRefreshError, StatusRefreshError, type StatusRefreshCode, type StatusRefreshFailure} from '../errors.js'
 import {parseRetryAfter} from '../internal/retryAfter.js'
+import {agentSessionAccess} from '../internal/agentSession.js'
 import {b64url, type HolderKey, type Jwk, type JwsAlg} from '../oid4vp/jose.js'
 import {
   assertStatusAttestationsWire,
@@ -55,6 +56,7 @@ import {
   type StatusAttestationWire,
   type VerifierSet,
 } from './token.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Domain separator of the status-refresh proof (new name, `/v1`). */
 export const STATUS_REFRESH_DOMAIN = 'keykeeper/committee-status-refresh/v1'
@@ -600,7 +602,7 @@ export async function refreshStatusDirect(opts: RefreshStatusDirectOptions): Pro
   const tokenHashHex = bytesToHex(p.tokenHash)
   const candidates: StatusAttestation[] = []
   await Promise.all([...urls].map(async ([index, url]) => {
-    const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+    const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
     let response: StatusRefreshHttpResponse
     try { response = await post(fetchImpl, url, body, signal) }
     catch (error) {
@@ -702,13 +704,98 @@ export async function refreshStatusViaAgent(opts: RefreshStatusViaAgentOptions):
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid status refresh timeout')
   const url = `${endpoint(opts.agentUrl, opts.allowHttp === true)}/v1/sessions/${opts.sessionId}/status-refresh`
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
   let response: StatusRefreshHttpResponse
   try { response = await post(opts.fetch ?? globalThis.fetch, url, encodeBody({proof: assertProofWire(opts.proof)}), signal, opts.pollSecret) }
   catch (error) {
     opts.signal?.throwIfAborted()
     if (isStatusRefreshError(error)) throw error // an oversized answer stays `status_refresh_invalid_response`
     throw new StatusRefreshError({code: 'status_refresh_unreachable', message: 'status refresh relay did not answer', cause: error})
+  }
+  return acceptStatusRefreshRelay(opts, response)
+}
+
+/**
+ * A guarded transport for the verifier-agent status-refresh relay (the Node and browser agent
+ * transports implement it). It reaches `POST <agent>/v1/sessions/<64 hex>/status-refresh` only,
+ * with the session's poll secret as bearer and a proof body of at most 4096 bytes.
+ */
+export interface StatusRefreshTransport {
+  /** Send one proof; resolve with the status, bounded body and `Retry-After` of a 200 or typed refusal. */
+  statusRefreshRequest(url: string, options: {body: Uint8Array; bearer: string; maxBytes: number; signal: AbortSignal}): Promise<StatusRefreshHttpResponse>
+}
+
+/** Options of {@link refreshStatusViaAgentTransport}. */
+export interface RefreshStatusViaAgentTransportOptions extends StatusRefreshGrant {
+  /** Guarded agent transport: destination, TLS, route, bearer and bounds are enforced there. */
+  transport: StatusRefreshTransport
+  /**
+   * The authenticated agent session the grant came from: the object itself, as the registered
+   * agent client (`createSession`, `createOauthSession`, `restoreSession`),
+   * `openRegisteredVerifierAgentSession` or `openRegisteredOauthSession` returned it. The proof
+   * and the session's poll secret go to the provider the SDK authenticated for that session and
+   * nowhere else. A copy of the object, or any other object with the same fields, is refused:
+   * after a restart, restore the session from its saved `recovery` first.
+   */
+  session: {readonly sessionId: string; readonly profile: {readonly endpoint: string}}
+  /** One signed proof. */
+  proof: StatusRefreshProofWire
+  /** Cancellation. */
+  signal?: AbortSignal
+  /** Deadline, ms (default 15000). */
+  timeoutMs?: number
+}
+
+/** `work`, ended by `signal` even where a step of it does not listen. */
+async function until<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  let abort = () => {}
+  try {
+    return await Promise.race([work(), new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, {once: true})
+    })])
+  } finally { signal.removeEventListener('abort', abort) }
+}
+
+/**
+ * {@link refreshStatusViaAgent} for an authenticated agent session, over a guarded transport
+ * instead of the caller's own `fetch`. The caller names no destination and no secret: both are the
+ * ones the SDK pinned when it authenticated the session's provider, and the provider's live
+ * registration is re-checked before they are used, as for a poll of the session. The answer is
+ * re-verified here exactly as in {@link acceptStatusRefreshRelay}.
+ *
+ * @param opts - Grant, roster, quorum, caps, guarded transport, authenticated agent session and proof.
+ * @throws StatusRefreshError on a typed refusal, an unsigned or forged reply, or no fresh quorum.
+ * @throws Error before anything is sent, when `session` is not a session the SDK authenticated, or
+ *   its provider's registration is no longer the one the session was opened under.
+ */
+export async function refreshStatusViaAgentTransport(opts: RefreshStatusViaAgentTransportOptions): Promise<StatusRefreshResult> {
+  const p = prepareGrant(opts)
+  assertRefreshable(p, Math.floor(Date.now() / 1000))
+  if (typeof opts.transport?.statusRefreshRequest !== 'function') throw new Error('Status refresh requires a guarded agent transport')
+  const access = agentSessionAccess(opts.session)
+  if (!access) throw new Error('Status refresh requires the authenticated agent session itself, as the SDK opened or restored it')
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid status refresh timeout')
+  const body = statusRefreshRelayBody(opts.proof)
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+  let response: StatusRefreshHttpResponse, sent = false
+  try {
+    response = await until(signal, async () => {
+      const {url, bearer} = await access.statusRefreshTarget(signal)
+      sent = true
+      return opts.transport.statusRefreshRequest(url, {body, bearer, maxBytes: MAX_RESPONSE_BYTES, signal})
+    })
+  } catch (error) {
+    opts.signal?.throwIfAborted()
+    // Before the proof left, the session's own refusal and a failed registry read are reported as a poll of the session reports them.
+    if (!sent && !signal.aborted) throw error
+    // A refused destination, route or status, a lost reply, an oversized body and a deadline that passed all end here: nothing is trusted.
+    throw new StatusRefreshError({code: 'status_refresh_unreachable', message: 'status refresh relay did not answer', cause: error})
+  }
+  if (!response || !Number.isSafeInteger(response.status) || typeof response.body !== 'string' && !(response.body instanceof Uint8Array) || response.body.length > MAX_RESPONSE_BYTES) {
+    throw new StatusRefreshError({code: 'status_refresh_invalid_response', message: 'status refresh relay reply is not a bounded HTTP answer'})
   }
   return acceptStatusRefreshRelay(opts, response)
 }

@@ -8,6 +8,7 @@
 
 import {hexToBytes, toHex, type Address, type Hex} from 'viem'
 import {merkleProof, merkleRoot, selectVerifierCommittee, verifierLeaf} from '../committee/token.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * One slot's verifier draw at one epoch, as anchored on chain: the beacon seed and the verifier-set
@@ -152,7 +153,7 @@ export async function fetchDrawnVerifierWitnesses(hosts: readonly string[], orig
     for (const host of list) {
       options.signal?.throwIfAborted()
       try {
-        const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+        const signal = options.signal ? anySignal([options.signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
         const response = await doFetch(host.replace(/\/$/, '') + '/v1/verifier-set/' + originalPolicy.verification_epoch,
           {redirect: 'error', signal, headers: {accept: 'application/json', 'accept-encoding': 'identity'}})
         if (response.status === 404) {

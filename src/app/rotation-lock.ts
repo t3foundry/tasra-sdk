@@ -3,8 +3,9 @@ import {keyRegistryAbi} from '../chain/abis/index.js'
 import {RotationLockError, readRotationLockOnChain} from '../chain/rotationLock.js'
 import {protocolHex} from '../committee/receipts.js'
 import type {TasraApplication} from './client.js'
-import type {ApplicationStore} from './ready-slot.js'
+import type {ApplicationRelayConfig, ApplicationStore} from './ready-slot.js'
 import type {TasraWallet, WalletTransactionJournal} from './wallet.js'
+import {relayedTransfer} from './relayed-transfer.js'
 
 /** The slot was already locked against rotation: nothing was sent (the lock is set-once). */
 export interface RotationAlreadyLocked {
@@ -31,26 +32,31 @@ export interface RotationAlreadyLocked {
  * `KeyRotationLocked`. Refused before sending, as a `RotationLockError`: `no-slot`, `cancelled`,
  * `unsupported` (a KeyRegistry without the lock) and `not-creator`; `not-confirmed` when the
  * transaction confirmed but the chain does not show the lock. A transaction whose outcome was
- * unknown is reconciled by calling this again with the same name (the wallet's journal).
+ * unknown is reconciled by calling this again with the same name (the wallet's journal). With
+ * `relay`, the creator's wallet signs a forward request and the relayer sends the transaction: the
+ * wallet needs no native coin, and the signed request is kept in the store under the same name.
  * @param app Application client for the slot deployment.
  * @param slotId Slot whose rotation is being locked.
- * @param options Creator wallet and durable store for the named lock transaction.
+ * @param options Creator wallet, durable store for the named lock transaction, and the relay configuration when a relayer carries it.
  */
 export async function lockKeyRotation(app: Pick<TasraApplication, 'deployment' | 'chain'>, slotId: Hex,
-  options: {wallet: TasraWallet; store: ApplicationStore; name?: string}): Promise<WalletTransactionJournal | RotationAlreadyLocked> {
+  options: {wallet: TasraWallet; store: ApplicationStore; name?: string; relay?: ApplicationRelayConfig}): Promise<WalletTransactionJournal | RotationAlreadyLocked> {
   protocolHex(slotId, 32, 'slot id')
   const {wallet, store} = options, name = options.name ?? `rotation-lock-${slotId.slice(2)}`
   if (wallet.wallet.chain.id !== app.deployment.chainId) throw new Error('Rotation lock wallet uses a different chain')
   const registry = app.deployment.addresses.KeyRegistry!, read = app.chain.client.readContract
   // Set-once: judge what is on chain before anything is signed or sent.
   const before = await readRotationLockOnChain(read, registry, slotId)
-  if (before.cancelled) throw new RotationLockError('cancelled', slotId, `slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
+  // The lock first: cancelling a slot does not undo it, and a retry of the lock is no failure.
   if (before.locked) return {phase: 'already-locked', slotId, lockedByCreator: before.lockedByCreator, lockedByMode: before.lockedByMode}
+  if (before.cancelled) throw new RotationLockError('cancelled', slotId, `slot ${slotId} is cancelled; a cancelled slot cannot be locked`)
   if (before.creator.toLowerCase() !== wallet.address.toLowerCase()) {
     throw new RotationLockError('not-creator', slotId, `slot ${slotId} has creator ${before.creator}, but the wallet is ${wallet.address}`)
   }
   const data = encodeFunctionData({abi: keyRegistryAbi, functionName: 'lockKeyRotation', args: [slotId]})
-  const transaction = await wallet.transfer(name, {to: registry, data}, store)
+  const transaction = options.relay !== undefined
+    ? await relayedTransfer(app, wallet, options.relay, name, {to: registry, data, label: 'lockKeyRotation'}, store)
+    : await wallet.transfer(name, {to: registry, data}, store)
   const after = await readRotationLockOnChain(read, registry, slotId)
   if (!after.lockedByCreator) throw new RotationLockError('not-confirmed', slotId, `slot ${slotId} shows lastRotatedAt ${after.lastRotatedAt}, not the lock`)
   return transaction

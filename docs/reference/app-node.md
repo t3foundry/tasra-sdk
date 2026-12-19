@@ -56,12 +56,12 @@ Operations you can import and call.
 
 The directory is private, trusted application state, not an untrusted shared folder.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L181)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L182)
 
 Import: `import {createFileStore} from '@t3foundry/tasra-sdk/app/node'`
 
 ```ts
-declare function createFileStore(directory: string, options?: FileStoreOptions): ApplicationStore;
+declare function createFileStore(directory: string, options?: FileStoreOptions): ApplicationStore & Required<Pick<ApplicationStore, 'claim'>>;
 ```
 
 | Parameter | Type | Description |
@@ -69,7 +69,7 @@ declare function createFileStore(directory: string, options?: FileStoreOptions):
 | ` directory ` | ` string ` | Private application state directory owned by the current operating-system user. |
 | ` options? ` | ` FileStoreOptions ` | Bounded wait for a lock held by another process. |
 
-Returns: ` ApplicationStore `.
+Returns: ` ApplicationStore & Required<Pick<ApplicationStore, 'claim'>> `.
 
 ## Types
 
@@ -101,17 +101,17 @@ export interface ApplicationStore {
 
 Fields:
 
-- **` load `**: Load a saved value, or return undefined when the key does not exist.
+- **` load `**: Load a saved value, or return undefined when the key does not exist. Reject when it cannot be read: an unreadable record that reads as absent can make a retry repeat a payment.
 - **` save `**: Atomically persist private state before resolving.
 - **` withLock `**: Exclusively serialize work for the key across all participating processes or tabs.
 - **` list `**: Optional: keys starting with `prefix`, in any order, for an application's own maintenance of its records. The SDK's flows never need it.
-- **` claim `**: Optional: atomically and durably create the record `key` only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. For an application's own one-use claims (e.g. "this record is sent once"); the SDK's flows never need it.
+- **` claim `**: Atomically and durably create the record `key`, as `{claimed: true}`, only if it does not exist, across all participating processes or tabs. Resolves true for exactly one caller, false when the key already exists. Required with a relay, which claims the name of an operation before anything is signed for it; optional otherwise, for an application's own one-use claims.
 
 ### FileStoreOptions
 
 Options for [createFileStore](#createfilestore).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L166)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L167)
 
 ```ts
 export interface FileStoreOptions {
@@ -129,4 +129,4 @@ Shared values and contract definitions.
 
 | Export | Description | Definition |
 |---|---|---|
-| `fileStoreSyncCounters` | Durable-write steps the store counts (for tests and measurement); never part of the stored state. `flushes`: device flushes of a state directory (each one F_FULLFSYNC on macOS), whatever they served; `shared`: those that served a data barrier and a directory sync at once; `fileSyncs`: per-file syncs (only without O_DSYNC). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L151) |
+| `fileStoreSyncCounters` | Durable-write steps the store counts (for tests and measurement); never part of the stored state. `flushes`: device flushes of a state directory (each one F_FULLFSYNC on macOS), whatever they served; `shared`: those that served a data barrier and a directory sync at once; `fileSyncs`: per-file syncs (only without O_DSYNC). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/node.ts#L152) |

@@ -58,14 +58,38 @@ const integer = (value: unknown): value is number => Number.isSafeInteger(value)
  * @param slotId Independently approved sponsorship slot.
  */
 export function assertRelayVoucherIntent(raw: unknown, attempt: RelayAttempt, slotId: Hex): asserts raw is RelayVoucherIntent {
-  if (!hex(slotId, 32) || !hex(attempt.id, 32) || !integer(attempt.chainId) || attempt.chainId === 0) throw new Error('Invalid relay voucher domain')
+  assertVoucherIntentBinding(raw, {digest: attempt.id, chainId: attempt.chainId, deadline: attempt.request.deadline}, slotId)
+}
+
+/**
+ * What a sponsor intent or voucher is bound to: the digest the sponsor signed (a forwarded
+ * request's EIP-712 digest, a raw request's envelope digest or a relay session's digest), its
+ * chain, and the request deadline the operation may not outlive (a session has none).
+ */
+export interface RelayVoucherBinding {
+  /** Digest presented as the session message and bound into the token's request hash. */
+  digest: Hex
+  /** Chain the operation is for. */
+  chainId: number
+  /** Unix seconds the sponsor's operation may not outlive, when a single request is bound. */
+  deadline?: number
+}
+
+/**
+ * The intent checks shared by every relay sponsorship flow.
+ * @param raw Sponsor intent received from the authenticated approved relayer.
+ * @param attempt Digest, chain and optional deadline the intent must bind.
+ * @param slotId Independently approved sponsorship slot.
+ */
+export function assertVoucherIntentBinding(raw: unknown, attempt: RelayVoucherBinding, slotId: Hex): asserts raw is RelayVoucherIntent {
+  if (!hex(slotId, 32) || !hex(attempt.digest, 32) || !integer(attempt.chainId) || attempt.chainId === 0) throw new Error('Invalid relay voucher domain')
   const now = Math.floor(Date.now() / 1000)
   if (!object(raw) || !object(raw.operation) || !object(raw.delegation)) throw new Error('Invalid relay voucher intent')
   const o = raw.operation, d = raw.delegation
   if (o.action !== 'relay' || o.chain_id !== attempt.chainId || !same(o.slot_id, slotId) ||
-      !same(raw.sponsorship_slot, slotId) || !same(raw.message_hex, attempt.id) || !same(o.payload_digest, sha256(attempt.id)) ||
+      !same(raw.sponsorship_slot, slotId) || !same(raw.message_hex, attempt.digest) || !same(o.payload_digest, sha256(attempt.digest)) ||
       !hex(raw.operation_sig, 65) || typeof o.description !== 'string' || o.description.length > 4096 ||
-      !integer(o.exp) || o.exp <= now || o.exp > attempt.request.deadline || o.exp > now + 3600 ||
+      !integer(o.exp) || o.exp <= now || attempt.deadline !== undefined && o.exp > attempt.deadline || o.exp > now + 3600 ||
       d.chain_id !== attempt.chainId || !Array.isArray(d.slot_ids) || d.slot_ids.length > 256 || !d.slot_ids.some(s => same(s, slotId)) ||
       !d.slot_ids.every(s => hex(s, 32)) || !Array.isArray(d.actions) || d.actions.length > 16 || !d.actions.includes('relay') ||
       !d.actions.every(a => typeof a === 'string' && a.length <= 64) || !hex(d.delegate, 20) || !hex(d.signature, 65) ||
@@ -79,11 +103,21 @@ export function assertRelayVoucherIntent(raw: unknown, attempt: RelayAttempt, sl
  * @param slotId Independently approved sponsorship slot.
  */
 export function assertRelayVoucher(raw: unknown, attempt: RelayAttempt, slotId: Hex): asserts raw is RelayVoucher {
-  if (!hex(slotId, 32) || !hex(attempt.id, 32) || !integer(attempt.chainId) || attempt.chainId === 0) throw new Error('Invalid relay voucher domain')
+  assertVoucherBinding(raw, {digest: attempt.id, chainId: attempt.chainId}, slotId)
+}
+
+/**
+ * The voucher checks shared by every relay sponsorship flow.
+ * @param raw Wire voucher returned by the application's approved wallet flow.
+ * @param attempt Digest and chain the voucher's token must bind.
+ * @param slotId Independently approved sponsorship slot.
+ */
+export function assertVoucherBinding(raw: unknown, attempt: RelayVoucherBinding, slotId: Hex): asserts raw is RelayVoucher {
+  if (!hex(slotId, 32) || !hex(attempt.digest, 32) || !integer(attempt.chainId) || attempt.chainId === 0) throw new Error('Invalid relay voucher domain')
   if (!object(raw)) throw new Error('Invalid relay voucher')
   if (Object.keys(raw).some(k => !['compound_token', 'verifier_proofs', 'status_attestations', 'evidence_ct'].includes(k))) throw new Error('Unexpected relay voucher field')
-  const t = assertCompoundTokenWire(raw.compound_token, attempt.id)
-  const expected = bytesToHex(requestHash(attempt.chainId, hexToBytes(slotId), 'relay', hexToBytes(sha256(attempt.id))))
+  const t = assertCompoundTokenWire(raw.compound_token, attempt.digest)
+  const expected = bytesToHex(requestHash(attempt.chainId, hexToBytes(slotId), 'relay', hexToBytes(sha256(attempt.digest))))
   const now = Math.floor(Date.now() / 1000)
   if (!same(t.slot_id, slotId) || !same(t.request_hash, expected) || t.binding !== 'holder_key' ||
       t.token_type !== 'JWT' || t.identity_hash != null || t.payment_hash != null || t.payment != null ||

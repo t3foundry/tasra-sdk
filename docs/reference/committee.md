@@ -62,7 +62,7 @@ declare class CommitteeAuthorizeError {
 
 A signing request may have been accepted despite a transport or response failure. Reconcile before resubmitting.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L15)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L16)
 
 Import: `import {OperationOutcomeUnknownError} from '@t3foundry/tasra-sdk/committee'`
 
@@ -117,7 +117,7 @@ declare class SessionGrantError {
 Operations you can import and call.
 
 <details>
-<summary>Browse 96 functions</summary>
+<summary>Browse 97 functions</summary>
 
 - [acceptStatusRefreshRelay](#acceptstatusrefreshrelay)
 - [approveDualOperation](#approvedualoperation)
@@ -181,6 +181,7 @@ Operations you can import and call.
 - [recipientPayloadDigest](#recipientpayloaddigest)
 - [refreshStatusDirect](#refreshstatusdirect)
 - [refreshStatusViaAgent](#refreshstatusviaagent)
+- [refreshStatusViaAgentTransport](#refreshstatusviaagenttransport)
 - [requestCommitteeToken](#requestcommitteetoken)
 - [requestIbeExtractionPartials](#requestibeextractionpartials)
 - [requireCurrentDualOperation](#requirecurrentdualoperation)
@@ -225,7 +226,7 @@ be exactly `{token_hash, status_attestations}`; each attestation is re-verified 
 original roster (the agent is not trusted). A non-200 answer becomes a typed
 ` StatusRefreshError `, with the relay's per-index `reasons` when it sent them.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L635)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L637)
 
 Import: `import {acceptStatusRefreshRelay} from '@t3foundry/tasra-sdk/committee'`
 
@@ -449,7 +450,7 @@ Returns: ` void `.
 Classify a non-200 refresh answer by its HTTP status and the stable code in its body. A code
 that does not belong to the status is ignored; an unclassified answer is `status_refresh_http`.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L327)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L329)
 
 Import: `import {classifyStatusRefreshResponse} from '@t3foundry/tasra-sdk/committee'`
 
@@ -492,7 +493,7 @@ Collect the first threshold of distinct, locally opened and verified contributio
 The whole fan-out is bounded to 15 seconds. Outstanding reads are cancelled at quorum;
 invalid, duplicate and late contributions are cleared. The caller owns returned values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L88)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L89)
 
 Import: `import {collectSealedPartials} from '@t3foundry/tasra-sdk/committee'`
 
@@ -773,7 +774,7 @@ Native multi-approver FROST lifecycle. Never falls back to a JWT route or create
 a new request after an ambiguous POST. All approval and result checks use the
 original expected message, slot, public key and quorum, not server-selected values.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L127)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L128)
 
 Import: `import {createDualSignClient} from '@t3foundry/tasra-sdk/committee'`
 
@@ -806,7 +807,7 @@ Returns:
 Sign one refresh proof: the holder key signs a compact JWS (`typ: keykeeper-status-refresh+jwt`,
 header `jwk`, payload `{"refresh":"0x<hash>"}`).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L210)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L212)
 
 Import: `import {createStatusRefreshProof} from '@t3foundry/tasra-sdk/committee'`
 
@@ -996,7 +997,7 @@ Returns: ` Uint8Array `.
 Collect and combine recipient-sealed KEM contributions locally, then clear all partials.
 Servers receive only the authorized public recipient and never the recovered plaintext.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L248)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L249)
 
 Import: `import {decryptWithCommitteePartials} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1127,7 +1128,7 @@ Returns: ` string `.
 
 Exact existing Rust canonical_dual_sig_payload, including little-endian lengths.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L36)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L37)
 
 Import: `import {dualSignApprovalPayload} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1506,7 +1507,7 @@ Strictly validate an untrusted verifier refresh reply. Throws ` StatusRefreshErr
 (`status_refresh_invalid_response`). Validates the SHAPE only; the signature is checked against
 the original roster by the refresh functions.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L275)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L277)
 
 Import: `import {parseStatusRefreshReply} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1611,7 +1612,7 @@ Refresh a grant's status directly at its original signers' verifiers
 (`POST /v1/committee/status-refresh`), verify every reply under the original roster, and merge.
 Sends the one proof once per original signer; never retries.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L585)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L587)
 
 Import: `import {refreshStatusDirect} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1634,7 +1635,7 @@ Throws: StatusRefreshError when fewer than a quorum of fresh, valid, capped atte
 Refresh a grant's status through the verifier-agent relay. The agent fans the proof out to the
 original signers; its answer is re-verified here exactly as in [refreshStatusDirect](#refreshstatusdirect).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L697)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L699)
 
 Import: `import {refreshStatusViaAgent} from '@t3foundry/tasra-sdk/committee'`
 
@@ -1649,6 +1650,33 @@ declare function refreshStatusViaAgent(opts: RefreshStatusViaAgentOptions): Prom
 Returns: ` Promise<StatusRefreshResult> `.
 
 Throws: StatusRefreshError on a typed refusal, an unsigned or forged reply, or no fresh quorum.
+
+### refreshStatusViaAgentTransport
+
+[refreshStatusViaAgent](#refreshstatusviaagent) for an authenticated agent session, over a guarded transport
+instead of the caller's own `fetch`. The caller names no destination and no secret: both are the
+ones the SDK pinned when it authenticated the session's provider, and the provider's live
+registration is re-checked before they are used, as for a poll of the session. The answer is
+re-verified here exactly as in [acceptStatusRefreshRelay](#acceptstatusrefreshrelay).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L773)
+
+Import: `import {refreshStatusViaAgentTransport} from '@t3foundry/tasra-sdk/committee'`
+
+```ts
+declare function refreshStatusViaAgentTransport(opts: RefreshStatusViaAgentTransportOptions): Promise<StatusRefreshResult>;
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| ` opts ` | ` RefreshStatusViaAgentTransportOptions ` | - Grant, roster, quorum, caps, guarded transport, authenticated agent session and proof. |
+
+Returns: ` Promise<StatusRefreshResult> `.
+
+Throws: StatusRefreshError on a typed refusal, an unsigned or forged reply, or no fresh quorum.
+
+Throws: Error before anything is sent, when `session` is not a session the SDK authenticated, or
+its provider's registration is no longer the one the session was opened under.
 
 ### requestCommitteeToken
 
@@ -2027,7 +2055,7 @@ The 32-byte digest a refresh proof signs:
 || seq(u64 BE) || issuedAt(i64 BE))`. The 32 zero bytes stand where a retired field was, so
 the digest is unchanged.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L127)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L129)
 
 Import: `import {statusRefreshHash} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2046,7 +2074,7 @@ Returns: ` Uint8Array `.
 A [StatusRefreshHolderSigner](#statusrefreshholdersigner-1) over a local holder key (P-256 signs ES256, Ed25519 signs EdDSA).
 The returned signer keeps a reference to `holder.privateKey`; the caller owns its lifetime.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L161)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L163)
 
 Import: `import {statusRefreshHolderSigner} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2064,7 +2092,7 @@ Returns: ` StatusRefreshHolderSigner `.
 
 The relay request body `{proof}` (for a caller-owned transport).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L721)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L808)
 
 Import: `import {statusRefreshRelayBody} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2082,7 +2110,7 @@ Returns: ` Uint8Array `.
 
 The exact verifier request body `{chain_id, token_hash, proof}` (≤ 4096 bytes).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L248)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L250)
 
 Import: `import {statusRefreshRequestBody} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2332,7 +2360,7 @@ result: the verifier, answering for this token, said its status statement does n
 (revoked, past a cap, the principal does not verify, its context moved, it cannot read status,
 or the proof replays). Transport, unknown or malformed outcomes withdraw nothing.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L373)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L375)
 
 Import: `import {withdrawsOriginal} from '@t3foundry/tasra-sdk/committee'`
 
@@ -2351,7 +2379,7 @@ Returns: ` boolean `.
 Options, data structures and return types.
 
 <details>
-<summary>Browse 85 types</summary>
+<summary>Browse 87 types</summary>
 
 - [BlsSharing](#blssharing)
 - [BlsSharingKeeper](#blssharingkeeper)
@@ -2405,6 +2433,7 @@ Options, data structures and return types.
 - [RecipientWire](#recipientwire)
 - [RefreshStatusDirectOptions](#refreshstatusdirectoptions)
 - [RefreshStatusViaAgentOptions](#refreshstatusviaagentoptions)
+- [RefreshStatusViaAgentTransportOptions](#refreshstatusviaagenttransportoptions)
 - [RequestCommitteeTokenOpts](#requestcommitteetokenopts)
 - [RequireStatusAttestationsOptions](#requirestatusattestationsoptions)
 - [SealedPartial](#sealedpartial)
@@ -2427,6 +2456,7 @@ Options, data structures and return types.
 - [StatusRefreshProver](#statusrefreshprover)
 - [StatusRefreshReplyWire](#statusrefreshreplywire)
 - [StatusRefreshResult](#statusrefreshresult)
+- [StatusRefreshTransport](#statusrefreshtransport)
 - [StrictExtractionOptions](#strictextractionoptions)
 - [StrictExtractionResult](#strictextractionresult)
 - [TokenType](#tokentype)
@@ -3100,7 +3130,7 @@ Fields:
 
 Inputs of [createStatusRefreshProof](#createstatusrefreshproof).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L191)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L193)
 
 ```ts
 export interface CreateStatusRefreshProofOptions {
@@ -3293,7 +3323,7 @@ Fields:
 
 Ed25519 approver public key and callback that signs canonical approval bytes.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L92)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L93)
 
 ```ts
 export interface DualSignApprover {
@@ -3311,7 +3341,7 @@ Fields:
 
 Trusted slot key, keeper endpoint and approver policy for a native signing request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L47)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L48)
 
 ```ts
 export interface DualSignConfig {
@@ -3341,7 +3371,7 @@ Fields:
 
 Handle for checking, approving and waiting for one native multi-approver signing request.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L100)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L101)
 
 ```ts
 export interface DualSignRequest {
@@ -3382,7 +3412,7 @@ Fields:
 
 Native signing request progress, verified completed signature or terminal failure.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L67)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/dual-sign.ts#L68)
 
 ```ts
 export type DualSignStatus = {
@@ -3818,7 +3848,7 @@ Fields:
 
 Options of [refreshStatusDirect](#refreshstatusdirect).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L559)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L561)
 
 ```ts
 export interface RefreshStatusDirectOptions extends StatusRefreshGrant {
@@ -3853,7 +3883,7 @@ Fields:
 
 Options of [refreshStatusViaAgent](#refreshstatusviaagent).
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L671)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L673)
 
 ```ts
 export interface RefreshStatusViaAgentOptions extends StatusRefreshGrant {
@@ -3876,6 +3906,39 @@ Fields:
 - **` proof `**: One signed proof.
 - **` fetch `**: Fetch implementation (default global fetch).
 - **` allowHttp `**: Permit an `http:` agent URL (local development only).
+- **` signal `**: Cancellation.
+- **` timeoutMs `**: Deadline, ms (default 15000).
+- **` token `**: The grant as journaled (its signatures and every hashed field are never changed).
+- **` set `**: Keys of the token epoch's anchored roster: the keys the token signatures verified under.
+- **` quorum `**: The token's quorum.
+- **` caps `**: Further hard caps, Unix seconds (e.g. an application deadline). The token `exp` is always one.
+
+### RefreshStatusViaAgentTransportOptions
+
+Options of [refreshStatusViaAgentTransport](#refreshstatusviaagenttransport).
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L729)
+
+```ts
+export interface RefreshStatusViaAgentTransportOptions extends StatusRefreshGrant {
+    transport: StatusRefreshTransport;
+    session: {
+        readonly sessionId: string;
+        readonly profile: {
+            readonly endpoint: string;
+        };
+    };
+    proof: StatusRefreshProofWire;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+}
+```
+
+Fields:
+
+- **` transport `**: Guarded agent transport: destination, TLS, route, bearer and bounds are enforced there.
+- **` session `**: The authenticated agent session the grant came from: the object itself, as the registered agent client (`createSession`, `createOauthSession`, `restoreSession`), `openRegisteredVerifierAgentSession` or `openRegisteredOauthSession` returned it. The proof and the session's poll secret go to the provider the SDK authenticated for that session and nowhere else. A copy of the object, or any other object with the same fields, is refused: after a restart, restore the session from its saved `recovery` first.
+- **` proof `**: One signed proof.
 - **` signal `**: Cancellation.
 - **` timeoutMs `**: Deadline, ms (default 15000).
 - **` token `**: The grant as journaled (its signatures and every hashed field are never changed).
@@ -3950,7 +4013,7 @@ Fields:
 
 Locally opened and verified contribution. Clear its value after combining or discarding it.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L65)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L66)
 
 ```ts
 export interface SealedPartial {
@@ -3976,7 +4039,7 @@ Fields:
 
 Recipient-bound authorization and independently authenticated keeper quorum for local decryption.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L20)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/decryption/sealed.ts#L21)
 
 ```ts
 export interface SealedRequestOpts {
@@ -4247,7 +4310,7 @@ Fields:
 
 The grant a refresh re-attests and the ORIGINAL trust it was verified under.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L334)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L336)
 
 ```ts
 export interface StatusRefreshGrant {
@@ -4269,7 +4332,7 @@ Fields:
 
 Inputs of [statusRefreshHash](#statusrefreshhash): exactly the signed list, nothing else.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L84)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L86)
 
 ```ts
 export interface StatusRefreshHashInput {
@@ -4293,7 +4356,7 @@ Fields:
 
 Holder-key signer for a `holder_key` refresh proof. The key must be the one recorded at issuance.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L142)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L144)
 
 ```ts
 export interface StatusRefreshHolderSigner {
@@ -4313,7 +4376,7 @@ Fields:
 
 A bounded HTTP answer.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L488)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L490)
 
 ```ts
 export interface StatusRefreshHttpResponse {
@@ -4333,7 +4396,7 @@ Fields:
 
 Who proves the refresh: the principal the verifier recorded at issuance.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L80)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L82)
 
 ```ts
 export type StatusRefreshPrincipal = 'holder_key';
@@ -4343,7 +4406,7 @@ export type StatusRefreshPrincipal = 'holder_key';
 
 One refresh proof on the wire.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L179)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L181)
 
 ```ts
 export interface StatusRefreshProofWire {
@@ -4365,7 +4428,7 @@ Fields:
 
 The principal and signer of one refresh proof.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L171)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L173)
 
 ```ts
 export interface StatusRefreshProver {
@@ -4383,7 +4446,7 @@ Fields:
 
 One verifier's refresh reply - exactly these four keys.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L254)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L256)
 
 ```ts
 export interface StatusRefreshReplyWire {
@@ -4405,7 +4468,7 @@ Fields:
 
 A successful refresh.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L346)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L348)
 
 ```ts
 export interface StatusRefreshResult {
@@ -4426,6 +4489,29 @@ Fields:
 - **` statusUntil `**: Effective status deadline over the merged list (the quorum-th largest), Unix seconds.
 - **` failures `**: Verifiers that contributed nothing, and why.
 - **` ineligible `**: Original signers whose ORIGINAL attestation must not rejoin this result: withdrawn by their own typed negative outcome (direct), or left out of the relay's answer (relay: the relay's set is the whole answer). A caller merging with a journaled list drops these indexes from it.
+
+### StatusRefreshTransport
+
+A guarded transport for the verifier-agent status-refresh relay (the Node and browser agent
+transports implement it). It reaches `POST <agent>/v1/sessions/<64 hex>/status-refresh` only,
+with the session's poll secret as bearer and a proof body of at most 4096 bytes.
+
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L723)
+
+```ts
+export interface StatusRefreshTransport {
+    statusRefreshRequest(url: string, options: {
+        body: Uint8Array;
+        bearer: string;
+        maxBytes: number;
+        signal: AbortSignal;
+    }): Promise<StatusRefreshHttpResponse>;
+}
+```
+
+Fields:
+
+- **` statusRefreshRequest `**: Send one proof; resolve with the status, bounded body and `Retry-After` of a 200 or typed refusal.
 
 ### StrictExtractionOptions
 
@@ -4457,11 +4543,11 @@ Fields:
 - **` shareTrust `**: pinned-shares requires an independently authenticated verifying share and identifier for EVERY keeper. anchored-group verifies the final key against chain, but does not claim independent provenance of each returned verifying share.
 - **` requireReceipts `**: Require a valid operation attestation from every share used. Default false.
 - **` recipient `**: Original client-held recipient bound before authorization; required at runtime.
+- **` timeoutMs `**: Deadline for the complete fan-out, including approvals and response bodies. Default 10000 ms. Cancellation cannot undo work a keeper already started.
 - **` signal `**: Optional signal that cancels the request.
 - **` identity `**: The requested IBE identity, in the clear (the node computes Q_ID from it).
 - **` verifyingShares `**: Independently authenticated 144-byte G2 || G1 public shares; reply-supplied keys alone are insufficient.
 - **` evidenceCt `**: Exact sealed presentation ciphertext returned with this authorization.
-- **` timeoutMs `**: Deadline for the complete fan-out, including approvals and response bodies. Default 10000 ms. Cancellation cannot undo work a keeper already started.
 - **` fetchImpl `**: HTTP transport override; defaults to the global fetch implementation.
 - **` committeeToken `**: MUST be identity-scoped: the keeper enforces `identity_hash == keccak256(identity)`.
 - **` dualControl `**: Native approvals for this exact extraction (`assembleDualOperation`), required by a slot with an approval policy. Carried in every keeper request body unchanged; each keeper re-verifies it.
@@ -4737,7 +4823,7 @@ Shared values and contract definitions.
 | `MAX_SESSION_ID_LEN` | The longest session id an `htu` may carry — mirrors `MAX_SESSION_ID_LEN`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L27) |
 | `MAX_SESSION_SLOTS` | Most slots one grant may name. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L33) |
 | `MAX_STATUS_ATTESTATIONS` | Most attestations one token may carry (mirrors the keeper cap). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L664) |
-| `MAX_STATUS_REFRESH_BODY_BYTES` | Largest request body a verifier accepts, in bytes. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L66) |
+| `MAX_STATUS_REFRESH_BODY_BYTES` | Largest request body a verifier accepts, in bytes. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L68) |
 | `MAX_STATUS_WINDOW_SECS` | Longest usable window a verifier may attest (`55 - 10`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L660) |
 | `MIN_JTI_LEN` | Bounds of a proof's `jti` (URL-safe characters only). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/session-grant.ts#L47) |
 | `OAUTH_RESPONSE_PATH` | Legacy session-independent response path. New sessions use dpopHtu(origin, sessionId). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/oauth.ts#L19) |
@@ -4754,10 +4840,10 @@ Shared values and contract definitions.
 | `STATUS_CACHE_BOUND_SECS` | The verifier's attestation cache bound: `REVOCATION_BOUND_SECS - STATUS_SKEW_SECS`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L658) |
 | `STATUS_INVALID_CODE` | Stable client preflight code: attestations are present but malformed, duplicated, over the cap or carry a bad signature from a counted verifier (a keeper refuses these without a stable code). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L673) |
 | `STATUS_MISSING_CODE` | Stable keeper refusal code: the keeper requires attestations and the grant carries none. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L668) |
-| `STATUS_REFRESH_DOMAIN` | Domain separator of the status-refresh proof (new name, `/v1`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L60) |
-| `STATUS_REFRESH_FRESHNESS_SECS` | A verifier accepts `\|issued_at - now\| <= 30 s`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L68) |
-| `STATUS_REFRESH_JWT_TYP` | JOSE `typ` of a `holder_key` refresh proof. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L62) |
-| `STATUS_REFRESH_PATH` | Verifier route (direct mode). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L64) |
+| `STATUS_REFRESH_DOMAIN` | Domain separator of the status-refresh proof (new name, `/v1`). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L62) |
+| `STATUS_REFRESH_FRESHNESS_SECS` | A verifier accepts `\|issued_at - now\| <= 30 s`. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L70) |
+| `STATUS_REFRESH_JWT_TYP` | JOSE `typ` of a `holder_key` refresh proof. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L64) |
+| `STATUS_REFRESH_PATH` | Verifier route (direct mode). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/status-refresh.ts#L66) |
 | `STATUS_SKEW_SECS` | The only skew a keeper allows past `status_until` (reserved inside the 60 s bound). | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L656) |
 | `STATUS_STALE_CODE` | Stable keeper refusal code: attestations present but fewer than a quorum valid and fresh. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L666) |
 | `TOKEN_CLOCK_SKEW_SECS` | Protocol clock-skew tolerance for committee tokens, seconds: a keeper admits a token up to this long past `exp` (and before `iat`), and an accountant auditing the keeper judges it the same way. Mirrors `keykeeper_committee::TOKEN_CLOCK_SKEW_SECS`; both sides must use the same value. | [Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/committee/token.ts#L380) |

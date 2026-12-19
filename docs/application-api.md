@@ -91,6 +91,12 @@ slot. Keep `.tasra` private and out of source control. `createFileStore` uses pr
 files and a process lock; a browser or database application supplies an
 `ApplicationStore` with durable saves and exclusive locking.
 
+To create a slot without AVAX in the creator wallet, pass an approved `relay`
+configuration to the `TasraClient` constructor, or to one `slots.create(request, {relay})`
+call. The relayer then carries the commit, the reveal and the verifier policy, and with
+`relay.raw` the creation deposit too; the creator wallet only signs. See
+[Relay what the write client sends](chain.md#relay-what-the-write-client-sends).
+
 Choose `mode: 'ecdsa'` for a shared Ethereum account, `'bls'` for encrypted documents,
 or `'frost'` for document signatures. Keeper and verifier thresholds are explicit
 application policy choices; the values above describe the example deployment.
@@ -332,7 +338,9 @@ workflow; see [native approvals](native-approvals.md).
 ## Require two approvals for one signature
 
 For native FROST approvals, `setApprovalPolicy(tasra, slotId, policy, {wallet, store})`
-sets and checks the on-chain policy through a durable transaction. Choose explicit
+sets and checks the on-chain policy through a durable transaction. Add `relay` to the
+options and the relayer carries that transaction: the wallet signs the request, sends
+nothing, and the journal saved under the same name records the relayer's receipt in `relay`. Choose explicit
 Ed25519 `approvers` with a `quorum`, or an exact `credentialPolicy` with a `quorum`.
 `identityApprover(identity)` adapts an SDK Ed25519 identity to `request.approve`.
 `approveWithCredential(tasra, request, message, {identity, authorize})` presents a
@@ -371,6 +379,30 @@ new slot or salt. The lower-level `createPreparedSlot` ends at the confirmed rev
 for DKG and calls `provisionRule`. The beginner `tasra.slots.create` method performs
 those steps and configures the verifier policy for you. A cancelled local wait cannot
 cancel a transaction already sent.
+
+`createPreparedSlot(journal, {wallet, persist, relay})` forwards the commit and the reveal
+through the relayer. A relayed step left without a hash still raises
+`CreationReconciliationRequiredError`: reconcile it from the relay's own persisted attempt
+with `reconcileRelayAttempt`, then resume.
+
+| `reconcileRelayAttempt` returns | Before you call `createPreparedSlot` again |
+|---|---|
+| `receipt` | Record its `txHash` as the step's `hash` |
+| `superseded`, or `expired: true` | Remove the step from the journal: the request never ran and never can, so the step is signed anew |
+| `reverted` | The call ran and had no effect. Find out why before you remove the step |
+| Only `expired: false`, or `unresolvable`, or it throws `RelayOutcomeUnknownError` | Nothing is decided and the request may still run. Keep the journal and ask again later |
+
+A call that ends in `RelaySignerBusyError` leaves no new step in the journal: nothing of it
+was signed or sent, because another forwarded request of the same signer is undecided. Call
+again once that request is decided. The journal needs no change.
+
+With `relay.raw` the creation deposit is a relayed permit. A permit left undecided needs
+no step of yours: `createPreparedSlot`, `createApplicationSlot` and `tasra.slots.create`
+read the stored permit from the chain when they are called again. While it is undecided
+they end in `RelayRawOutcomeUnknownError` with nothing signed; once it is decided they go
+on. A named relayed call (`setApprovalPolicy`, `lockKeyRotation`) likewise decides a
+superseded request by being called again under the same name. While such a call is signed
+and not yet recorded as done, `wallet.transfer` refuses its name and sends nothing.
 
 ## Evidence and errors
 

@@ -14,13 +14,13 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {ContractFunctionExecutionError, ContractFunctionRevertedError, createWalletClient, decodeFunctionData, defineChain, http, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {SlotCreationDepositError} from '../../src/chain/index.js'
 
 const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn()}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt})}))
-vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit})}))
+vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})})}))
 
 const hash = (v: string) => `0x${v.repeat(32)}` as Hex
 const at = (v: string) => `0x${v.repeat(20)}` as const
@@ -52,7 +52,7 @@ function writer() {
     return hash('a1')
   }) as never)
   vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  return createTasraWriteClient({
+  return createNamedWriteClient({
     rpcUrl: 'http://localhost:1',
     wallet,
     // The address book names a DIFFERENT token: the registry pulls `NodeRegistry.token()`, so that is the one to approve.

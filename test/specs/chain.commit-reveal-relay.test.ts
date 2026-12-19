@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createWalletClient, defineChain, http, decodeFunctionData, type Hex} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {createTasraWriteClient} from '../../src/chain/write.js'
+import {createNamedWriteClient} from '../support/namedWrites.js'
 import {keyRegistryAbi} from '../../src/chain/abis/keyRegistry.js'
 import {SlotSeedUnavailableError} from '../../src/chain/commitmentRecovery.js'
 const SIG = `0x${'5c'.repeat(64)}` as Hex, DIGEST = `0x${'aa'.repeat(32)}` as Hex
@@ -11,14 +11,14 @@ const seedFetch = vi.fn(async () => ({ok: seedStatus === 200, status: seedStatus
   json: async () => ({commitment: `0x${'07'.repeat(32)}`, digest: DIGEST, signature: SIG}), text: async () => ''}) as unknown as Response)
 const mocks = vi.hoisted(() => ({submit: vi.fn(), read: vi.fn(), receipt: vi.fn(), block: vi.fn()}))
 vi.mock('viem', async original => ({...await original<typeof import('viem')>(), createPublicClient: () => ({readContract: mocks.read, getTransactionReceipt: mocks.receipt, getBlock: mocks.block})}))
-vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit})}))
+vi.mock('../../src/chain/registeredRelay.js', async original => ({...await original<typeof import('../../src/chain/registeredRelay.js')>(), createRegisteredRelaySubmitter: () => ({submit: mocks.submit, standing: async () => ({state: 'free'})})}))
 const address = `0x${'11'.repeat(20)}` as const, hash = (v: string) => `0x${v.repeat(32)}` as Hex
 const chain = defineChain({id: 31337, name: 'fixture', nativeCurrency: {name: 'ETH', symbol: 'ETH', decimals: 18}, rpcUrls: {default: {http: ['http://localhost:1']}}})
 function fixture(withBeacon = true) {
   const wallet = createWalletClient({account: privateKeyToAccount(hash('01')), chain, transport: http()})
   const direct = vi.spyOn(wallet, 'writeContract').mockRejectedValue(new Error('Unexpected direct transaction'))
   const nudge = vi.spyOn(wallet, 'sendTransaction').mockRejectedValue(new Error('Unexpected direct gas payment'))
-  const writer = createTasraWriteClient({rpcUrl: 'http://localhost:1', wallet, addresses: {KeyRegistry: address, ...(withBeacon ? {ThresholdRandomBeacon: address} : {}), ServiceRegistry: address}, relay: {forwarder: address, approvals: [{chainId: 31337, registry: address, serviceId: hash('02'), owner: address, serviceType: 0, revision: 1n, manifestHash: hash('03')}], transport: {request: vi.fn(), relayRequest: vi.fn()}}})
+  const writer = createNamedWriteClient({rpcUrl: 'http://localhost:1', wallet, addresses: {KeyRegistry: address, ...(withBeacon ? {ThresholdRandomBeacon: address} : {}), ServiceRegistry: address}, relay: {forwarder: address, approvals: [{chainId: 31337, registry: address, serviceId: hash('02'), owner: address, serviceType: 0, revision: 1n, manifestHash: hash('03')}], transport: {request: vi.fn(), relayRequest: vi.fn()}}})
   const args = {slotId: hash('04'), salt: hash('05'), ruleSalt: hash('06'), rule: 'verify:demo', k: 2, n: 3, mode: 'bls' as const, accountantUrls: ['http://a'], slotSeedRetryMs: 0}
   return {writer, args, direct, nudge}
 }
@@ -42,7 +42,8 @@ beforeEach(() => {
     throw new Error(`Unexpected read ${functionName}`)
   })
   mocks.receipt.mockResolvedValue({status: 'success'})
-  mocks.submit.mockImplementation(async (_to, _data, label) => ({id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
+  // As the submitter does: a step is journalled before anything is signed for it.
+  mocks.submit.mockImplementation(async (_to, _data, {label, journal}) => (await journal?.(), {id: hash('08'), txHash: label === 'commitKeySlot' ? hash('09') : hash('10')}))
 })
 afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals()})
 it('resolves an omitted beacon from the pinned registry before submitting', async () => {
@@ -127,7 +128,7 @@ it('reports an unused expired commitment on resume before asking for a seed or r
 it('resumes a known commit without sending it again and stops on ambiguous reveal', async () => {
   const h = fixture(), onTransaction = vi.fn(async () => {})
   mocks.read.mockImplementation(async ({functionName}: {functionName: string}) => functionName === 'computeCommitment' ? hash('07') : functionName === 'slotCommits' ? [2n, 5n, h.writer.address, false] : functionName === 'commitSeedDigest' ? DIGEST : 2n)
-  mocks.submit.mockRejectedValueOnce(new Error('connection lost after send'))
+  mocks.submit.mockImplementationOnce(async (_to, _data, {journal}) => { await journal?.(); throw new Error('connection lost after send') })
   await expect(h.writer.createSlotCommitReveal({...h.args, recovery: {commitTx: hash('09'), onTransaction}})).rejects.toThrow('connection lost')
   expect(mocks.submit).toHaveBeenCalledTimes(1)
   expect(onTransaction.mock.calls).toEqual([[{step: 'commit', phase: 'confirmed', hash: hash('09'), seeded: false}], [{step: 'reveal', phase: 'submitting', seeded: true}]])

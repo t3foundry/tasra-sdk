@@ -15,6 +15,7 @@ import {httpError, TasraError, TasraHttpError} from '../errors.js'
 import {isPreExecutionStatus, isStaleSessionRefusal} from './session.js'
 import type {DualOperationProof} from '../committee/dual-operation.js'
 import {decryptUserSignaturePayload, ibeExtractUserSignatureMarker, resolveOwnerSignature, type OwnerSigner} from '../committee/owner-signature.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Recipient-bound authorization and independently authenticated keeper quorum for local decryption. */
 export interface SealedRequestOpts {
@@ -122,7 +123,7 @@ async function collectWithinDeadline(opts: SealedRequestOpts, action: 'decrypt' 
       ...(opts.verifierProofs ? {verifier_proofs: opts.verifierProofs.map(p => ({verifier_index: p.verifierIndex, operator: p.operator.replace(/^0x/,''), pubkey: p.pubkey.replace(/^0x/,''), proof: p.proof.map(h=>h.replace(/^0x/,''))}))} : {}),
     }
     opts.signal?.throwIfAborted()
-    const res = await (opts.fetchImpl??fetch)(url, {method: 'POST', headers: {'Content-Type': 'application/json', ...(opts.requestId ? {'x-request-id': opts.requestId} : {})}, body: JSON.stringify(body), signal: AbortSignal.any([controller.signal,opts.signal!])})
+    const res = await (opts.fetchImpl??fetch)(url, {method: 'POST', headers: {'Content-Type': 'application/json', ...(opts.requestId ? {'x-request-id': opts.requestId} : {})}, body: JSON.stringify(body), signal: anySignal([controller.signal,opts.signal!])})
     const text=await readIbeReply(res,opts.signal)
     opts.signal?.throwIfAborted()
     if (!res.ok) throw await httpError(new Response(text,{status:res.status}), url, 'sealed partial')
