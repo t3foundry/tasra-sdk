@@ -202,7 +202,7 @@ readonly wallets: {
 
 A creation state that requires inspection or reconciliation before resuming.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L21)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L22)
 
 Import: `import {ApplicationSlotRecoveryError} from '@t3foundry/tasra-sdk/app'`
 
@@ -777,7 +777,7 @@ Return details: Wallet bound to the authorized account and matching chain.
 
 Durable creation, key readiness, rule delivery and explicit verifier policy in one operation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L212)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L213)
 
 Import: `import {createApplicationSlot} from '@t3foundry/tasra-sdk/app'`
 
@@ -797,7 +797,7 @@ Returns: `` Promise<`0x${string}`> ``.
 
 Create a fresh DID and its credential signing key without a separate crypto library.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L44)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L45)
 
 Import: `import {createIdentity} from '@t3foundry/tasra-sdk/app'`
 
@@ -1137,7 +1137,7 @@ Return details: A client with read-only checks and authorized slot operations.
 
 Authorize one exact SDK operation: sign its request, present a credential, collect bound proofs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L385)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L386)
 
 Import: `import {credentialAuthorization} from '@t3foundry/tasra-sdk/app'`
 
@@ -1155,7 +1155,7 @@ Returns: ` OperationAuthorizer `.
 
 Build and validate the policy committed to a slot, with issuer trust pinned explicitly.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L269)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L270)
 
 Import: `import {credentialPolicy} from '@t3foundry/tasra-sdk/app'`
 
@@ -1262,7 +1262,7 @@ Return details: Approver adapter exposing the public key and signing callback.
 
 Issue a holder-bound SD-JWT credential; protocol claims cannot be replaced by app claims.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L152)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L153)
 
 Import: `import {issueCredential} from '@t3foundry/tasra-sdk/app'`
 
@@ -1525,7 +1525,7 @@ Present selected, holder-bound credentials to a signed OID4VP request. Passing c
 explicit consent to the default selection; provide `choose` to display a wallet consent screen.
 A local policy mismatch throws locally and is not evidence of a verifier rejection.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L317)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L318)
 
 Import: `import {presentCredentials} from '@t3foundry/tasra-sdk/app'`
 
@@ -1928,7 +1928,7 @@ Verify an SD-JWT issued by a self-certifying did:jwk/did:key, its lifetime and o
 Signature verification proves key control; trust in that issuer must come from the app's policy.
 This does not perform revocation/status checks or resolve did:web issuers.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L210)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L211)
 
 Import: `import {verifyCredential} from '@t3foundry/tasra-sdk/app'`
 
@@ -2156,7 +2156,7 @@ Fields:
 
 Relay configuration of an application: the records of its relayed operations are kept in the `ApplicationStore` the call already has.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L69)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L70)
 
 ```ts
 export type ApplicationRelayConfig = Omit<RelayConfig, 'store'>;
@@ -2184,7 +2184,7 @@ Fields:
 
 Stable recovery categories for a durable named slot creation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L17)
 
 ```ts
 export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_MISMATCH' | 'VERIFIER_POLICY_OUTCOME_UNKNOWN' | 'VERIFIER_POLICY_RECEIPT_PENDING' | 'VERIFIER_POLICY_REVERTED' | 'VERIFIER_POLICY_MISMATCH';
@@ -2194,7 +2194,7 @@ export type ApplicationSlotRecoveryCode = 'SAVED_INTENT_MISMATCH' | 'SLOT_STATE_
 
 Implementations must save atomically and exclusively lock across processes/tabs.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L41)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L42)
 
 ```ts
 export interface ApplicationStore {
@@ -2326,7 +2326,7 @@ Fields:
 
 Named slot intent with an authorization rule, key threshold and verifier quorum.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L73)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L74)
 
 ```ts
 export interface CreateApplicationSlot {
@@ -2362,7 +2362,7 @@ Fields:
 
 Creator wallet, durable storage and network controls for creating a ready slot.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L140)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L141)
 
 ```ts
 export interface CreateApplicationSlotOptions {
@@ -2420,7 +2420,7 @@ Fields:
 
 Approved verifier-agent endpoint, holder credentials and consent controls for operation authorization.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L344)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L345)
 
 ```ts
 export interface CredentialAuthorizationOptions {
@@ -2452,7 +2452,7 @@ Fields:
 
 Trusted issuer and claim restrictions used to build a credential authorization rule.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L245)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L246)
 
 ```ts
 export interface CredentialPolicyOptions {
@@ -2843,7 +2843,7 @@ Fields:
 
 Issuer, holder and claims for a signed, expiring SD-JWT credential.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L103)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L104)
 
 ```ts
 export interface IssueCredentialOptions {
@@ -3209,7 +3209,7 @@ Fields:
 
 Credential selection, request validation and cancellation controls for OID4VP presentation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L301)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L302)
 
 ```ts
 export interface PresentCredentialsOptions extends PresentOpts {
@@ -3231,7 +3231,7 @@ Fields:
 
 Private creation journal tracking rule delivery and verifier-policy installation.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L104)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L105)
 
 ```ts
 export interface ReadySlotJournal {
@@ -3617,7 +3617,7 @@ Fields:
 
 Public milestone emitted while a named slot is created or resumed.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L127)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/ready-slot.ts#L128)
 
 ```ts
 export interface SlotCreationProgress {
@@ -3919,7 +3919,7 @@ Fields:
 
 DID identity with holder and issuer adapters backed by one managed signing key.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L16)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L17)
 
 ```ts
 export interface TasraIdentity {
@@ -4021,7 +4021,7 @@ Fields:
 
 Optional issuer, holder, type and subject pins applied during credential verification.
 
-[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L179)
+[Source](https://github.com/t3foundry/tasra-sdk/blob/develop/src/app/identity.ts#L180)
 
 ```ts
 export interface VerifyCredentialOptions {

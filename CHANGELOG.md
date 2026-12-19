@@ -400,6 +400,12 @@ mandatory `committee_auth_only` policy. Verifiers do not register `/v1/verify-vp
 
 ### Fixed
 
+- **A request deadline could be lost on Node 22.12.** A timeout combined with another signal was
+  not kept alive, so after a garbage collection it never fired and the call waited for ever. It
+  affected status refreshes, slot creation, slot seeds, verifier snapshots, dual-control signing
+  and the browser transport; Node 22.21 and 24 were not affected. Every combined signal in the
+  SDK now keeps its sources.
+
 - Documentation: the generated API reference now names the published package in every import
   (`@t3foundry/tasra-sdk/chain`, not `tasra-sdk/chain`), and the reference index no longer
   describes the browser transports as being for paid flows. The committee `decrypt` example in

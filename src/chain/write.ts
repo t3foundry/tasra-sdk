@@ -114,6 +114,7 @@ import {
   type VaultTranche,
 } from './deployments.js'
 import {pollTransactionReceipt, WRITE_POLL_INTERVAL_MS} from './receipt.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * The slot's key type, mirroring `KeyRegistry.Mode` on-chain:
@@ -942,7 +943,7 @@ export function createTasraWriteClient(cfg: WriteClientConfig): TasraWriteClient
         Math.min(relay.signTimeoutMs ?? Math.max(1, deadline * 1000 - Date.now()), 2_147_483_647))
       ;(limit as {unref?: () => void}).unref?.()
       const call = await signPermitRelayCall(reader, wallet, {token, spender, value, deadline, label: 'permit',
-        ...(relay.signer !== undefined ? {signer: relay.signer} : {}), signal: signal ? AbortSignal.any([signal, lapse.signal]) : lapse.signal})
+        ...(relay.signer !== undefined ? {signer: relay.signer} : {}), signal: signal ? anySignal([signal, lapse.signal]) : lapse.signal})
         .finally(() => clearTimeout(limit))
       const carried = call.data.toLowerCase()
       signing.set(carried, {permit: call.permit, ...(operation !== undefined ? {operation} : {})})

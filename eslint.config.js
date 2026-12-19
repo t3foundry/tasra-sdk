@@ -116,6 +116,9 @@ export default tseslint.config(
     rules: {
       'no-console': 'warn',
 
+      // On Node 22.12 a timeout combined with AbortSignal.any can be collected and never fire.
+      'no-restricted-properties': ['error', {object: 'AbortSignal', property: 'any', message: 'Use anySignal from src/internal/anySignal.ts: it keeps the combined signals alive.'}],
+
       // Warn, not error: the one site is `async close(): Promise<void>` with nothing to
       // await yet. It is async because the public API is documented as returning a
       // promise and `closeAll()` awaits it — making it sync would be a breaking change,

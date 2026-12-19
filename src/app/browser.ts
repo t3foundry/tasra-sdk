@@ -22,6 +22,7 @@ import type {RelayHttpResponse, RelayTransport} from '../chain/registeredRelay.j
 import type {StatusRefreshHttpResponse, StatusRefreshTransport} from '../committee/status-refresh.js'
 import type {ApplicationStore} from './ready-slot.js'
 import {StoreLockedError} from './store-errors.js'
+import {anySignal} from '../internal/anySignal.js'
 
 export {StoreLockedError}
 export type {ApplicationStore}
@@ -171,7 +172,7 @@ function browserTransport(mode: ServiceTransportMode, options: BrowserTransportO
     if (privateLiteral(parsed.hostname) && !privateHosts.has(parsed.hostname)) throw new Error('Service destination policy refuses address')
     const response = await doFetch(url, {method: shape.method, headers: shape.headers, body: request.body?.slice(),
       redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', mode: 'cors',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)])})
+      signal: anySignal([request.signal, AbortSignal.timeout(timeout)])})
     const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
     const noContent = mode === 'session-control' && response.status === 204
     if (!acceptsServiceResponse(mode, shape, Boolean(request.body), response.status, type, request.exchange === true)) {

@@ -56,6 +56,7 @@ import {
   type StatusAttestationWire,
   type VerifierSet,
 } from './token.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Domain separator of the status-refresh proof (new name, `/v1`). */
 export const STATUS_REFRESH_DOMAIN = 'keykeeper/committee-status-refresh/v1'
@@ -601,7 +602,7 @@ export async function refreshStatusDirect(opts: RefreshStatusDirectOptions): Pro
   const tokenHashHex = bytesToHex(p.tokenHash)
   const candidates: StatusAttestation[] = []
   await Promise.all([...urls].map(async ([index, url]) => {
-    const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+    const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
     let response: StatusRefreshHttpResponse
     try { response = await post(fetchImpl, url, body, signal) }
     catch (error) {
@@ -703,7 +704,7 @@ export async function refreshStatusViaAgent(opts: RefreshStatusViaAgentOptions):
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid status refresh timeout')
   const url = `${endpoint(opts.agentUrl, opts.allowHttp === true)}/v1/sessions/${opts.sessionId}/status-refresh`
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
   let response: StatusRefreshHttpResponse
   try { response = await post(opts.fetch ?? globalThis.fetch, url, encodeBody({proof: assertProofWire(opts.proof)}), signal, opts.pollSecret) }
   catch (error) {
@@ -778,7 +779,7 @@ export async function refreshStatusViaAgentTransport(opts: RefreshStatusViaAgent
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid status refresh timeout')
   const body = statusRefreshRelayBody(opts.proof)
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(opts.signal ? [opts.signal] : [])])
   let response: StatusRefreshHttpResponse, sent = false
   try {
     response = await until(signal, async () => {

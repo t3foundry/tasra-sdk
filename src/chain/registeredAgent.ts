@@ -7,6 +7,7 @@ import {isHeaderSafeNonce} from '../auth/dpop.js'
 import type {SessionGrantRequestWire} from '../committee/session-grant.js'
 import {chainIdOf} from './chainId.js'
 import {retainAgentSession, type AgentSessionAccess} from '../internal/agentSession.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * Guarded HTTPS transport for service discovery and verifier-agent sessions.
@@ -123,7 +124,7 @@ function decode(bytes: Uint8Array, limit: number): Record<string, unknown> {
 
 async function bounded<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()
-  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+  const combined = signal ? anySignal([signal, controller.signal]) : controller.signal
   const timer = setTimeout(() => controller.abort(new Error('Agent request timed out')), 60_000)
   let abort = () => {}
   try {
@@ -295,7 +296,7 @@ export function createRegisteredAgentClient(chain: TasraChainClient, config: {pr
         let record: ServiceRecord
         try {
           const result = await authenticateApprovedService(chain, profile.approval, {
-            request: (url, opts) => transport.request(url, {...opts, signal: AbortSignal.any([signal, opts.signal])}),
+            request: (url, opts) => transport.request(url, {...opts, signal: anySignal([signal, opts.signal])}),
           })
           signal.throwIfAborted()
           if (result.record.endpoint !== profile.endpoint || !result.manifest.capabilities.includes('oid4vp')) throw new Error('Agent endpoint/capability approval mismatch')

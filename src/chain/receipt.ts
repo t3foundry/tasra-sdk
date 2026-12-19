@@ -11,6 +11,7 @@
 import {WaitForTransactionReceiptTimeoutError, type Hash, type PublicClient, type TransactionReceipt} from 'viem'
 import {headFollowerOf} from './headFollower.js'
 import {isViemError} from '../internal/viemErrors.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** First pause before asking again, ms. */
 const FIRST_POLL_MS = 250
@@ -54,7 +55,7 @@ export async function pollTransactionReceipt(client: PublicClient, hash: Hash, o
   // The deadline is a timer (as in viem), not a clock reading: one abort ends the pause in progress.
   const deadline = new AbortController()
   const timer = setTimeout(() => deadline.abort(new WaitForTransactionReceiptTimeoutError({hash})), options.timeoutMs)
-  const active = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal
+  const active = options.signal ? anySignal([options.signal, deadline.signal]) : deadline.signal
   let delay = FIRST_POLL_MS
   const next = async () => {
     await pause(delay, active)

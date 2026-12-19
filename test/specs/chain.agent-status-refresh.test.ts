@@ -19,6 +19,7 @@ import {assembleCompoundToken, compoundTokenHash, statusAttestationHash, type Co
 import {refreshStatusViaAgentTransport, type RefreshStatusViaAgentTransportOptions, type StatusRefreshProofWire, type StatusRefreshTransport} from '../../src/committee/status-refresh.js'
 import {StatusRefreshError} from '../../src/errors.js'
 import type {CreateSessionParams} from '../../src/verifier-agent/index.js'
+import {collectGarbage} from '../support/collectGarbage.js'
 
 vi.mock('../../src/chain/serviceIdentity.js', async original => ({...await original<typeof import('../../src/chain/serviceIdentity.js')>(), authenticateApprovedService: vi.fn()}))
 
@@ -62,7 +63,7 @@ const attestation = (tokenHash: Uint8Array, index: number, until: number, signer
 
 /** Two approved verifier-agents, their registrations, and an agent that opens wallet and oauth sessions and relays a refresh. */
 function world(endpoints: string[] = ['https://one.example/api', 'https://two.example/api']) {
-  const profiles: ApprovedAgentProfile[] = endpoints.map((endpoint, i) => ({endpoint, clientId: `decentralized_identifier:did:web:${new URL(endpoint).host.replace(':', '%3A')}`,
+  const profiles: ApprovedAgentProfile[] = endpoints.map((endpoint, i) => ({endpoint, clientId: `decentralized_identifier:did:web:${new URL(endpoint).host.replaceAll(':', '%3A')}`,
     approval: {chainId: 31337, registry: address('11'), serviceId: hash(`3${i}`), serviceType: 1, owner: address(`5${i}`), revision: 1n, manifestHash: hash('66')}}))
   const records: ServiceRecord[] = profiles.map(p => ({owner: p.approval.owner, pendingOwner: address('00'), authKey: address('77'), serviceType: 1, status: 0, revision: 1n,
     manifestHash: p.approval.manifestHash, endpoint: p.endpoint}))
@@ -205,6 +206,8 @@ describe('a status refresh for an authenticated agent session', () => {
     let answer!: (record: ServiceRecord) => void
     w.getService.mockImplementationOnce(() => new Promise<ServiceRecord>(resolve => { answer = resolve }))
     const started = Date.now()
+    // On Node 22.12 a collection during the wait used to take the deadline with it.
+    setTimeout(collectGarbage, 10)
     await expect(w.refresh(session, {timeoutMs: 40})).rejects.toMatchObject({name: 'StatusRefreshError', code: 'status_refresh_unreachable', message: 'status refresh relay did not answer'})
     expect(Date.now() - started).toBeLessThan(2_000)
     answer({...w.records[0]!})
@@ -217,6 +220,7 @@ describe('a status refresh for an authenticated agent session', () => {
     // A transport that ignores the signal it was given.
     w.statusRefreshRequest.mockImplementationOnce(() => new Promise(() => {}))
     const started = Date.now()
+    setTimeout(collectGarbage, 10)
     await expect(w.refresh(session, {timeoutMs: 40})).rejects.toMatchObject({name: 'StatusRefreshError', code: 'status_refresh_unreachable'})
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(w.statusRefreshRequest).toHaveBeenCalledTimes(1)

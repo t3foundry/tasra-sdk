@@ -1,3 +1,5 @@
+import {anySignal} from './anySignal.js'
+
 /** One overall budget for keeper discovery or a single keeper operation. */
 const DEADLINE_MS = 15_000
 
@@ -5,7 +7,7 @@ const DEADLINE_MS = 15_000
 export async function withNetworkDeadline<T>(work: (signal: AbortSignal) => Promise<T>, caller?: AbortSignal): Promise<T> {
   caller?.throwIfAborted()
   const controller = new AbortController()
-  const signal = caller ? AbortSignal.any([caller, controller.signal]) : controller.signal
+  const signal = caller ? anySignal([caller, controller.signal]) : controller.signal
   const timer = setTimeout(() => controller.abort(new DOMException('Keeper operation exceeded its 15-second deadline', 'TimeoutError')), DEADLINE_MS)
   let onAbort: (() => void) | undefined
   try {

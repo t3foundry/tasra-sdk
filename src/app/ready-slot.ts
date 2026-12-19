@@ -11,6 +11,7 @@ import {resolveSlotKeeperUrls} from '../chain/discovery.js'
 import {TasraError} from '../errors.js'
 import type {TypedDataSigner} from '../oid4vp/verifier-agent.js'
 import {WRITE_POLL_INTERVAL_MS} from '../chain/receipt.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Stable recovery categories for a durable named slot creation. */
 export type ApplicationSlotRecoveryCode =
@@ -217,7 +218,7 @@ export async function createApplicationSlot(app: TasraApplication, input: Create
   if (options.signer.address.toLowerCase() !== options.wallet.account.address.toLowerCase()) throw new Error('Provisioning signer differs from the creation wallet')
   const timeoutMs = options.timeoutMs ?? 300_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Invalid slot creation timeout')
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
+  const signal = anySignal([AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])])
   signal.throwIfAborted()
   const key = `slot-${request.name}`, relay: RelayConfig | undefined = options.relay && {...options.relay, store: relayStoreOf(options.store)}
   return options.store.withLock(key, async () => {

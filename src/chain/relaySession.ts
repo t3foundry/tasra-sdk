@@ -25,6 +25,7 @@ import {assertStatusAttestationsWire, compoundTokenHash, decodeCompoundToken, ty
 import {assertCompoundTokenWire} from '../verifier-agent/index.js'
 import type {ServiceDiscoveryTransport} from './serviceIdentity.js'
 import {assertVoucherBinding, assertVoucherIntentBinding, type RelayVoucher, type RelayVoucherIntent} from './relayVoucher.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Domain of the digest a relay-session token binds. */
 export const RELAY_SESSION_DOMAIN = 'keykeeper-committee/relay-session/v1'
@@ -424,7 +425,7 @@ export function createRelaySession(config: RelaySessionConfig): RelaySession {
         if (!flight) {
           // No usable voucher: this request runs the renewal and every other request waits for this one.
           // The renewal ends with the request that runs it, and with the session.
-          const own = flight = renew({intent: context.intent, signal: AbortSignal.any([context.signal, lifetime.signal])}, false).finally(() => { if (flight === own) flight = undefined })
+          const own = flight = renew({intent: context.intent, signal: anySignal([context.signal, lifetime.signal])}, false).finally(() => { if (flight === own) flight = undefined })
           return await own
         }
         const shared = flight

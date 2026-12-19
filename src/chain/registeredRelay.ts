@@ -8,6 +8,7 @@ import {assertRelayVoucher, assertRelayVoucherIntent, type RelayVoucher, type Re
 import {isRelayVoucherRefusal, relaySessionHeldBack, RELAY_SESSION_PRESENT_LIMIT_MS, RELAY_SESSION_PROMPT_OPEN, type RelaySession, type RelaySessionGrant} from './relaySession.js'
 import {inRelayLane, inRelayName, liftRelayLaneFence, relayLaneFence, type RelayLane} from '../internal/relayLanes.js'
 import {assertRecordedCall, assertRelayOperation, assertRelayStore, claimRelayName, claimRelayRequest, keepRelayRecord, readRelayRecord, relayCallRecord, RelayOperationConflictError, relayOperationKey, saveRelayRecord, SettlingRelayStore, type RelayCallRecord, type RelayOperation, type RelayStore} from './relayOperation.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /**
  * Guarded discovery and transaction relay transport with bounded response bodies.
@@ -1011,7 +1012,7 @@ export function createRegisteredRelaySubmitter(chain: TasraChainClient, config: 
       const authenticate = async (approval: ServiceApproval): Promise<string | undefined> => {
         try {
           const authenticated = await budget.run(() => authenticateApprovedService(chain, approval, {
-            request: (url, opts) => cfg.transport.request(url, {...opts, signal: AbortSignal.any([opts.signal, budget.signal])}),
+            request: (url, opts) => cfg.transport.request(url, {...opts, signal: anySignal([opts.signal, budget.signal])}),
           }))
           if (!authenticated.manifest.capabilities.includes('relay-forward')) throw new Error('Service does not advertise relay-forward')
           return authenticated.record.endpoint

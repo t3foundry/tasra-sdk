@@ -15,6 +15,7 @@ import {retryDelayMs} from '../retry.js'
 import {assertVoucherBinding, assertVoucherIntentBinding, type RelayVoucher, type RelayVoucherIntent} from './relayVoucher.js'
 import {isRelayVoucherRefusal, RELAY_SESSION_PRESENT_LIMIT_MS, type RelaySession, type RelaySessionGrant} from './relaySession.js'
 import {bounded, busyRefusal, definitiveRefusal, isRelayBusyReason, scope, sessionLimit, type RelayAbortableSigner, type RelayFinality, type RelayHttpResponse, type RelayTransport, type Scope} from './registeredRelay.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** Domain of the envelope a raw relay request is signed under. */
 export const RELAY_ENVELOPE_DOMAIN = 'keykeeper/relay-envelope/v1'
@@ -288,7 +289,7 @@ export function createRawRelaySubmitter(chain: TasraChainClient, config: RawRela
   const authenticate = async (budget: Scope, approval: ServiceApproval): Promise<string | undefined> => {
     try {
       const authenticated = await budget.run(() => authenticateApprovedService(chain, approval, {
-        request: (url, opts) => cfg.transport.request(url, {...opts, signal: AbortSignal.any([opts.signal, budget.signal])}),
+        request: (url, opts) => cfg.transport.request(url, {...opts, signal: anySignal([opts.signal, budget.signal])}),
       }))
       if (!authenticated.manifest.capabilities.includes('relay-raw')) throw new Error('Service does not advertise relay-raw')
       return authenticated.record.endpoint

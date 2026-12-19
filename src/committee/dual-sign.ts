@@ -10,6 +10,7 @@ import type {CompoundTokenWire} from './token.js'
 import type {VerifierProof} from './client.js'
 import {decodeOperationReceipt, protocolHex} from './receipts.js'
 import {requestHash} from '../oid4vp/binding.js'
+import {anySignal} from '../internal/anySignal.js'
 
 /** A signing request may have been accepted despite a transport or response failure. Reconcile before resubmitting. */
 export class OperationOutcomeUnknownError extends TasraError {
@@ -141,7 +142,7 @@ export function createDualSignClient(input: DualSignConfig): {
     let response: Response
     try {
       response = await fetchImpl(nodeUrl + path, {method: body === undefined ? 'GET' : 'POST',redirect:'error',credentials:'omit',
-        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        signal: signal ? anySignal([signal, deadline]) : deadline,
         headers: {'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)})
     } catch (cause) {
       if (body !== undefined) throw new OperationOutcomeUnknownError(requestId ? 'dual-approve' : 'dual-create', requestId, cause)
@@ -220,7 +221,7 @@ export function createDualSignClient(input: DualSignConfig): {
       async wait(options: Parameters<DualSignRequest['wait']>[0] = {}): Promise<FrostSignResult> {
         const interval = options.intervalMs ?? 1000, timeout = options.timeoutMs ?? 300_000
         if (!Number.isSafeInteger(interval) || interval <= 0 || !Number.isSafeInteger(timeout) || timeout <= 0) throw new TasraError('Invalid polling interval or timeout')
-        const deadline = AbortSignal.timeout(timeout), signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
+        const deadline = AbortSignal.timeout(timeout), signal = options.signal ? anySignal([deadline, options.signal]) : deadline
         for (;;) {
           signal.throwIfAborted()
           const current = await status({signal})
